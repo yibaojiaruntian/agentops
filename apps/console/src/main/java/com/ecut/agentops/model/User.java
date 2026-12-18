@@ -1,43 +1,18 @@
 package com.ecut.agentops.model;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
-
 import java.time.LocalDateTime;
 
-/** 用户（规格 6.1）。M1 只建表，认证接口属后续里程碑。 */
-@Entity
-@Table(name = "user")
+/**
+ * 用户（规格 6.1）。MyBatis POJO。M1 只建表，认证接口属后续里程碑。
+ */
 public class User {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(nullable = false, length = 64)
     private String username;
-
-    @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
-
-    @Column(name = "display_name", length = 64)
     private String displayName;
-
-    @Column(length = 128)
     private String email;
-
-    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
-
-    @PrePersist
-    void onCreate() {
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

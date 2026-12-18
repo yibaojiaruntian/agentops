@@ -1,5 +1,8 @@
 package com.ecut.agentops.service;
 
+import com.ecut.agentops.mapper.AlertMapper;
+import com.ecut.agentops.mapper.DiagnosisTaskMapper;
+import com.ecut.agentops.mapper.IncidentMapper;
 import com.ecut.agentops.model.Alert;
 import com.ecut.agentops.model.DiagnosisMethod;
 import com.ecut.agentops.model.DiagnosisTask;
@@ -8,9 +11,6 @@ import com.ecut.agentops.model.Incident;
 import com.ecut.agentops.model.IncidentSource;
 import com.ecut.agentops.model.IncidentStatus;
 import com.ecut.agentops.model.Severity;
-import com.ecut.agentops.repo.AlertRepository;
-import com.ecut.agentops.repo.DiagnosisTaskRepository;
-import com.ecut.agentops.repo.IncidentRepository;
 import com.ecut.agentops.web.BusinessException;
 import com.ecut.agentops.web.ErrorCode;
 import com.ecut.agentops.web.NotFoundException;
@@ -32,16 +32,16 @@ import java.util.Optional;
 @Service
 public class IncidentService {
 
-    private final IncidentRepository incidentRepository;
-    private final AlertRepository alertRepository;
-    private final DiagnosisTaskRepository taskRepository;
+    private final IncidentMapper incidentMapper;
+    private final AlertMapper alertMapper;
+    private final DiagnosisTaskMapper taskMapper;
 
-    public IncidentService(IncidentRepository incidentRepository,
-                           AlertRepository alertRepository,
-                           DiagnosisTaskRepository taskRepository) {
-        this.incidentRepository = incidentRepository;
-        this.alertRepository = alertRepository;
-        this.taskRepository = taskRepository;
+    public IncidentService(IncidentMapper incidentMapper,
+                           AlertMapper alertMapper,
+                           DiagnosisTaskMapper taskMapper) {
+        this.incidentMapper = incidentMapper;
+        this.alertMapper = alertMapper;
+        this.taskMapper = taskMapper;
     }
 
     /** 创建事故：同指纹已有活动事故时复用，不新建。 */
@@ -49,10 +49,11 @@ public class IncidentService {
     public Incident createOrReuse(String title, Severity severity, String urgency, String priority,
                                   String serviceName, IncidentSource source, String fingerprint,
                                   LocalDateTime startedAt) {
-        Optional<Incident> existing = incidentRepository.findActiveByFingerprint(fingerprint).stream().findFirst();
-        if (existing.isPresent()) {
-            return existing.get();
+        List<Incident> existing = incidentMapper.selectByFingerprint(fingerprint);
+        if (!existing.isEmpty()) {
+            return existing.get(0);
         }
+        LocalDateTime now = LocalDateTime.now();
         Incident incident = new Incident();
         incident.setTitle(title);
         incident.setSeverity(severity);
@@ -62,14 +63,18 @@ public class IncidentService {
         incident.setSource(source);
         incident.setFingerprint(fingerprint);
         incident.setStatus(IncidentStatus.NEW);
-        incident.setStartedAt(startedAt == null ? LocalDateTime.now() : startedAt);
+        incident.setStartedAt(startedAt == null ? now : startedAt);
         incident.setReviewStatus("pending");
-        return incidentRepository.save(incident);
+        incident.setCreatedAt(now);
+        incident.setUpdatedAt(now);
+        incidentMapper.insert(incident);
+        return incident;
     }
 
     @Transactional(readOnly = true)
     public List<Incident> list(IncidentStatus status, String serviceName) {
-        return incidentRepository.search(status, serviceName == null || serviceName.isBlank() ? null : serviceName.trim());
+        return incidentMapper.selectByConditions(status,
+                serviceName == null || serviceName.isBlank() ? null : serviceName.trim());
     }
 
     /** 按状态分组（顺序固定，便于前端渲染）。 */
@@ -92,14 +97,17 @@ public class IncidentService {
 
     @Transactional(readOnly = true)
     public Incident require(Long id) {
-        return incidentRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException("事故不存在: " + id));
+        Incident incident = incidentMapper.selectById(id);
+        if (incident == null) {
+            throw new NotFoundException("事故不存在: " + id);
+        }
+        return incident;
     }
 
     @Transactional(readOnly = true)
     public Dto.IncidentDetailView detail(Long id) {
         Incident incident = require(id);
-        List<Alert> alerts = alertRepository.findByIncidentIdOrderByIdDesc(id);
+        List<Alert> alerts = alertMapper.selectByIncidentId(id);
         return new Dto.IncidentDetailView(
                 Dto.IncidentView.of(incident),
                 alerts.stream().map(Dto.AlertView::of).toList());
@@ -112,7 +120,9 @@ public class IncidentService {
         if (summary != null) incident.setSummary(summary);
         if (rootCause != null) incident.setRootCause(rootCause);
         if (nextSteps != null) incident.setNextSteps(nextSteps);
-        return incidentRepository.save(incident);
+        incident.setUpdatedAt(LocalDateTime.now());
+        incidentMapper.update(incident);
+        return incident;
     }
 
     /** 状态流转：非法跳转拒绝并抛业务冲突。 */
@@ -125,36 +135,59 @@ public class IncidentService {
                     "非法状态流转: " + current + " -> " + target
                             + "，允许的目标为 " + IncidentStateMachine.allowedTargets(current));
         }
+        LocalDateTime now = LocalDateTime.now();
+        boolean terminal = target == IncidentStatus.COMPLETED || target == IncidentStatus.FAILED;
+        incidentMapper.updateStatus(id, target, terminal ? now : null, now);
         incident.setStatus(target);
-        if (target == IncidentStatus.COMPLETED || target == IncidentStatus.FAILED) {
-            incident.setResolvedAt(LocalDateTime.now());
+        incident.setUpdatedAt(now);
+        if (terminal) {
+            incident.setResolvedAt(now);
         }
-        return incidentRepository.save(incident);
+        return incident;
     }
 
     /** 为事故建诊断任务（调用 Python 属 M3）。 */
     @Transactional
     public DiagnosisTask createTask(Long incidentId, DiagnosisMethod method) {
         require(incidentId);
+        LocalDateTime now = LocalDateTime.now();
         DiagnosisTask task = new DiagnosisTask();
         task.setIncidentId(incidentId);
         task.setMethod(method);
         task.setStatus(DiagnosisTaskStatus.PENDING);
-        return taskRepository.save(task);
+        task.setCreatedAt(now);
+        task.setUpdatedAt(now);
+        taskMapper.insert(task);
+        return task;
     }
 
     /** 诊断任务状态流转：非法跳转拒绝。 */
     @Transactional
     public DiagnosisTask transitTask(Long taskId, DiagnosisTaskStatus target) {
-        DiagnosisTask task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new NotFoundException("诊断任务不存在: " + taskId));
+        DiagnosisTask task = taskMapper.selectById(taskId);
+        if (task == null) {
+            throw new NotFoundException("诊断任务不存在: " + taskId);
+        }
         DiagnosisTaskStatus current = task.getStatus();
         if (!IncidentStateMachine.canTransit(current, target)) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT,
                     "非法任务状态流转: " + current + " -> " + target
                             + "，允许的目标为 " + IncidentStateMachine.allowedTargets(current));
         }
+        LocalDateTime now = LocalDateTime.now();
+        taskMapper.updateStatus(taskId, target, now);
         task.setStatus(target);
-        return taskRepository.save(task);
+        task.setUpdatedAt(now);
+        return task;
+    }
+
+    /** 供测试与后续模块使用的计数。 */
+    long countAll() {
+        return incidentMapper.count();
+    }
+
+    Optional<Incident> findActiveByFingerprint(String fingerprint) {
+        List<Incident> list = incidentMapper.selectByFingerprint(fingerprint);
+        return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
     }
 }

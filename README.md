@@ -6,7 +6,7 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `apps/console` | Java 控制台后端（Spring Boot 3.3.5 + Java 17 + Maven，端口 8088，包 `com.ecut.agentops`） |
+| `apps/console` | Java 控制台后端（Spring Boot 3.3.5 + Java 17 + Maven + MyBatis，端口 8088，包 `com.ecut.agentops`） |
 | `apps/agent` | Python 诊断引擎（FastAPI + Pydantic v2，uv 管理，端口 8000，包 `agentops_agent`） |
 | `apps/frontend` | Vue3 前端工作台（Vue 3.5 + Vite 7 + Pinia + Vue Router 4 + Element Plus 暗色主题，端口 5173） |
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
@@ -22,6 +22,18 @@
 - 本机 MySQL 8：`127.0.0.1:3306`，服务 `MySQL80`
 
 
+
+## 技术栈（后端）
+
+| 层 | 选型 |
+| --- | --- |
+| 框架 | Spring Boot 3.3.5 / Java 17 / Maven |
+| 持久层 | **MyBatis**（`mybatis-spring-boot-starter` 3.0.3）：Mapper 接口 + XML 映射（`apps/console/src/main/resources/mapper/`） |
+| 数据源 | HikariCP + MySQL Connector/J 8，凭据由 `ProjectConfig` 注入，不写入 `application.yml` |
+| 事务 | Spring `@Transactional`（MyBatis-Spring 事务管理器） |
+| POJO | `com.ecut.agentops.model`，不含持久层注解；枚举按名称字符串存取 |
+| 错误处理 | `@RestControllerAdvice` 统一转 `{code, message, data}` |
+
 ## 数据库初始化（M1 起必需）
 
 本机 MySQL 8（库名 `agentops`）的建库建表脚本位于 `infra/db/init.sql`（幂等，可重复执行）：
@@ -34,7 +46,7 @@ Get-Content 'D:/graduation thesis/agentops/infra/db/init.sql' -Raw -Encoding UTF
   & 'D:/MySQL/MySQL Server 8.0/bin/mysql.exe' --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u $cfg.mysql.username
 ```
 
-建表：`user` / `incident` / `alert` / `diagnosis_task`。Java 侧 `ddl-auto=validate` 只校验不建表，表结构不一致会在启动时报错。
+建表：`user` / `incident` / `alert` / `diagnosis_task`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
 
 ## 配置
 

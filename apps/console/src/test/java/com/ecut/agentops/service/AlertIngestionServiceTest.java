@@ -4,9 +4,9 @@ import com.ecut.agentops.model.Alert;
 import com.ecut.agentops.model.AlertStatus;
 import com.ecut.agentops.model.Incident;
 import com.ecut.agentops.model.IncidentStatus;
-import com.ecut.agentops.repo.AlertRepository;
-import com.ecut.agentops.repo.DiagnosisTaskRepository;
-import com.ecut.agentops.repo.IncidentRepository;
+import com.ecut.agentops.mapper.AlertMapper;
+import com.ecut.agentops.mapper.DiagnosisTaskMapper;
+import com.ecut.agentops.mapper.IncidentMapper;
 import com.ecut.agentops.web.BusinessException;
 import com.ecut.agentops.web.NotFoundException;
 import com.ecut.agentops.web.dto.Dto;
@@ -37,11 +37,11 @@ class AlertIngestionServiceTest {
     @Autowired
     private IncidentService incidentService;
     @Autowired
-    private IncidentRepository incidentRepository;
+    private IncidentMapper incidentMapper;
     @Autowired
-    private AlertRepository alertRepository;
+    private AlertMapper alertMapper;
     @Autowired
-    private DiagnosisTaskRepository taskRepository;
+    private DiagnosisTaskMapper taskMapper;
 
     private AlertPayloadParser.NormalizedAlert firing(String name, String service) {
         return new AlertPayloadParser.NormalizedAlert("alertmanager", name, service, "high",
@@ -57,8 +57,8 @@ class AlertIngestionServiceTest {
     void firstAlertCreatesIncident() {
         Dto.AlertIngestView view = alertService.ingest(firing("HighCPU", "order-service"));
         assertNotNull(view.incidentId());
-        assertEquals(1, incidentRepository.count());
-        assertEquals(IncidentStatus.NEW, incidentRepository.findById(view.incidentId()).orElseThrow().getStatus());
+        assertEquals(1, incidentMapper.count());
+        assertEquals(IncidentStatus.NEW, incidentMapper.selectById(view.incidentId()).getStatus());
     }
 
     @Test
@@ -67,8 +67,8 @@ class AlertIngestionServiceTest {
         Dto.AlertIngestView second = alertService.ingest(firing("HighCPU", "order-service"));
 
         assertEquals(first.incidentId(), second.incidentId());
-        assertEquals(1, incidentRepository.count());
-        assertEquals(2, alertRepository.countByIncidentId(first.incidentId()));
+        assertEquals(1, incidentMapper.count());
+        assertEquals(2, alertMapper.countByIncidentId(first.incidentId()));
         assertEquals(2, second.alertCount());
     }
 
@@ -78,10 +78,10 @@ class AlertIngestionServiceTest {
         Dto.AlertIngestView second = alertService.ingest(firing("HighMemory", "order-service"));
 
         assertEquals(first.incidentId(), second.incidentId());
-        assertEquals(1, incidentRepository.count());
-        assertEquals(2, alertRepository.countByIncidentId(first.incidentId()));
+        assertEquals(1, incidentMapper.count());
+        assertEquals(2, alertMapper.countByIncidentId(first.incidentId()));
         // 事故标题以首次告警为准
-        assertEquals("HighCPU", incidentRepository.findById(first.incidentId()).orElseThrow().getTitle());
+        assertEquals("HighCPU", incidentMapper.selectById(first.incidentId()).getTitle());
     }
 
     @Test
@@ -89,7 +89,7 @@ class AlertIngestionServiceTest {
         Dto.AlertIngestView first = alertService.ingest(firing("HighCPU", "order-service"));
         Dto.AlertIngestView second = alertService.ingest(firing("HighCPU", "payment-service"));
         assertTrue(!first.incidentId().equals(second.incidentId()));
-        assertEquals(2, incidentRepository.count());
+        assertEquals(2, incidentMapper.count());
     }
 
     @Test
@@ -97,11 +97,11 @@ class AlertIngestionServiceTest {
         Dto.AlertIngestView firingView = alertService.ingest(firing("HighCPU", "order-service"));
         alertService.ingest(resolved("HighCPU", "order-service"));
 
-        Incident incident = incidentRepository.findById(firingView.incidentId()).orElseThrow();
+        Incident incident = incidentMapper.selectById(firingView.incidentId());
         assertNotNull(incident.getResolvedAt());
 
         // 同指纹的历史 firing 告警也一并标记恢复
-        List<Alert> alerts = alertRepository.findByIncidentIdOrderByIdDesc(firingView.incidentId());
+        List<Alert> alerts = alertMapper.selectByIncidentId(firingView.incidentId());
         assertEquals(2, alerts.size());
         assertTrue(alerts.stream().allMatch(a -> a.getStatus() == AlertStatus.resolved && a.getResolvedAt() != null));
     }
@@ -109,9 +109,9 @@ class AlertIngestionServiceTest {
     @Test
     void singleResolvedAlertMarksIncidentResolved() {
         Dto.AlertIngestView view = alertService.ingest(resolved("HighCPU", "order-service"));
-        Incident incident = incidentRepository.findById(view.incidentId()).orElseThrow();
+        Incident incident = incidentMapper.selectById(view.incidentId());
         assertNotNull(incident.getResolvedAt());
-        assertEquals(1, alertRepository.countByIncidentId(view.incidentId()));
+        assertEquals(1, alertMapper.countByIncidentId(view.incidentId()));
     }
 
     @Test
@@ -140,7 +140,7 @@ class AlertIngestionServiceTest {
         assertThrows(BusinessException.class,
                 () -> incidentService.transit(view.incidentId(), IncidentStatus.COMPLETED));
         assertEquals(IncidentStatus.NEW,
-                incidentRepository.findById(view.incidentId()).orElseThrow().getStatus());
+                incidentMapper.selectById(view.incidentId()).getStatus());
     }
 
     @Test
@@ -176,7 +176,7 @@ class AlertIngestionServiceTest {
                 com.ecut.agentops.model.Severity.high, null, null, "order-service",
                 com.ecut.agentops.model.IncidentSource.webhook, fingerprint, LocalDateTime.now());
         assertEquals(view.incidentId(), reused.getId());
-        assertEquals(1, incidentRepository.count());
+        assertEquals(1, incidentMapper.count());
     }
 
     @Test
@@ -187,7 +187,7 @@ class AlertIngestionServiceTest {
                 () -> incidentService.transitTask(task.getId(), com.ecut.agentops.model.DiagnosisTaskStatus.COMPLETED));
         // 非法流转后任务状态不变
         assertEquals(com.ecut.agentops.model.DiagnosisTaskStatus.PENDING,
-                taskRepository.findById(task.getId()).orElseThrow().getStatus());
+                taskMapper.selectById(task.getId()).getStatus());
     }
 
     @Test
@@ -208,7 +208,7 @@ class AlertIngestionServiceTest {
                 com.ecut.agentops.model.Severity.medium, null, null, "order-service",
                 com.ecut.agentops.model.IncidentSource.manual, fingerprint, LocalDateTime.now());
         assertEquals(first.getId(), second.getId());
-        assertEquals(1, incidentRepository.count());
+        assertEquals(1, incidentMapper.count());
     }
 
     @Test
@@ -224,7 +224,7 @@ class AlertIngestionServiceTest {
         Dto.AlertIngestView view = alertService.ingest(
                 new AlertPayloadParser.NormalizedAlert("alertmanager", "HighCPU", "order-service",
                         "high", "firing", LocalDateTime.now(), "{\"foo\":\"bar\"}"));
-        List<Alert> alerts = alertRepository.findByIncidentIdOrderByIdDesc(view.incidentId());
+        List<Alert> alerts = alertMapper.selectByIncidentId(view.incidentId());
         assertEquals("{\"foo\":\"bar\"}", alerts.get(0).getRawPayload());
     }
 }

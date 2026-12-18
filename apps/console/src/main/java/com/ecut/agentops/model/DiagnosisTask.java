@@ -1,64 +1,20 @@
 package com.ecut.agentops.model;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.LocalDateTime;
 
-/** 诊断任务（规格 6.8）。 */
-@Entity
-@Table(name = "diagnosis_task")
+/**
+ * 诊断任务（规格 6.8）。MyBatis POJO，字段与 diagnosis_task 表一一对应。
+ */
 public class DiagnosisTask {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(name = "incident_id", nullable = false)
     private Long incidentId;
-
-    @Column(nullable = false, length = 16)
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Enumerated(EnumType.STRING)
     private DiagnosisMethod method;
-
-    @Column(nullable = false, length = 32)
-    @Enumerated(EnumType.STRING)
-    private DiagnosisTaskStatus status = DiagnosisTaskStatus.PENDING;
-
-    @Column(name = "external_ref", length = 128)
+    private DiagnosisTaskStatus status;
     private String externalRef;
-
-    @Column(columnDefinition = "TEXT")
     private String error;
-
-    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
-
-    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
-
-    @PrePersist
-    void onCreate() {
-        LocalDateTime now = LocalDateTime.now();
-        if (createdAt == null) createdAt = now;
-        if (updatedAt == null) updatedAt = now;
-    }
-
-    @PreUpdate
-    void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
-    }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

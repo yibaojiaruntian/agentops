@@ -1,106 +1,33 @@
 package com.ecut.agentops.model;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-
 import java.time.LocalDateTime;
 
-/** 事故（规格 6.2）。 */
-@Entity
-@Table(name = "incident")
+/**
+ * 事故（规格 6.2）。MyBatis POJO，字段与 incident 表一一对应。
+ */
 public class Incident {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(nullable = false, length = 255)
     private String title;
-
-    @Column(nullable = false, length = 16)
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Enumerated(EnumType.STRING)
     private Severity severity;
-
-    @Column(length = 16)
     private String urgency;
-
-    @Column(length = 16)
     private String priority;
-
-    @Column(name = "service_name", nullable = false, length = 128)
     private String serviceName;
-
-    @Column(nullable = false, length = 32)
-    @Enumerated(EnumType.STRING)
-    private IncidentStatus status = IncidentStatus.NEW;
-
-    @Column(nullable = false, length = 32)
-    @Enumerated(EnumType.STRING)
-    private IncidentSource source = IncidentSource.manual;
-
-    @Column(nullable = false, length = 255)
+    private IncidentStatus status;
+    private IncidentSource source;
     private String fingerprint;
-
-    @Column(columnDefinition = "TEXT")
     private String summary;
-
-    @Column(name = "root_cause", columnDefinition = "TEXT")
     private String rootCause;
-
-    @Column(name = "next_steps", columnDefinition = "TEXT")
     private String nextSteps;
-
-    @Column(name = "runbook_link", length = 255)
     private String runbookLink;
-
-    @Column(name = "started_at", nullable = false)
     private LocalDateTime startedAt;
-
-    @Column(name = "resolved_at")
     private LocalDateTime resolvedAt;
-
-    @Column(name = "review_status", nullable = false, length = 32)
-    private String reviewStatus = "pending";
-
-    @Column(name = "review_note", columnDefinition = "TEXT")
+    private String reviewStatus;
     private String reviewNote;
-
-    @Column(length = 64)
     private String reviewer;
-
-    @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
-
-    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
-
-    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
-
-    @PrePersist
-    void onCreate() {
-        LocalDateTime now = LocalDateTime.now();
-        if (createdAt == null) createdAt = now;
-        if (updatedAt == null) updatedAt = now;
-        if (startedAt == null) startedAt = now;
-        if (reviewStatus == null) reviewStatus = "pending";
-    }
-
-    @PreUpdate
-    void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
-    }
 
     /** 活动事故：未恢复且未进入终态。 */
     public boolean isActive() {

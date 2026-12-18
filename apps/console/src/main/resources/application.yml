@@ -9,15 +9,15 @@ server:
 spring:
   application:
     name: agentops-console
-  jpa:
-    # 表结构由 infra/db/init.sql 建立，这里只校验不自动改表
-    hibernate:
-      ddl-auto: validate
-    open-in-view: false
-    properties:
-      hibernate:
-        format_sql: false
-        jdbc:
-          time_zone: Asia/Shanghai
   jackson:
     default-property-inclusion: non_null
+
+mybatis:
+  # Mapper XML 位置
+  mapper-locations: classpath*:mapper/*.xml
+  type-aliases-package: com.ecut.agentops.model
+  configuration:
+    # 下划线列名自动映射到驼峰属性
+    map-underscore-to-camel-case: true
+    # 枚举以名称字符串存储（与 varchar 列一致）
+    default-enum-type-handler: org.apache.ibatis.type.EnumTypeHandler

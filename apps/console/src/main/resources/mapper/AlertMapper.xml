@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.AlertMapper">
+
+  <resultMap id="AlertMap" type="com.ecut.agentops.model.Alert">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="source" property="source"/>
+    <result column="alert_name" property="alertName"/>
+    <result column="raw_payload" property="rawPayload"/>
+    <result column="status" property="status"/>
+    <result column="received_at" property="receivedAt"/>
+    <result column="resolved_at" property="resolvedAt"/>
+    <result column="fingerprint" property="fingerprint"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, incident_id, source, alert_name, raw_payload, status, received_at, resolved_at, fingerprint
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.Alert"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO alert
+      (incident_id, source, alert_name, raw_payload, status, received_at, resolved_at, fingerprint)
+    VALUES
+      (#{incidentId}, #{source}, #{alertName}, #{rawPayload}, #{status}, #{receivedAt}, #{resolvedAt}, #{fingerprint})
+  </insert>
+
+  <select id="selectByIncidentId" resultMap="AlertMap">
+    SELECT <include refid="columns"/> FROM alert WHERE incident_id = #{incidentId} ORDER BY id DESC
+  </select>
+
+  <select id="countByIncidentId" resultType="long">
+    SELECT COUNT(*) FROM alert WHERE incident_id = #{incidentId}
+  </select>
+
+  <update id="markResolved">
+    UPDATE alert SET status = #{status}, resolved_at = #{resolvedAt} WHERE id = #{id}
+  </update>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM alert
+  </select>
+
+</mapper>

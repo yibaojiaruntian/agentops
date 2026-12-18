@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.IncidentMapper">
+
+  <resultMap id="IncidentMap" type="com.ecut.agentops.model.Incident">
+    <id column="id" property="id"/>
+    <result column="title" property="title"/>
+    <result column="severity" property="severity"/>
+    <result column="urgency" property="urgency"/>
+    <result column="priority" property="priority"/>
+    <result column="service_name" property="serviceName"/>
+    <result column="status" property="status"/>
+    <result column="source" property="source"/>
+    <result column="fingerprint" property="fingerprint"/>
+    <result column="summary" property="summary"/>
+    <result column="root_cause" property="rootCause"/>
+    <result column="next_steps" property="nextSteps"/>
+    <result column="runbook_link" property="runbookLink"/>
+    <result column="started_at" property="startedAt"/>
+    <result column="resolved_at" property="resolvedAt"/>
+    <result column="review_status" property="reviewStatus"/>
+    <result column="review_note" property="reviewNote"/>
+    <result column="reviewer" property="reviewer"/>
+    <result column="reviewed_at" property="reviewedAt"/>
+    <result column="created_at" property="createdAt"/>
+    <result column="updated_at" property="updatedAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, title, severity, urgency, priority, service_name, status, source, fingerprint,
+    summary, root_cause, next_steps, runbook_link, started_at, resolved_at,
+    review_status, review_note, reviewer, reviewed_at, created_at, updated_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.Incident"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO incident
+      (title, severity, urgency, priority, service_name, status, source, fingerprint,
+       summary, root_cause, next_steps, runbook_link, started_at, resolved_at,
+       review_status, review_note, reviewer, reviewed_at, created_at, updated_at)
+    VALUES
+      (#{title}, #{severity}, #{urgency}, #{priority}, #{serviceName}, #{status}, #{source}, #{fingerprint},
+       #{summary}, #{rootCause}, #{nextSteps}, #{runbookLink}, #{startedAt}, #{resolvedAt},
+       #{reviewStatus}, #{reviewNote}, #{reviewer}, #{reviewedAt}, #{createdAt}, #{updatedAt})
+  </insert>
+
+  <select id="selectById" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident WHERE id = #{id}
+  </select>
+
+  <select id="selectByFingerprint" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    WHERE fingerprint = #{fingerprint}
+      AND resolved_at IS NULL
+      AND status NOT IN ('COMPLETED', 'FAILED')
+    ORDER BY id DESC
+  </select>
+
+  <select id="selectByServiceName" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    WHERE service_name = #{serviceName}
+      AND resolved_at IS NULL
+      AND status NOT IN ('COMPLETED', 'FAILED')
+    ORDER BY id DESC
+  </select>
+
+  <select id="selectByConditions" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    <where>
+      <if test="status != null">AND status = #{status}</if>
+      <if test="serviceName != null and serviceName != ''">AND service_name = #{serviceName}</if>
+    </where>
+    ORDER BY started_at DESC, id DESC
+  </select>
+
+  <update id="update" parameterType="com.ecut.agentops.model.Incident">
+    UPDATE incident
+    <set>
+      <if test="title != null">title = #{title},</if>
+      <if test="severity != null">severity = #{severity},</if>
+      <if test="urgency != null">urgency = #{urgency},</if>
+      <if test="priority != null">priority = #{priority},</if>
+      <if test="serviceName != null">service_name = #{serviceName},</if>
+      <if test="status != null">status = #{status},</if>
+      <if test="source != null">source = #{source},</if>
+      <if test="fingerprint != null">fingerprint = #{fingerprint},</if>
+      <if test="summary != null">summary = #{summary},</if>
+      <if test="rootCause != null">root_cause = #{rootCause},</if>
+      <if test="nextSteps != null">next_steps = #{nextSteps},</if>
+      <if test="runbookLink != null">runbook_link = #{runbookLink},</if>
+      <if test="startedAt != null">started_at = #{startedAt},</if>
+      resolved_at = #{resolvedAt},
+      <if test="reviewStatus != null">review_status = #{reviewStatus},</if>
+      <if test="reviewNote != null">review_note = #{reviewNote},</if>
+      <if test="reviewer != null">reviewer = #{reviewer},</if>
+      <if test="reviewedAt != null">reviewed_at = #{reviewedAt},</if>
+      updated_at = #{updatedAt}
+    </set>
+    WHERE id = #{id}
+  </update>
+
+  <update id="updateStatus">
+    UPDATE incident
+    SET status = #{status},
+        resolved_at = #{resolvedAt},
+        updated_at = #{updatedAt}
+    WHERE id = #{id}
+  </update>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM incident
+  </select>
+
+</mapper>

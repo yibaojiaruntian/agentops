@@ -6,7 +6,7 @@ M0 只交付了三端骨架与健康检查链路，业务上仍是空的：告�
 
 ## What Changes
 
-- **数据库接入**：启用 MySQL 数据源（此前排除 `DataSourceAutoConfiguration`），新增建库建表脚本（`user` / `incident` / `alert` / `diagnosis_task` 四张表）与实体、Repository；表结构严格对齐规格 6.1–6.8 的字段口径。
+- **数据库接入**：启用 MySQL 数据源（此前排除 `DataSourceAutoConfiguration`），新增建库建表脚本（`user` / `incident` / `alert` / `diagnosis_task` 四张表），并以 MyBatis（Mapper 接口 + XML 映射）实现数据访问；表结构严格对齐规格 6.1–6.8 的字段口径。
 - **事故域**：事故 CRUD、状态机校验（`NEW → TRIAGED → INVESTIGATING → COMPLETED / FAILED`，非法跳转拒绝并返回业务错误码）、按状态分组的列表查询、详情查询。
 - **告警接入**：`POST /api/webhook/alertmanager` 接收 Alertmanager 告警，按 `source + alert_name + service_name` 生成指纹去重；同指纹存在活动事故时合并追加而非新建；同服务多指标告警合并到同一事故；`resolved` 告警标记恢复，全部恢复后事故可进入收尾。
 - **手动录入**：`POST /api/incidents` 站内手动录入告警（对应原型 09 表单），与 Webhook 走同一套去重合并逻辑。
@@ -28,8 +28,8 @@ M0 只交付了三端骨架与健康检查链路，业务上仍是空的：告�
 
 ## Impact
 
-- 新增 Java 代码：`model/`（实体）、`repo/`（Repository）、`service/`（IncidentService、AlertService、IncidentStateMachine）、`web/`（IncidentController、AlertWebhookController）、数据库初始化脚本。
-- 修改 `apps/console`：启用 `DataSourceAutoConfiguration`、接入 HikariCP 与 MySQL 驱动、`application.yml` 补数据源占位符、`ProjectConfig` 补数据源读取、`HealthService` 改为真实探测数据库连通性。
+- 新增 Java 代码：`model/`（POJO）、`mapper/`（MyBatis Mapper 接口与 XML）、`service/`（IncidentService、AlertService、IncidentStateMachine）、`web/`（IncidentController、AlertWebhookController）、数据库初始化脚本。
+- 修改 `apps/console`：启用 `DataSourceAutoConfiguration`、接入 HikariCP 与 MySQL 驱动与 MyBatis、`application.yml` 补 MyBatis 配置、`ProjectConfig` 补数据源读取、`HealthService` 改为真实探测数据库连通性。
 - 新增 `infra/` 数据库初始化脚本（建库 `agentops` 与建表），可复现地初始化本机 MySQL 8。
 - 新增前端页面：`apps/frontend/src/pages/IncidentsPage.vue` 重写为真实列表页、新增 `IncidentsDetailPage.vue` 详情骨架、`api/client.ts` 增加事故与告警调用、路由新增 `/incidents/:id`。
 - 本机 MySQL 8（`127.0.0.1:3306`）将被实际使用，库名 `agentops`；密码已由用户填入 `config/user.project.json`（不入库）。

@@ -24,7 +24,9 @@
 
 ## Decisions
 
-- **持久层框架：Spring Data JPA + Hibernate**（`spring-boot-starter-data-jpa` + `mysql-connector-j`）。理由：规格第 7.3 节要求「分层包结构 web/service/model/repo」与实体 + Repository + 基础 CRUD，JPA 是该分层的标准落地方式；Hibernate 建表用 `ddl-auto: validate` 而非 `update`，避免生产语义混淆。备选：JDBC Template 手写 SQL（更贴近「八股」但代码量大、状态流转校验易散落），本 change 选择 JPA。
+- **持久层框架：MyBatis**（`mybatis-spring-boot-starter` 3.0.3 + `mysql-connector-j`）。理由：规格第 7.3 节要求「分层包结构 web/service/model/repo」与实体 + 数据访问 + 基础 CRUD；MyBatis 以显式 SQL 落地，复杂查询（状态分组、活动事故筛选、告警计数）可读性强，且与本项目后续的诊断编排查询（多表关联 + 动态条件）更匹配。备选：Spring Data JPA（实体注解驱动、CRUD 简洁，但复杂统计 SQL 需要再拼 JPQL，且表结构漂移不易察觉）、JDBC Template 手写 SQL（无映射层、样板代码多），本 change 选择 MyBatis。
+- **MyBatis 落地方式**：Mapper 接口 + XML 映射文件（`apps/console/src/main/resources/mapper/*.xml`），接口置于 `com.ecut.agentops.mapper` 包并标注 `@Mapper`；POJO 置于 `com.ecut.agentops.model`，不含任何持久层注解；列名↔属性映射开启 `map-underscore-to-camel-case`，枚举以 `EnumTypeHandler` 按名称存字符串（与 `varchar` 列一致）。
+- **建表与结构校验**：不引入 Flyway/Liquibase，建表脚本仍为 `infra/db/init.sql`；结构一致性由集成测试（H2 + MySQL 兼容模式）与启动期查询共同保证，Mapper SQL 与表结构的偏差会在测试中直接暴露。
 - **建表方式：`infra/db/init.sql` 脚本 + MySQL CLI 执行**，不用迁移框架。理由：规格只要求「建表脚本（第 6 节）」，脚本可复现、可手工审查、无额外依赖；缺点是后续结构演进需手工维护脚本（接受，v1 表结构变更少）。
 - **数据源配置：`spring.datasource.*` 用占位符从 `ProjectConfig` 注入**。Spring Boot 不支持在 `application.yml` 里动态拼接 JDBC URL，因此由 Java 代码在启动时用 `ProjectConfig` 的 mysql.* 值构造 `DataSource`（`DataSourceProperties` + `HikariDataSource`），并注册为 Bean。备选：把配置写进 `application.yml` 静态值（密码会入库，违反安全边界，否决）。
 - **实体命名与包结构**：`model/`（`Incident`、`Alert`、`DiagnosisTask`、`User`）、`repo/`（Spring Data 接口）、`service/`（业务）、`web/`（控制器）。表名显式映射到规格口径的 `incident` / `alert` / `diagnosis_task` / `user`（`@Table(name=...)`），列名用 `@Column(name=...)` 对齐规格字段。
@@ -41,9 +43,9 @@
 ## Risks / Trade-offs
 
 - [应用层去重在并发 webhook 下可能产生重复事故] → v1 单实例 + 告警量低；M2 若并发上升，引入 `(fingerprint, active)` 唯一索引并做冲突重试。
-- [手写 SQL 脚本与 JPA 实体可能漂移] → 开启 `ddl-auto: validate`，启动时校验表结构与实体一致，漂移即启动失败并给出明确信息。
+- [Mapper XML 与建表脚本可能漂移] → 集成测试使用与 `init.sql` 对齐的 H2 schema（`src/test/resources/schema-h2.sql`），列名或类型不一致会在测试中立即失败；生产侧靠 `init.sql` 幂等重跑来保持一致。
 - [不建用户认证，`user` 表暂时无用] → 规格第 6.1 节要求先建表；接口与鉴权在后续里程碑落地，本 change 不受影响。
-- [`ddl-auto: validate` 要求库与表已存在] → 首次启动前必须执行 `infra/db/init.sql`；README 明确启动顺序，健康检查在库缺失时降级为 `dbConfigured:false` 而非崩溃。
+- [首次启动前库与表必须已存在] → 首次启动前必须执行 `infra/db/init.sql`；README 明确启动顺序，健康检查在库缺失时降级为 `dbConfigured:false` 而非崩溃。
 - [前端详情页只有骨架] → M1 验收标准是「进入详情」的链路打通，M3/M4 填充时间线与报告。
 
 ## Migration Plan

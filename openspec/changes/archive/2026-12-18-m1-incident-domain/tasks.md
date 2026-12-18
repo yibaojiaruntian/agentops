@@ -3,16 +3,16 @@
 ## 1. 数据库与数据源
 
 - [x] 1.1 写 `infra/db/init.sql`（建库 `agentops` + `user`/`incident`/`alert`/`diagnosis_task` 四表，字段对齐规格 6.1–6.8，`CREATE ... IF NOT EXISTS` 幂等），并用 MySQL CLI 执行验证四张表存在
-- [x] 1.2 在 `apps/console/pom.xml` 加 `spring-boot-starter-data-jpa`，并验证 `mvn -q -DskipTests package` 成功
-- [x] 1.3 实现 `DataSourceConfig`（按 `ProjectConfig` 的 mysql.* 构造 HikariDataSource 并注册为 Bean，`ddl-auto=validate`），移除 `application.yml` 中的 `DataSourceAutoConfiguration` 排除项，并验证启动时 `SELECT 1` 可连通本机 MySQL
+- [x] 1.2 在 `apps/console/pom.xml` 加 `mybatis-spring-boot-starter`，并验证 `mvn -q -DskipTests package` 成功
+- [x] 1.3 实现 `DataSourceConfig`（按 `ProjectConfig` 的 mysql.* 构造 HikariDataSource 并注册为 Bean），移除 `application.yml` 中的 `DataSourceAutoConfiguration` 排除项，并验证启动时 `SELECT 1` 可连通本机 MySQL
 - [x] 1.4 改 `HealthService` 为真实探测数据库连通性（2s 超时、失败降级 false 不抛异常），并验证库可达时 `/api/health` 的 `dbConfigured` 为 true
 
-## 2. 实体与 Repository
+## 2. POJO 与 Mapper
 
-- [x] 2.1 实现实体 `Incident`（title/severity/urgency/priority/serviceName/status/source/fingerprint/summary/rootCause/nextSteps/runbookLink/startedAt/resolvedAt/reviewStatus/reviewNote/reviewer/reviewedAt + createdAt/updatedAt），并验证 `mvn test` 通过
-- [x] 2.2 实现实体 `Alert`（incidentId/source/alertName/rawPayload/status/receivedAt/resolvedAt/fingerprint）与 `DiagnosisTask`（incidentId/method/status/externalRef/error + createdAt/updatedAt），并验证 `mvn test` 通过
-- [x] 2.3 实现 `User` 实体（username/passwordHash/displayName/email/createdAt），并验证 `mvn test` 通过
-- [x] 2.4 实现 Repository（`IncidentRepository` 按指纹+活动状态/按服务名/按状态查询、`AlertRepository` 按事故查询、`DiagnosisTaskRepository`、`UserRepository`），并验证 `mvn test` 通过
+- [x] 2.1 实现 POJO `Incident`（title/severity/urgency/priority/serviceName/status/source/fingerprint/summary/rootCause/nextSteps/runbookLink/startedAt/resolvedAt/reviewStatus/reviewNote/reviewer/reviewedAt + createdAt/updatedAt）与 `IncidentMapper` 接口 + XML 映射，并验证 `mvn test` 通过
+- [x] 2.2 实现 POJO `Alert`（incidentId/source/alertName/rawPayload/status/receivedAt/resolvedAt/fingerprint）与 `DiagnosisTask`（incidentId/method/status/externalRef/error + createdAt/updatedAt）及对应 Mapper，并验证 `mvn test` 通过
+- [x] 2.3 实现 `User` POJO（username/passwordHash/displayName/email/createdAt）与 `UserMapper`，并验证 `mvn test` 通过
+- [x] 2.4 实现 Mapper 与 XML（`IncidentMapper` 按指纹+活动状态/按服务名/按状态条件查询、`AlertMapper` 按事故查询与计数、`DiagnosisTaskMapper`、`UserMapper`），并验证 `mvn test` 通过
 
 ## 3. 事故域服务与接口
 

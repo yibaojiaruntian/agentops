@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.DiagnosisTaskMapper">
+
+  <resultMap id="TaskMap" type="com.ecut.agentops.model.DiagnosisTask">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="method" property="method"/>
+    <result column="status" property="status"/>
+    <result column="external_ref" property="externalRef"/>
+    <result column="error" property="error"/>
+    <result column="created_at" property="createdAt"/>
+    <result column="updated_at" property="updatedAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, incident_id, method, status, external_ref, error, created_at, updated_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.DiagnosisTask"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO diagnosis_task
+      (incident_id, method, status, external_ref, error, created_at, updated_at)
+    VALUES
+      (#{incidentId}, #{method}, #{status}, #{externalRef}, #{error}, #{createdAt}, #{updatedAt})
+  </insert>
+
+  <select id="selectById" resultMap="TaskMap">
+    SELECT <include refid="columns"/> FROM diagnosis_task WHERE id = #{id}
+  </select>
+
+  <select id="selectByIncidentId" resultMap="TaskMap">
+    SELECT <include refid="columns"/> FROM diagnosis_task WHERE incident_id = #{incidentId} ORDER BY id DESC
+  </select>
+
+  <update id="updateStatus">
+    UPDATE diagnosis_task SET status = #{status}, updated_at = #{updatedAt} WHERE id = #{id}
+  </update>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM diagnosis_task
+  </select>
+
+</mapper>
