@@ -180,5 +180,5 @@ openspec archive <name>               # 归档已完成的 change
 ```
 
 已完成：`m0-foundation`（M0 脚手架与约定，规格已发布到 `openspec/specs/`）。
-已完成：`m1-incident-domain`（M1 事故域 + 告警接入）。
-当前 change：`openspec/changes/m2-connector-layer/`（M2 连接器抽象 + 数据源接入）。
+已完成：`m1-incident-domain`（M1 事故域 + 告警接入）、`m2-connector-layer`（M2 连接器抽象 + 数据源接入，规格已发布为 `connector-registry` 与 `datasource-query`）。
+当前 change：无（下一步 M3：Agent 工具调用闭环）。
