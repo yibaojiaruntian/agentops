@@ -1,0 +1,117 @@
+package com.ecut.agentops.config;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * 项目配置：读取 config/project.template.json，再以 config/user.project.json 递归深合并。
+ * 配置路径优先级：--agentops.config / 环境变量 AGENTOPS_CONFIG（指向 user.project.json 或 config 目录）
+ * → 从当前工作目录向上查找 config 目录 → 回退到 user.dir/../config。
+ */
+@Component
+public class ProjectConfig {
+
+    private final JsonNode merged;
+    private final Path templatePath;
+    private final Path userPath;
+
+    @Autowired
+    public ProjectConfig(@Value("${agentops.config:}") String configuredPath) {
+        this(resolveConfigDir(configuredPath));
+    }
+
+    /** 解析配置目录：参数可以是 user.project.json 文件路径，也可以是 config 目录。 */
+    static Path resolveConfigDir(String configuredPath) {
+        String raw = configuredPath != null && !configuredPath.isBlank()
+                ? configuredPath
+                : System.getenv("AGENTOPS_CONFIG");
+        if (raw != null && !raw.isBlank()) {
+            Path p = Path.of(raw).toAbsolutePath().normalize();
+            return Files.isRegularFile(p) || raw.toLowerCase().endsWith(".json") ? p.getParent() : p;
+        }
+        // 从工作目录向上查找含 project.template.json 的 config 目录
+        Path cur = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
+        for (int i = 0; i < 6 && cur != null; i++, cur = cur.getParent()) {
+            Path candidate = cur.resolve("config");
+            if (Files.exists(candidate.resolve("project.template.json"))) {
+                return candidate;
+            }
+        }
+        return Path.of(System.getProperty("user.dir")).resolve("../config").normalize();
+    }
+
+    public ProjectConfig(Path configDir) {
+        this.templatePath = configDir.resolve("project.template.json");
+        this.userPath = configDir.resolve("user.project.json");
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode base = readJson(mapper, templatePath);
+        JsonNode user = readJson(mapper, userPath);
+        // deepMerge 返回 deepCopy，不修改原节点；这里确保 base 是 ObjectNode（空文件时是空对象）
+        this.merged = deepMerge(base, user);
+    }
+
+    private static JsonNode readJson(ObjectMapper mapper, Path p) {
+        if (!Files.exists(p)) return mapper.createObjectNode();
+        try {
+            return mapper.readTree(Files.readString(p));
+        } catch (IOException e) {
+            throw new IllegalStateException("无法读取配置文件: " + p, e);
+        }
+    }
+
+    static JsonNode deepMerge(JsonNode base, JsonNode over) {
+        if (base == null || !base.isObject()) base = new ObjectMapper().createObjectNode();
+        if (over == null || !over.isObject()) return base;
+        ObjectNode out = ((ObjectNode) base).deepCopy();
+        over.fields().forEachRemaining(e -> {
+            String k = e.getKey();
+            JsonNode v = e.getValue();
+            if (out.has(k) && out.get(k).isObject() && v.isObject()) {
+                out.set(k, deepMerge(out.get(k), v));
+            } else {
+                out.set(k, v.deepCopy());
+            }
+        });
+        return out;
+    }
+
+    private JsonNode at(String path) {
+        JsonNode cur = merged;
+        for (String seg : path.split("\\.")) {
+            cur = cur.path(seg);
+        }
+        return cur;
+    }
+
+    public String text(String path, String def) {
+        JsonNode n = at(path);
+        return n.isTextual() ? n.asText() : def;
+    }
+
+    public int integer(String path, int def) {
+        JsonNode n = at(path);
+        return n.isNumber() ? n.asInt() : def;
+    }
+
+    public boolean isMysqlPasswordConfigured() {
+        String p = text("mysql.password", "");
+        return p != null && !p.isBlank() && !p.contains("在这里填");
+    }
+
+    public String mysqlHost() { return text("mysql.host", "127.0.0.1"); }
+    public int mysqlPort() { return integer("mysql.port", 3306); }
+    public String mysqlDatabase() { return text("mysql.database", "agentops"); }
+    public String mysqlUsername() { return text("mysql.username", "root"); }
+    public String mysqlPassword() { return text("mysql.password", ""); }
+    public String agentBaseUrl() { return text("server.agentBaseUrl", "http://localhost:8000"); }
+    public Path templatePath() { return templatePath; }
+    public Path userPath() { return userPath; }
+}

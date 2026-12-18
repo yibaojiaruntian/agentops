@@ -1,0 +1,26 @@
+# 本机配置（含密码/密钥，绝不入库）
+config/user.project.json
+
+# Java
+apps/console/target/
+*.class
+
+# Python
+apps/agent/.venv/
+apps/agent/build/
+*.egg-info/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# 前端
+apps/frontend/node_modules/
+apps/frontend/dist/
+apps/frontend/.vite/
+
+# 工具与日志
+.idea/
+.vscode/
+*.log
+.DS_Store

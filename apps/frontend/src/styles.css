@@ -1,0 +1,27 @@
+:root { --bg: #0b1220; --panel: #101b2b; --line: #23364d; --text: #dce7f5; --muted: #8498b1; --cyan: #38bdf8; }
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; font-size: 13px; }
+.shell { display: flex; height: 100vh; }
+.side { width: 208px; flex: none; display: flex; flex-direction: column; background: #0e1a2c; border-right: 1px solid var(--line); padding: 14px 10px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 14px; }
+.brand-icon { width: 30px; height: 30px; border-radius: 8px; background: rgba(56,189,248,.16); color: var(--cyan); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.brand-name { font-size: 15px; font-weight: 700; }
+.brand-sub { font-size: 11px; color: var(--muted); }
+.nav { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.nav-item { display: block; padding: 8px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
+.nav-item:hover { background: rgba(56,189,248,.08); color: var(--text); }
+.nav-item.is-active { background: rgba(56,189,248,.14); color: var(--text); }
+.side-foot { margin-top: auto; padding: 8px 6px 2px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 5px; }
+.status-line { display: flex; align-items: center; gap: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+.dot.ok { background: #10b981; }
+.dot.err { background: #ef4444; }
+.dot.warn { background: #f59e0b; }
+.status-err { color: #ef4444; word-break: break-all; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar { height: 52px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid var(--line); background: #0e1a2c; }
+.topbar h1 { margin: 0; font-size: 15px; font-weight: 650; }
+.content { flex: 1; overflow: auto; padding: 16px 20px; }
+.placeholder { border: 1px dashed var(--line); border-radius: 12px; padding: 28px 20px; color: var(--muted); background: var(--panel); }
+.placeholder h2 { margin: 0 0 6px; color: var(--text); font-size: 14px; }
