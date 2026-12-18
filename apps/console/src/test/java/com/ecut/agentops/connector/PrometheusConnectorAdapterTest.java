@@ -1,0 +1,61 @@
+package com.ecut.agentops.connector;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Prometheus 适配器的响应解析验证（用真实采集样本中的指标格式）。
+ */
+class PrometheusConnectorAdapterTest {
+
+    private final PrometheusConnectorAdapter adapter = new PrometheusConnectorAdapter(new StubProjectConfig());
+
+    /** 构造真实 Prometheus query_range 响应形态的 JSON。 */
+    private String sampleResponse() {
+        return "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":["
+                + "{\"metric\":{\"__name__\":\"http_server_requests_seconds\","
+                + "\"service\":\"order-service\",\"quantile\":\"0.95\","
+                + "\"status\":\"200\"},\"values\":[[1797417607,\"0.002850816\"],[1797417612,\"0.0031\"]]}"
+                + "]}}";
+    }
+
+    @Test
+    void parsesRealisticMatrixResponse() throws Exception {
+        JsonNode data = new ObjectMapper().readTree(sampleResponse()).path("data");
+        java.util.List<Query.Series> series = adapter.parseSeries(data);
+        assertEquals(1, series.size());
+        Query.Series s = series.get(0);
+        assertEquals("http_server_requests_seconds", s.metric());
+        assertEquals("order-service", s.labels().get("service"));
+        assertEquals("0.95", s.labels().get("quantile"));
+        assertEquals(2, s.points().size());
+        assertEquals(1797417607L, s.points().get(0).timestampEpochSecond());
+        assertEquals(0.002850816, s.points().get(0).value(), 1e-9);
+    }
+
+    @Test
+    void emptyResultYieldsNoSeries() throws Exception {
+        JsonNode data = new ObjectMapper()
+                .readTree("{\"resultType\":\"matrix\",\"result\":[]}").path("data");
+        assertTrue(adapter.parseSeries(data).isEmpty());
+    }
+
+    @Test
+    void promQlFiltersByServiceWhenGiven() {
+        Query.QueryRequest req = new Query.QueryRequest("order-service", "jvm_memory_used_bytes",
+                java.util.List.of(), null, null, null);
+        assertEquals("jvm_memory_used_bytes{service=\"order-service\"}", adapter.buildPromQl(req));
+    }
+
+    @Test
+    void promQlWithoutServiceHasNoFilter() {
+        Query.QueryRequest req = Query.QueryRequest.of(null, "jvm_memory_used_bytes");
+        assertEquals("jvm_memory_used_bytes", adapter.buildPromQl(req));
+        assertFalse(adapter.buildPromQl(req).contains("service="));
+    }
+}

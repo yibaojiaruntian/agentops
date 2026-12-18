@@ -83,3 +83,17 @@ CREATE TABLE IF NOT EXISTS diagnosis_task (
   KEY idx_task_status (status),
   CONSTRAINT fk_task_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6.4 连接器（内置清单由代码定义，启动时 upsert 同步）
+CREATE TABLE IF NOT EXISTS connector (
+  id         BIGINT       NOT NULL AUTO_INCREMENT,
+  name       VARCHAR(128) NOT NULL,
+  category   VARCHAR(32)  NOT NULL,
+  provider   VARCHAR(64)  NOT NULL,
+  status     VARCHAR(32)  NOT NULL DEFAULT 'disconnected',
+  config     TEXT,
+  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_connector_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

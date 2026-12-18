@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '@/api/client'
+import type { Connector } from '@/types/connector'
+
+function mockFetch(payload: unknown, ok = true, status = 200) {
+  const fn = vi.fn(async (_url: string, _init?: RequestInit) => ({
+    ok,
+    status,
+    json: async () => payload
+  }))
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+function connector(over: Partial<Connector> = {}): Connector {
+  return {
+    id: 1,
+    name: 'Prometheus',
+    category: 'Monitoring',
+    provider: 'prometheus',
+    status: 'disconnected',
+    description: '指标查询',
+    adapterType: 'prometheus',
+    capabilities: ['metrics'],
+    config: '{"url":"http://localhost:9090"}',
+    createdAt: '2026-12-18 10:00:00',
+    updatedAt: '2026-12-18 10:00:00',
+    ...over
+  }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('api client 连接器接口', () => {
+  it('列表接口解包 data 返回连接器数组', async () => {
+    const list = [connector({ id: 1 }), connector({ id: 2, name: 'Loki' })]
+    mockFetch({ code: 0, message: 'ok', data: list })
+    const res = await api.connectors.list()
+    expect(Array.isArray(res)).toBe(true)
+    expect(res).toHaveLength(2)
+    expect(res[0]!.name).toBe('Prometheus')
+    expect(res[1]!.name).toBe('Loki')
+  })
+
+  it('列表接口 code 非 0 时抛出后端 message', async () => {
+    mockFetch({ code: 50001, message: '连接器加载失败', data: null })
+    await expect(api.connectors.list()).rejects.toThrow('连接器加载失败')
+  })
+
+  it('详情接口按 id 查询', async () => {
+    const fn = mockFetch({ code: 0, message: 'ok', data: connector({ id: 3 }) })
+    const res = await api.connectors.detail(3)
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/3')
+    expect(res.id).toBe(3)
+  })
+
+  it('更新配置使用 PUT 且 config 以 JSON 字符串原样回传', async () => {
+    const fn = mockFetch({ code: 0, message: 'ok', data: connector({ status: 'connected' }) })
+    const res = await api.connectors.updateConfig(1, '{"token":"***"}')
+    const init = fn.mock.calls[0]![1] as RequestInit
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/1/config')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({ config: '{"token":"***"}' })
+    expect(res.status).toBe('connected')
+  })
+
+  it('连接与断开使用 POST 并返回探测信息', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: connector({ status: 'disconnected', probeError: 'Prometheus 不可达', probeElapsedMs: 12 })
+    })
+    const res = await api.connectors.connect(1)
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/1/connect')
+    expect((fn.mock.calls[0]![1] as RequestInit).method).toBe('POST')
+    expect(res.probeError).toBe('Prometheus 不可达')
+    expect(res.probeElapsedMs).toBe(12)
+
+    await api.connectors.disconnect(1)
+    expect(fn.mock.calls[1]![0]).toBe('/api/connectors/1/disconnect')
+  })
+
+  it('指标查询与日志检索使用 POST 并带上参数', async () => {
+    const payload = {
+      code: 0,
+      message: 'ok',
+      data: {
+        source: 'prometheus',
+        mock: false,
+        series: [],
+        logs: [],
+        traces: [],
+        serviceStates: {},
+        matchCount: 0,
+        truncated: false
+      }
+    }
+    const fn = mockFetch(payload)
+    const m = await api.connectors.queryMetrics({ service: 'order-service', metric: 'up', limit: 10 })
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/metrics/query')
+    expect((fn.mock.calls[0]![1] as RequestInit).method).toBe('POST')
+    expect(String((fn.mock.calls[0]![1] as RequestInit).body)).toContain('"metric":"up"')
+    expect(m.source).toBe('prometheus')
+
+    const l = await api.connectors.searchLogs({ service: 'order-service', keywords: ['timeout'] })
+    expect(fn.mock.calls[1]![0]).toBe('/api/connectors/logs/search')
+    expect(String((fn.mock.calls[1]![1] as RequestInit).body)).toContain('"keywords":["timeout"]')
+    expect(l.matchCount).toBe(0)
+  })
+
+  it('查询接口 code 非 0 时抛出后端 message', async () => {
+    mockFetch({ code: 50002, message: 'Prometheus 不可达', data: null })
+    await expect(api.connectors.queryMetrics({ service: 's', metric: 'm' })).rejects.toThrow(
+      'Prometheus 不可达'
+    )
+  })
+})

@@ -24,6 +24,14 @@
     "apiKey": "",
     "maxBudgetYuanPerRun": 0.08
   },
+  "datasources": {
+    "prometheus": {
+      "baseUrl": "http://127.0.0.1:19093"
+    },
+    "logs": {
+      "rootDir": "D:/graduation thesis/cascade-fault-lab/logs"
+    }
+  },
   "notify": {
     "feishuWebhook": ""
   }

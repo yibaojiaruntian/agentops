@@ -1,0 +1,48 @@
+package com.ecut.agentops.connector;
+
+import java.util.Set;
+
+/**
+ * 连接器适配器契约：新增数据源只需实现本接口并注册，调用方无需修改。
+ */
+public interface ConnectorAdapter {
+
+    /** 适配器类型（唯一键）。 */
+    String type();
+
+    /** 提供方。 */
+    String provider();
+
+    /** 连接器类别（Monitoring/Log/Incident/Orchestration/Code/Communication）。 */
+    String category();
+
+    /** 展示名。 */
+    String displayName();
+
+    /** 描述。 */
+    String description();
+
+    /** 支持的能力集合。 */
+    Set<String> capabilities();
+
+    /** 该适配器返回的数据是否为 Mock。 */
+    boolean mock();
+
+    /** 连通性探测。 */
+    ProbeResult probe();
+
+    /** 执行查询。 */
+    Query.QueryResult execute(Query.QueryRequest request);
+
+    /** 探测结果。 */
+    record ProbeResult(boolean available, String error, long elapsedMs) {
+
+        public static ProbeResult ok(long elapsedMs) {
+            return new ProbeResult(true, null, elapsedMs);
+        }
+
+        public static ProbeResult failed(String error, long elapsedMs) {
+            return new ProbeResult(false, error, elapsedMs);
+        }
+    }
+}

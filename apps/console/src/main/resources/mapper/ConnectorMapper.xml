@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.ConnectorMapper">
+
+  <resultMap id="ConnectorMap" type="com.ecut.agentops.model.Connector">
+    <id column="id" property="id"/>
+    <result column="name" property="name"/>
+    <result column="category" property="category"/>
+    <result column="provider" property="provider"/>
+    <result column="status" property="status"/>
+    <result column="config" property="config"/>
+    <result column="created_at" property="createdAt"/>
+    <result column="updated_at" property="updatedAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, name, category, provider, status, config, created_at, updated_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.Connector"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO connector (name, category, provider, status, config, created_at, updated_at)
+    VALUES (#{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
+  </insert>
+
+  <insert id="upsert" parameterType="com.ecut.agentops.model.Connector">
+    INSERT INTO connector (name, category, provider, status, config, created_at, updated_at)
+    VALUES (#{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE
+      category = VALUES(category),
+      provider = VALUES(provider),
+      status = VALUES(status),
+      updated_at = VALUES(updated_at)
+  </insert>
+
+  <select id="selectById" resultMap="ConnectorMap">
+    SELECT <include refid="columns"/> FROM connector WHERE id = #{id}
+  </select>
+
+  <select id="selectByName" resultMap="ConnectorMap">
+    SELECT <include refid="columns"/> FROM connector WHERE name = #{name}
+  </select>
+
+  <select id="selectAll" resultMap="ConnectorMap">
+    SELECT <include refid="columns"/> FROM connector ORDER BY category, id
+  </select>
+
+  <update id="updateStatus">
+    UPDATE connector SET status = #{status}, updated_at = #{updatedAt} WHERE id = #{id}
+  </update>
+
+  <update id="updateConfig">
+    UPDATE connector SET config = #{config}, updated_at = #{updatedAt} WHERE id = #{id}
+  </update>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM connector
+  </select>
+
+</mapper>

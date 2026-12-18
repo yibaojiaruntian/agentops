@@ -1,0 +1,48 @@
+package com.ecut.agentops.model;
+
+import java.time.LocalDateTime;
+
+/**
+ * 连接器（规格 6.4）。内置清单由代码定义，启动时 upsert 同步到本表。
+ */
+public class Connector {
+
+    /** 连接器类别。 */
+    public static final String CATEGORY_MONITORING = "Monitoring";
+    public static final String CATEGORY_LOG = "Log";
+    public static final String CATEGORY_INCIDENT = "Incident";
+    public static final String CATEGORY_ORCHESTRATION = "Orchestration";
+    public static final String CATEGORY_CODE = "Code";
+    public static final String CATEGORY_COMMUNICATION = "Communication";
+
+    /** 连接器状态。 */
+    public static final String STATUS_CONNECTED = "connected";
+    public static final String STATUS_DISCONNECTED = "disconnected";
+    public static final String STATUS_MOCK = "mock";
+
+    private Long id;
+    private String name;
+    private String category;
+    private String provider;
+    private String status;
+    private String config;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
+    public String getProvider() { return provider; }
+    public void setProvider(String provider) { this.provider = provider; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public String getConfig() { return config; }
+    public void setConfig(String config) { this.config = config; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+}

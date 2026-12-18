@@ -112,6 +112,8 @@ public class ProjectConfig {
     public String mysqlUsername() { return text("mysql.username", "root"); }
     public String mysqlPassword() { return text("mysql.password", ""); }
     public String agentBaseUrl() { return text("server.agentBaseUrl", "http://localhost:8000"); }
+    public String prometheusBaseUrl() { return text("datasources.prometheus.baseUrl", "http://127.0.0.1:19093"); }
+    public String logsRootDir() { return text("datasources.logs.rootDir", "D:/graduation thesis/cascade-fault-lab/logs"); }
     public Path templatePath() { return templatePath; }
     public Path userPath() { return userPath; }
 }

@@ -9,6 +9,12 @@ import type {
   UpdateIncidentSummaryPayload,
   WebhookAck
 } from '@/types/incident'
+import type {
+  Connector,
+  DataQueryResult,
+  LogsQueryPayload,
+  MetricsQueryPayload
+} from '@/types/connector'
 
 export type {
   Alert,
@@ -26,6 +32,14 @@ export type {
   UpdateIncidentSummaryPayload,
   WebhookAck
 } from '@/types/incident'
+export type {
+  Connector,
+  ConnectorCategory,
+  ConnectorStatus,
+  DataQueryResult,
+  LogsQueryPayload,
+  MetricsQueryPayload
+} from '@/types/connector'
 
 export interface ApiEnvelope<T> {
   code: number
@@ -58,6 +72,10 @@ export async function apiGet<T>(path: string): Promise<T> {
 
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   return apiRequest<T>('POST', path, body)
+}
+
+export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return apiRequest<T>('PUT', path, body)
 }
 
 export async function apiPatch<T>(path: string, body?: unknown): Promise<T> {
@@ -101,5 +119,18 @@ export const api = {
   },
   webhook: {
     alertmanager: (payload: unknown) => apiPost<WebhookAck>('/api/webhook/alertmanager', payload)
+  },
+  connectors: {
+    list: () => apiGet<Connector[]>('/api/connectors'),
+    detail: (id: number | string) => apiGet<Connector>('/api/connectors/' + id),
+    /** config 是 JSON 字符串，不是对象；原样回传后端即可。 */
+    updateConfig: (id: number | string, config: string) =>
+      apiPut<Connector>('/api/connectors/' + id + '/config', { config }),
+    connect: (id: number | string) => apiPost<Connector>('/api/connectors/' + id + '/connect'),
+    disconnect: (id: number | string) => apiPost<Connector>('/api/connectors/' + id + '/disconnect'),
+    queryMetrics: (payload: MetricsQueryPayload) =>
+      apiPost<DataQueryResult>('/api/connectors/metrics/query', payload),
+    searchLogs: (payload: LogsQueryPayload) =>
+      apiPost<DataQueryResult>('/api/connectors/logs/search', payload)
   }
 }

@@ -11,6 +11,7 @@
 | `apps/frontend` | Vue3 前端工作台（Vue 3.5 + Vite 7 + Pinia + Vue Router 4 + Element Plus 暗色主题，端口 5173） |
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
 | `infra` | 基础设施说明与数据库初始化脚本（`infra/db/init.sql`，MySQL 8 用本机服务，不走 Docker） |
+| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector`） |
 | `openspec` | OpenSpec 规格与 change（`openspec/changes/`） |
 
 ## 本机前置
@@ -91,7 +92,34 @@ npm run dev
 `/api` 由 Vite 代理到 `http://localhost:8088`。浏览器打开 `http://localhost:5173`，左侧导航含「事故列表 / 连接器 / 通知记录」三个占位路由，壳层底部显示「引擎 可达 / MySQL 已配置」。
 
 
-## 接口清单（M1）
+
+## 连接器与数据源（M2）
+
+系统通过**连接器适配器**统一访问各类数据源：新增一个数据源只需实现适配器并注册，调用方代码无需改动。
+
+| 适配器 | 提供方 | 能力 | 真实性 |
+| --- | --- | --- | --- |
+| `prometheus` | Prometheus | `metrics.query` | 真实（需 Prometheus 可达） |
+| `logfile` | LogFile | `logs.search` | 真实（读本机实验床日志） |
+| `trace` | LogTrace | `trace.query` | Mock（M3 接入真实重建） |
+| `pagerduty` / `orchestrator` / `github` / `feishu` | 各自 | — | Mock（v1 不对接真实账号） |
+
+**内置连接器清单**由代码定义（`connector/BuiltinConnectors.java`），启动时自动同步到 `connector` 表；用户在界面改的是状态与配置，清单本身不可增删。
+
+数据源地址在 `config/project.template.json` 的 `datasources` 段配置：
+
+```json
+"datasources": {
+  "prometheus": { "baseUrl": "http://127.0.0.1:19093" },
+  "logs": { "rootDir": "D:/graduation thesis/cascade-fault-lab/logs" }
+}
+```
+
+- Prometheus 走**本地控制面 Prometheus**（`ops-monitoring/`，经 SSH 隧道 remote_read 只读服务器 TSDB），服务器侧零改动。
+- 日志直接读本机 `cascade-fault-lab/logs/<service>/app*.log`（JSON 行格式，时间戳在 `timestamp` 字段）。
+- 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
+
+## 接口清单（M1–M2）
 
 统一响应体 `{code, message, data}`，`code=0` 成功；错误码前缀 `AUTH_/BUSINESS_/VALIDATION_/SYSTEM_`。
 
@@ -107,6 +135,13 @@ npm run dev
 | PATCH | `/api/diagnoses/{id}/status` | 诊断任务状态流转 |
 | POST | `/api/webhook/alertmanager` | 接收外部告警（指纹去重 + 活动事故合并 + resolved） |
 | GET | `/api/alerts?incidentId=` | 按事故查询原始告警 |
+| GET | `/api/connectors` | 连接器卡片列表 |
+| GET | `/api/connectors/{id}` | 连接器详情 |
+| PUT | `/api/connectors/{id}/config` | 保存连接器配置（非法 JSON 返回 40001） |
+| POST | `/api/connectors/{id}/connect` | 连接（触发真实连通性探测并回写状态） |
+| POST | `/api/connectors/{id}/disconnect` | 断开 |
+| POST | `/api/connectors/metrics/query` | 指标时序查询 |
+| POST | `/api/connectors/logs/search` | 日志关键字检索 |
 
 ## 质量门禁
 
@@ -145,4 +180,5 @@ openspec archive <name>               # 归档已完成的 change
 ```
 
 已完成：`m0-foundation`（M0 脚手架与约定，规格已发布到 `openspec/specs/`）。
-当前 change：`openspec/changes/m1-incident-domain/`（M1 事故域 + 告警接入）。
+已完成：`m1-incident-domain`（M1 事故域 + 告警接入）。
+当前 change：`openspec/changes/m2-connector-layer/`（M2 连接器抽象 + 数据源接入）。

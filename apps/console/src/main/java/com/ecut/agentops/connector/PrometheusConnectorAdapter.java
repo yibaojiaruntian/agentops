@@ -1,0 +1,225 @@
+package com.ecut.agentops.connector;
+
+import com.ecut.agentops.config.ProjectConfig;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Prometheus 指标适配器：通过 Prometheus HTTP API 查询时序。
+ */
+@Component
+public class PrometheusConnectorAdapter implements ConnectorAdapter {
+
+    public static final String TYPE = "prometheus";
+    public static final String PROVIDER = "Prometheus";
+
+    private final ProjectConfig config;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HttpClient http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3)).build();
+
+    public PrometheusConnectorAdapter(ProjectConfig config) {
+        this.config = config;
+    }
+
+    @Override
+    public String type() { return TYPE; }
+
+    @Override
+    public String provider() { return PROVIDER; }
+
+    /** 连接器表中保存的配置（UI 可编辑），为空时回退到项目配置。 */
+    private String configuredBaseUrl;
+
+    public void setConfiguredBaseUrl(String configuredBaseUrl) {
+        this.configuredBaseUrl = configuredBaseUrl;
+    }
+
+    @Override
+    public String category() { return com.ecut.agentops.model.Connector.CATEGORY_MONITORING; }
+
+    @Override
+    public String displayName() { return "Prometheus 指标"; }
+
+    @Override
+    public String description() { return "查询实验床 Prometheus 的指标时序，用于判断资源与延迟异常"; }
+
+    @Override
+    public Set<String> capabilities() {
+        return Set.of(Query.CAP_METRICS);
+    }
+
+    @Override
+    public boolean mock() { return false; }
+
+    @Override
+    public ProbeResult probe() {
+        long start = System.currentTimeMillis();
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl() + "/-/healthy"))
+                    .timeout(Duration.ofSeconds(3)).GET().build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            long elapsed = System.currentTimeMillis() - start;
+            return res.statusCode() == 200
+                    ? ProbeResult.ok(elapsed)
+                    : ProbeResult.failed("Prometheus 返回 " + res.statusCode(), elapsed);
+        } catch (Exception e) {
+            return ProbeResult.failed("Prometheus 不可达: " + e.getMessage(),
+                    System.currentTimeMillis() - start);
+        }
+    }
+
+    @Override
+    public Query.QueryResult execute(Query.QueryRequest request) {
+        if (request.metric() == null || request.metric().isBlank()) {
+            return Query.QueryResult.failure(TYPE, false, "缺少指标名");
+        }
+        if (request.start() != null && request.end() != null && request.end().isBefore(request.start())) {
+            return Query.QueryResult.failure(TYPE, false, "结束时间早于开始时间");
+        }
+        try {
+            List<Query.Series> series = request.start() == null
+                    ? instantQuery(request)
+                    : rangeQuery(request);
+            return Query.QueryResult.ofSeries(TYPE, series, false);
+        } catch (Exception e) {
+            return Query.QueryResult.failure(TYPE, false, "Prometheus 查询失败: " + e.getMessage());
+        }
+    }
+
+    /** 即时查询。 */
+    private List<Query.Series> instantQuery(Query.QueryRequest request) throws IOException, InterruptedException {
+        String promql = buildPromQl(request);
+        String url = baseUrl() + "/api/v1/query?query=" + enc(promql);
+        JsonNode data = fetch(url);
+        return parseSeries(data);
+    }
+
+    /** 区间查询。 */
+    private List<Query.Series> rangeQuery(Query.QueryRequest request) throws IOException, InterruptedException {
+        String promql = buildPromQl(request);
+        long start = request.start().atZone(ZoneId.systemDefault()).toEpochSecond();
+        long end = request.end().atZone(ZoneId.systemDefault()).toEpochSecond();
+        long step = Math.max(1, (end - start) / 100);
+        String url = baseUrl() + "/api/v1/query_range?query=" + enc(promql)
+                + "&start=" + start + "&end=" + end + "&step=" + step;
+        JsonNode data = fetch(url);
+        return parseSeries(data);
+    }
+
+    /** 构造 PromQL：指定服务时按 service 标签过滤。 */
+    String buildPromQl(Query.QueryRequest request) {
+        String metric = request.metric().trim();
+        if (request.service() != null && !request.service().isBlank()) {
+            return metric + "{service=\"" + request.service().trim() + "\"}";
+        }
+        return metric;
+    }
+
+    private JsonNode fetch(String url) throws IOException, InterruptedException {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(10)).GET().build();
+        HttpResponse<String> res;
+        try {
+            res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        } catch (java.net.ConnectException e) {
+            throw new IOException("无法连接 " + baseUrl() + "（Prometheus 未启动或地址不可达）");
+        } catch (java.net.http.HttpTimeoutException e) {
+            throw new IOException("连接 " + baseUrl() + " 超时");
+        }
+        if (res.statusCode() != 200) {
+            throw new IOException("Prometheus 返回 HTTP " + res.statusCode()
+                    + "，响应: " + truncate(res.body()));
+        }
+        JsonNode root = objectMapper.readTree(res.body());
+        if (!"success".equals(root.path("status").asText())) {
+            String err = root.path("error").asText("");
+            throw new IOException(err.isBlank() ? "Prometheus 返回失败" : err);
+        }
+        return root.path("data");
+    }
+
+    /** 从配置片段中提取 baseUrl 值；配置为纯地址时原样返回。 */
+    static String extractBaseUrl(String raw) {
+        String s = raw.trim();
+        if (!s.startsWith("{")) {
+            return s;
+        }
+        try {
+            JsonNode node = new ObjectMapper().readTree(s);
+            JsonNode v = node.path("baseUrl");
+            return v.isTextual() ? v.asText() : s;
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    private static String truncate(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= 200 ? s : s.substring(0, 200) + "...";
+    }
+
+    /** 解析 Prometheus 响应中的时序。 */
+    List<Query.Series> parseSeries(JsonNode data) {
+        List<Query.Series> out = new ArrayList<>();
+        JsonNode result = data.path("result");
+        if (!result.isArray()) {
+            return out;
+        }
+        for (JsonNode item : result) {
+            Map<String, String> labels = new LinkedHashMap<>();
+            JsonNode labelNode = item.path("metric");
+            labelNode.fields().forEachRemaining(e -> labels.put(e.getKey(), e.getValue().asText()));
+            List<Query.Point> points = new ArrayList<>();
+            JsonNode values = item.path("values");
+            if (values.isArray()) {
+                for (JsonNode p : values) {
+                    if (p.isArray() && p.size() >= 2) {
+                        points.add(new Query.Point(p.get(0).asLong(), p.get(1).asDouble()));
+                    }
+                }
+            }
+            out.add(new Query.Series(labels.getOrDefault("__name__", ""), labels, points));
+        }
+        return out;
+    }
+
+    String baseUrl() {
+        String url = configuredBaseUrl;
+        if (url == null || url.isBlank()) {
+            url = config.prometheusBaseUrl();
+        }
+        // 配置可能是完整 JSON 片段 {"baseUrl": "..."}，也可能是纯地址
+        url = extractBaseUrl(url);
+        url = url.trim();
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    private static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
+    }
+
+    /** 时间戳格式化（供离线解析复用）。 */
+    static String formatTs(LocalDateTime t) {
+        return t == null ? null : t.toString();
+    }
+}

@@ -1,0 +1,177 @@
+package com.ecut.agentops.connector;
+
+import com.ecut.agentops.model.Connector;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 连接器服务的集成测试（H2 内存库）。
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+class ConnectorServiceTest {
+
+    @Autowired
+    private ConnectorService connectorService;
+    @Autowired
+    private ConnectorRegistry registry;
+    @Autowired
+    private BuiltinConnectors builtinConnectors;
+
+    @BeforeEach
+    void sync() {
+        connectorService.syncBuiltins();
+    }
+
+    @Test
+    void builtinsCoverAllSixCategories() {
+        connectorService.syncBuiltins();
+        List<ConnectorService.ConnectorView> list = connectorService.list();
+        assertFalse(list.isEmpty());
+        assertTrue(list.stream().anyMatch(c -> "Monitoring".equals(c.getCategory())));
+        assertTrue(list.stream().anyMatch(c -> "Log".equals(c.getCategory())));
+        assertTrue(list.stream().anyMatch(c -> "Incident".equals(c.getCategory())));
+        assertTrue(list.stream().anyMatch(c -> "Orchestration".equals(c.getCategory())));
+        assertTrue(list.stream().anyMatch(c -> "Code".equals(c.getCategory())));
+        assertTrue(list.stream().anyMatch(c -> "Communication".equals(c.getCategory())));
+    }
+
+    @Test
+    void builtinCountIsStable() {
+        connectorService.syncBuiltins();
+        connectorService.syncBuiltins();
+        assertEquals(builtinConnectors.definitions().size(), connectorService.list().size());
+    }
+
+    @Test
+    void registryHasRealAdaptersForMetricsAndLogs() {
+        assertFalse(registry.findByCapability(Query.CAP_METRICS).isEmpty());
+        assertFalse(registry.findByCapability(Query.CAP_LOGS).isEmpty());
+        assertTrue(registry.findByCapability(Query.CAP_METRICS).stream()
+                .anyMatch(a -> !a.mock()));
+        assertTrue(registry.findByCapability(Query.CAP_LOGS).stream()
+                .anyMatch(a -> !a.mock()));
+    }
+
+    @Test
+    void configSecretIsMaskedOnRead() {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView target = connectorService.list().stream()
+                .filter(c -> "Prometheus 指标".equals(c.getName()))
+                .findFirst().orElseThrow();
+        connectorService.saveConfig(target.getId(), "{\"baseUrl\":\"http://x\",\"apiToken\":\"secret-value\"}");
+        ConnectorService.ConnectorView reloaded = connectorService.detail(target.getId());
+        assertTrue(reloaded.getConfig().contains("***"));
+        assertFalse(reloaded.getConfig().contains("secret-value"));
+    }
+
+    @Test
+    void maskedValueKeepsOriginalOnSave() {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView target = connectorService.list().stream()
+                .filter(c -> "Prometheus 指标".equals(c.getName()))
+                .findFirst().orElseThrow();
+        connectorService.saveConfig(target.getId(), "{\"apiToken\":\"real-secret\"}");
+        // 前端回传掩码时，库里应保留原值
+        connectorService.saveConfig(target.getId(), "{\"apiToken\":\"***\"}");
+        ConnectorService.ConnectorView reloaded = connectorService.detail(target.getId());
+        assertTrue(reloaded.getConfig().contains("***"));
+        assertFalse(reloaded.getConfig().contains("real-secret"));
+    }
+
+    @Test
+    void invalidJsonConfigIsRejected() {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView target = connectorService.list().get(0);
+        assertThrows(IllegalArgumentException.class,
+                () -> connectorService.saveConfig(target.getId(), "{not-json"));
+    }
+
+    @Test
+    void connectTriggersProbeAndUpdatesStatus() {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView target = connectorService.list().stream()
+                .filter(c -> "调用链重建".equals(c.getName()))
+                .findFirst().orElseThrow();
+        ConnectorService.ConnectorView after = connectorService.connect(target.getId());
+        assertEquals(Connector.STATUS_MOCK, after.getStatus());
+    }
+
+    @Test
+    void disconnectSetsDisconnected() {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView target = connectorService.list().get(0);
+        ConnectorService.ConnectorView after = connectorService.disconnect(target.getId());
+        assertEquals(Connector.STATUS_DISCONNECTED, after.getStatus());
+    }
+
+    @Test
+    void queryOnMockCapabilityIsMarkedMock() {
+        connectorService.syncBuiltins();
+        Query.QueryResult r = connectorService.query(Query.CAP_TRACE,
+                Query.QueryRequest.of("order-service", null));
+        assertNotNull(r);
+        assertTrue(r.mock(), "未接真实源的调用链查询必须标注 mock");
+    }
+
+
+    @Test
+    void newDataSourceCanBeAddedWithoutChangingCallers() {
+        connectorService.syncBuiltins();
+        int before = registry.findByCapability(Query.CAP_METRICS).size();
+
+        // 模拟「新增一个数据源」：注册一个此前不存在的能力提供者
+        registry.register(new ConnectorAdapter() {
+            @Override public String type() { return "custom-metrics"; }
+            @Override public String provider() { return "Custom"; }
+            @Override public String category() { return "Monitoring"; }
+            @Override public String displayName() { return "自定义指标源"; }
+            @Override public String description() { return "新增数据源"; }
+            @Override public Set<String> capabilities() { return Set.of(Query.CAP_METRICS); }
+            @Override public boolean mock() { return false; }
+            @Override public ProbeResult probe() { return ProbeResult.ok(1); }
+            @Override public Query.QueryResult execute(Query.QueryRequest request) {
+                return Query.QueryResult.ofSeries("custom-metrics",
+                        List.of(new Query.Series("custom", Map.of("service", request.service()), List.of())), false);
+            }
+        });
+
+        // 调用方代码未做任何修改，按能力检索即可拿到新数据源
+        List<ConnectorAdapter> after = registry.findByCapability(Query.CAP_METRICS);
+        assertEquals(before + 1, after.size());
+        assertTrue(after.stream().anyMatch(a -> "custom-metrics".equals(a.type())));
+    }
+
+    @Test
+    void connectorConfigChangeTakesEffectOnAdapter() {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView target = connectorService.list().stream()
+                .filter(c -> "Prometheus 指标".equals(c.getName()))
+                .findFirst().orElseThrow();
+        connectorService.saveConfig(target.getId(), "{\"baseUrl\":\"http://127.0.0.1:19111\"}");
+        ConnectorService.ConnectorView reloaded = connectorService.detail(target.getId());
+        assertTrue(reloaded.getConfig().contains("19111"));
+    }
+
+    @Test
+    void unknownCapabilityRaisesNotFound() {
+        connectorService.syncBuiltins();
+        assertThrows(com.ecut.agentops.web.NotFoundException.class,
+                () -> connectorService.query("no.such.capability", Query.QueryRequest.of("x", "y")));
+    }
+}

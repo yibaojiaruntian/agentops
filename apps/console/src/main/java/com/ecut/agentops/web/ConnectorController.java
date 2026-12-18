@@ -1,0 +1,121 @@
+package com.ecut.agentops.web;
+
+import com.ecut.agentops.connector.ConnectorService;
+import com.ecut.agentops.connector.Query;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 连接器接口。
+ */
+@RestController
+@RequestMapping("/api/connectors")
+public class ConnectorController {
+
+    private final ConnectorService connectorService;
+
+    public ConnectorController(ConnectorService connectorService) {
+        this.connectorService = connectorService;
+    }
+
+    /** 配置保存请求。 */
+    public record ConfigRequest(String config) {
+    }
+
+    /** 查询请求。 */
+    public record DataQueryRequest(String service, String metric, List<String> keywords,
+                                   String start, String end, Integer limit) {
+    }
+
+    @GetMapping
+    public ApiResponse<List<ConnectorService.ConnectorView>> list() {
+        return ApiResponse.ok(connectorService.list());
+    }
+
+    @GetMapping("/{id}")
+    public ApiResponse<ConnectorService.ConnectorView> detail(@PathVariable Long id) {
+        return ApiResponse.ok(connectorService.detail(id));
+    }
+
+    @PutMapping("/{id}/config")
+    public ApiResponse<ConnectorService.ConnectorView> saveConfig(@PathVariable Long id,
+                                                                  @RequestBody ConfigRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return ApiResponse.ok(connectorService.saveConfig(id, req.config()));
+    }
+
+    @PostMapping("/{id}/connect")
+    public ApiResponse<ConnectorService.ConnectorView> connect(@PathVariable Long id) {
+        return ApiResponse.ok(connectorService.connect(id));
+    }
+
+    @PostMapping("/{id}/disconnect")
+    public ApiResponse<ConnectorService.ConnectorView> disconnect(@PathVariable Long id) {
+        return ApiResponse.ok(connectorService.disconnect(id));
+    }
+
+    /** 指标查询。 */
+    @PostMapping("/metrics/query")
+    public ApiResponse<Map<String, Object>> queryMetrics(@RequestBody DataQueryRequest req) {
+        return ApiResponse.ok(toMap(connectorService.query(Query.CAP_METRICS, toRequest(req, true))));
+    }
+
+    /** 日志检索。 */
+    @PostMapping("/logs/search")
+    public ApiResponse<Map<String, Object>> searchLogs(@RequestBody DataQueryRequest req) {
+        return ApiResponse.ok(toMap(connectorService.query(Query.CAP_LOGS, toRequest(req, false))));
+    }
+
+    private Query.QueryRequest toRequest(DataQueryRequest req, boolean requireMetric) {
+        if (req == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        if (requireMetric && (req.metric() == null || req.metric().isBlank())) {
+            throw new IllegalArgumentException("缺少指标名");
+        }
+        LocalDateTime start = parseTime(req.start(), "start");
+        LocalDateTime end = parseTime(req.end(), "end");
+        if (start != null && end != null && end.isBefore(start)) {
+            throw new IllegalArgumentException("结束时间早于开始时间");
+        }
+        return new Query.QueryRequest(req.service(), req.metric(), req.keywords(), start, end, req.limit());
+    }
+
+    private LocalDateTime parseTime(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.parse(raw.trim().replace(" ", "T"));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("非法时间格式: " + field + "=" + raw);
+        }
+    }
+
+    private Map<String, Object> toMap(Query.QueryResult r) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("source", r.source());
+        m.put("mock", r.mock());
+        m.put("series", r.series());
+        m.put("logs", r.logs());
+        m.put("traces", r.traces());
+        m.put("serviceStates", r.serviceStates());
+        m.put("matchCount", r.matchCount());
+        m.put("truncated", r.truncated());
+        if (r.error() != null) {
+            m.put("error", r.error());
+        }
+        return m;
+    }
+}

@@ -54,3 +54,15 @@ CREATE TABLE IF NOT EXISTS user (
   email         VARCHAR(128),
   created_at    TIMESTAMP    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS connector (
+  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(128) NOT NULL,
+  category   VARCHAR(32)  NOT NULL,
+  provider   VARCHAR(64)  NOT NULL,
+  status     VARCHAR(32)  NOT NULL DEFAULT 'disconnected',
+  config     CLOB,
+  created_at TIMESTAMP    NOT NULL,
+  updated_at TIMESTAMP    NOT NULL,
+  CONSTRAINT uk_connector_name UNIQUE (name)
+);
