@@ -1,16 +1,72 @@
+import type {
+  AlertListResult,
+  Incident,
+  CreateIncidentPayload,
+  IncidentDetailResult,
+  IncidentFilters,
+  IncidentListResult,
+  UpdateIncidentStatusPayload,
+  UpdateIncidentSummaryPayload,
+  WebhookAck
+} from '@/types/incident'
+
+export type {
+  Alert,
+  AlertListResult,
+  CreateIncidentPayload,
+  Incident,
+  IncidentDetailResult,
+  IncidentFilters,
+  IncidentGroupMap,
+  IncidentListResult,
+  IncidentSeverity,
+  IncidentSource,
+  IncidentStatus,
+  UpdateIncidentStatusPayload,
+  UpdateIncidentSummaryPayload,
+  WebhookAck
+} from '@/types/incident'
+
 export interface ApiEnvelope<T> {
   code: number
   message: string
   data: T | null
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(path)
-  const body = (await res.json()) as ApiEnvelope<T>
-  if (!res.ok || body.code !== 0) {
-    throw new Error(body?.message || 'HTTP ' + res.status)
+/** 统一请求封装：解包 {code,message,data}，code !== 0 或 HTTP 失败一律抛错。 */
+export async function apiRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: { 'Content-Type': 'application/json' } }
+  if (body !== undefined) {
+    init.body = JSON.stringify(body)
   }
-  return body.data as T
+  const res = await fetch(path, init)
+  let envelope: ApiEnvelope<T> | null = null
+  try {
+    envelope = (await res.json()) as ApiEnvelope<T>
+  } catch {
+    envelope = null
+  }
+  if (!res.ok || !envelope || envelope.code !== 0) {
+    throw new Error(envelope?.message || 'HTTP ' + res.status)
+  }
+  return envelope.data as T
+}
+
+export async function apiGet<T>(path: string): Promise<T> {
+  return apiRequest<T>('GET', path)
+}
+
+export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  return apiRequest<T>('POST', path, body)
+}
+
+export async function apiPatch<T>(path: string, body?: unknown): Promise<T> {
+  return apiRequest<T>('PATCH', path, body)
+}
+
+/** 把未知异常转成可展示的文案。 */
+export function toMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }
 
 export interface HealthData {
@@ -21,6 +77,29 @@ export interface HealthData {
   agentBaseUrl: string
 }
 
+function buildQuery(filters?: IncidentFilters): string {
+  const params = new URLSearchParams()
+  if (filters?.status) params.set('status', filters.status)
+  if (filters?.service) params.set('service', filters.service)
+  const qs = params.toString()
+  return qs ? '?' + qs : ''
+}
+
 export const api = {
-  health: () => apiGet<HealthData>('/api/health')
+  health: () => apiGet<HealthData>('/api/health'),
+  incidents: {
+    list: (filters?: IncidentFilters) => apiGet<IncidentListResult>('/api/incidents' + buildQuery(filters)),
+    detail: (id: number | string) => apiGet<IncidentDetailResult>('/api/incidents/' + id),
+    create: (payload: CreateIncidentPayload) => apiPost<{ incident: Incident }>('/api/incidents', payload),
+    updateStatus: (id: number | string, status: UpdateIncidentStatusPayload['status']) =>
+      apiPatch<{ incident: Incident }>('/api/incidents/' + id + '/status', { status }),
+    updateSummary: (id: number | string, payload: UpdateIncidentSummaryPayload) =>
+      apiPatch<{ incident: Incident }>('/api/incidents/' + id + '/summary', payload)
+  },
+  alerts: {
+    list: (incidentId: number | string) => apiGet<AlertListResult>('/api/alerts?incidentId=' + incidentId)
+  },
+  webhook: {
+    alertmanager: (payload: unknown) => apiPost<WebhookAck>('/api/webhook/alertmanager', payload)
+  }
 }

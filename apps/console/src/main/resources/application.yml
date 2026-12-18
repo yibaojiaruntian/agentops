@@ -9,6 +9,15 @@ server:
 spring:
   application:
     name: agentops-console
-  autoconfigure:
-    # M0 不连数据库（数据源配置在 M1 建表时启用）
-    exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+  jpa:
+    # 表结构由 infra/db/init.sql 建立，这里只校验不自动改表
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: Asia/Shanghai
+  jackson:
+    default-property-inclusion: non_null
