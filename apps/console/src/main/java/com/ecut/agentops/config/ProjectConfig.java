@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 项目配置：读取 config/project.template.json，再以 config/user.project.json 递归深合并。
@@ -113,6 +115,30 @@ public class ProjectConfig {
     public String mysqlPassword() { return text("mysql.password", ""); }
     public String agentBaseUrl() { return text("server.agentBaseUrl", "http://localhost:8000"); }
     public String consoleBaseUrl() { return text("server.consoleBaseUrl", "http://localhost:8088"); }
+    public String frontendBaseUrl() { return text("server.frontendBaseUrl", "http://localhost:5173"); }
+
+    /** 飞书 Webhook：空值或占位符视为未配置（返回 null），不落库不打印。 */
+    public String feishuWebhook() {
+        String v = text("notify.feishuWebhook", "");
+        if (v == null) return null;
+        v = v.trim();
+        if (v.isEmpty() || v.contains("在这里填")) return null;
+        return v;
+    }
+
+    /** 读取字符串数组配置；不存在或非数组返回空列表。 */
+    public List<String> list(String path) {
+        JsonNode n = at(path);
+        List<String> out = new ArrayList<>();
+        if (n instanceof com.fasterxml.jackson.databind.node.ArrayNode arr) {
+            for (JsonNode item : arr) {
+                if (item.isTextual() && !item.asText().isBlank()) {
+                    out.add(item.asText().trim());
+                }
+            }
+        }
+        return out;
+    }
     public int agentMaxRounds() { return integer("agent.maxRounds", 5); }
     public String llmAgentModel() { return text("llm.agentModel", text("llm.model", "deepseek-chat")); }
     public String prometheusBaseUrl() { return text("datasources.prometheus.baseUrl", "http://127.0.0.1:19093"); }

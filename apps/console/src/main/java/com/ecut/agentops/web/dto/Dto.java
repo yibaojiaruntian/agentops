@@ -3,6 +3,7 @@ package com.ecut.agentops.web.dto;
 import com.ecut.agentops.model.Alert;
 import com.ecut.agentops.model.DiagnosisTask;
 import com.ecut.agentops.model.Incident;
+import com.ecut.agentops.model.Notification;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -107,5 +108,23 @@ public final class Dto {
 
     /** 告警接入受理结果。 */
     public record AlertIngestView(Long incidentId, IncidentView incident, long alertCount, boolean merged) {
+    }
+
+    /** 通知记录视图。 */
+    public record NotificationView(
+            Long id,
+            Long incidentId,
+            String channel,
+            String receiver,
+            String title,
+            String content,
+            String status,
+            String sentAt
+    ) {
+        public static NotificationView of(Notification n) {
+            return new NotificationView(
+                    n.getId(), n.getIncidentId(), n.getChannel(), n.getReceiver(), n.getTitle(),
+                    n.getContent(), n.getStatus(), fmt(n.getSentAt()));
+        }
     }
 }

@@ -1,0 +1,27 @@
+{
+  "_说明": "评测阶段的标注修正表。只在 scoring.load_label() 里对照时套用，原始 label.json 一律不改。",
+  "修正项": {
+    "exp_20261213_230823_L4_mq_block_notify-service": {
+      "root_cause_service": "rabbitmq",
+      "target": "rabbitmq",
+      "root_cause_type": "mq_block",
+      "reason": "chaos/mq_block_inject.sh 默认模式是 stop_app（停止 rabbitmq 应用进程），而 scripts/run_experiment.sh 对 mq_block 只调用脚本、不传 --mode，所以这个样本实际注入的是「停止 RabbitMQ 应用进程」。实验日志与 chaos 流水账都写明 target=rabbitmq intensity=stop_app。原始 label.json 里的 target/root_cause_service=notify-service 与实际注入不符，评测按实际注入的 rabbitmq 对照；原始 label.json 未修改。",
+      "evidence": [
+        "experiment.log: 阻塞消息队列: 停止 rabbitmq 应用进程 (stop_app)",
+        "experiment.log: 已记录实验: EXP-...-mq_block type=mq_block target=rabbitmq intensity=stop_app",
+        "traces.json: order-service 的 publish order.created 全部报 MqPublishFailed；notify-service 没有任何 span"
+      ]
+    },
+    "exp_20261213_233343_L4_mq_block_notify-service": {
+      "root_cause_service": "rabbitmq",
+      "target": "rabbitmq",
+      "root_cause_type": "mq_block",
+      "reason": "chaos/mq_block_inject.sh 默认模式是 stop_app（停止 rabbitmq 应用进程），而 scripts/run_experiment.sh 对 mq_block 只调用脚本、不传 --mode，所以这个样本实际注入的是「停止 RabbitMQ 应用进程」。实验日志与 chaos 流水账都写明 target=rabbitmq intensity=stop_app。原始 label.json 里的 target/root_cause_service=notify-service 与实际注入不符，评测按实际注入的 rabbitmq 对照；原始 label.json 未修改。",
+      "evidence": [
+        "experiment.log: 阻塞消息队列: 停止 rabbitmq 应用进程 (stop_app)",
+        "experiment.log: 已记录实验: EXP-...-mq_block type=mq_block target=rabbitmq intensity=stop_app",
+        "traces.json: order-service 的 publish order.created 全部报 MqPublishFailed；notify-service 没有任何 span"
+      ]
+    }
+  }
+}

@@ -24,6 +24,7 @@ import type {
   FunnelView,
   TopologyView
 } from '@/types/forensics'
+import type { NotificationListResult } from '@/types/notification'
 
 export type {
   Alert,
@@ -58,6 +59,12 @@ export type {
   FunnelView,
   TopologyView
 } from '@/types/forensics'
+export type {
+  NotificationChannel,
+  NotificationListResult,
+  NotificationRecord,
+  NotificationStatus
+} from '@/types/notification'
 
 export interface ApiEnvelope<T> {
   code: number
@@ -137,6 +144,13 @@ export const api = {
   },
   alerts: {
     list: (incidentId: number | string) => apiGet<AlertListResult>('/api/alerts?incidentId=' + incidentId)
+  },
+  notifications: {
+    /** 通知记录倒序列表；传 incidentId 时只返回该事故的记录。 */
+    list: (incidentId?: number | string) =>
+      apiGet<NotificationListResult>(
+        '/api/notifications' + (incidentId !== undefined ? '?incidentId=' + incidentId : '')
+      )
   },
   webhook: {
     alertmanager: (payload: unknown) => apiPost<WebhookAck>('/api/webhook/alertmanager', payload)

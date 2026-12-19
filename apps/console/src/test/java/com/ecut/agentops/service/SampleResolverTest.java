@@ -58,4 +58,32 @@ class SampleResolverTest {
         SampleResolver resolver = new SampleResolver(root.toString());
         assertTrue(resolver.sampleDirs().isEmpty());
     }
+
+    @Test
+    void matchesByLabelEventWindow(@TempDir Path root) throws IOException {
+        Path dir = root.resolve("exp_20261214_230015_L3_cpu_product-service");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("label.json"),
+                "{\"inject_time\":\"2026-12-14T23:00:25+08:00\",\"recover_time\":\"2026-12-14T23:01:48+08:00\"}");
+        SampleResolver resolver = new SampleResolver(root.toString());
+
+        // 落在恢复后 1 分钟内（容差 2 分钟）仍命中
+        SampleResolver.Resolution hit = resolver.resolve(LocalDateTime.of(2026, 12, 14, 23, 2, 30));
+        assertTrue(hit.found(), hit.reason());
+        assertEquals("exp_20261214_230015_L3_cpu_product-service", hit.sampleName());
+
+        // 明显超出事件窗口则未命中
+        SampleResolver.Resolution miss = resolver.resolve(LocalDateTime.of(2026, 12, 14, 23, 30, 0));
+        assertFalse(miss.found());
+        assertTrue(miss.reason().contains("未找到"), miss.reason());
+    }
+
+    @Test
+    void matchesExpDirNameTimestampWithoutLabel(@TempDir Path root) throws IOException {
+        makeSamples(root, "exp_20261214_230015_L3_cpu_product-service");
+        SampleResolver resolver = new SampleResolver(root.toString());
+        SampleResolver.Resolution resolution = resolver.resolve(LocalDateTime.of(2026, 12, 14, 23, 0, 30));
+        assertTrue(resolution.found(), resolution.reason());
+        assertEquals("exp_20261214_230015_L3_cpu_product-service", resolution.sampleName());
+    }
 }

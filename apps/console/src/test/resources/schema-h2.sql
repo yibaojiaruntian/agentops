@@ -112,3 +112,14 @@ CREATE TABLE IF NOT EXISTS diagnosis_step (
   origin        VARCHAR(32)  NOT NULL DEFAULT 'agent',
   created_at    TIMESTAMP    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS notification (
+  id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+  incident_id BIGINT       NOT NULL,
+  channel     VARCHAR(32)  NOT NULL,
+  receiver    VARCHAR(128) NOT NULL,
+  title       VARCHAR(255) NOT NULL,
+  content     CLOB,
+  status      VARCHAR(16)  NOT NULL,
+  sent_at     TIMESTAMP    NOT NULL
+);

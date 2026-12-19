@@ -48,7 +48,7 @@ public class BuiltinConnectors {
                         "仓库与配置变更历史（v1 为 Mock，不对接真实账号）", "{}"),
                 new Definition("通知渠道", Connector.CATEGORY_COMMUNICATION, "Feishu",
                         Connector.STATUS_MOCK, "feishu",
-                        "飞书 Webhook 通知（真实推送在 M5 接入）", "{}")
+                        "飞书 Webhook 通知：配置 notify.feishuWebhook 后真实推送卡片，未配置时通知记录为 mock", "{}")
         );
     }
 }

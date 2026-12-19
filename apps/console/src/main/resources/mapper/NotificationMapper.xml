@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.NotificationMapper">
+
+  <resultMap id="NotificationMap" type="com.ecut.agentops.model.Notification">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="channel" property="channel"/>
+    <result column="receiver" property="receiver"/>
+    <result column="title" property="title"/>
+    <result column="content" property="content"/>
+    <result column="status" property="status"/>
+    <result column="sent_at" property="sentAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, incident_id, channel, receiver, title, content, status, sent_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.Notification"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO notification (incident_id, channel, receiver, title, content, status, sent_at)
+    VALUES (#{incidentId}, #{channel}, #{receiver}, #{title}, #{content}, #{status}, #{sentAt})
+  </insert>
+
+  <select id="selectAll" resultMap="NotificationMap">
+    SELECT <include refid="columns"/> FROM notification ORDER BY sent_at DESC, id DESC
+  </select>
+
+  <select id="selectByIncidentId" resultMap="NotificationMap">
+    SELECT <include refid="columns"/> FROM notification
+    WHERE incident_id = #{incidentId} ORDER BY sent_at DESC, id DESC
+  </select>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM notification
+  </select>
+
+</mapper>

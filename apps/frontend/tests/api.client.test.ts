@@ -86,6 +86,24 @@ describe('api client 统一响应体', () => {
     expect(fn.mock.calls[0]![0]).toBe('/api/alerts?incidentId=12')
   })
 
+  it('通知记录不带过滤时直接请求 /api/notifications', async () => {
+    const fn = mockFetch({ code: 0, message: 'ok', data: { notifications: [] } })
+    await api.notifications.list()
+    expect(fn.mock.calls[0]![0]).toBe('/api/notifications')
+  })
+
+  it('通知记录按 incidentId 过滤并解包 notifications', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: { notifications: [{ id: 1, incidentId: 7, channel: 'mock', status: 'mock' }] }
+    })
+    const res = await api.notifications.list(7)
+    expect(fn.mock.calls[0]![0]).toBe('/api/notifications?incidentId=7')
+    expect(res.notifications).toHaveLength(1)
+    expect(res.notifications[0]!.status).toBe('mock')
+  })
+
   it('webhook 受理告警返回 incidentId 与 alertCount', async () => {
     mockFetch({ code: 0, message: 'ok', data: { incidentId: 3, incident: { id: 3 }, alertCount: 2 } })
     const res = await api.webhook.alertmanager({ alerts: [] })

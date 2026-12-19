@@ -9,6 +9,8 @@ import com.ecut.agentops.model.IncidentSource;
 import com.ecut.agentops.model.IncidentStatus;
 import com.ecut.agentops.model.Severity;
 import com.ecut.agentops.web.dto.Dto;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,16 +23,21 @@ import java.util.List;
 @Service
 public class AlertService {
 
+    private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+
     private final IncidentMapper incidentMapper;
     private final AlertMapper alertMapper;
     private final IncidentService incidentService;
+    private final NotificationService notificationService;
 
     public AlertService(IncidentMapper incidentMapper,
                         AlertMapper alertMapper,
-                        IncidentService incidentService) {
+                        IncidentService incidentService,
+                        NotificationService notificationService) {
         this.incidentMapper = incidentMapper;
         this.alertMapper = alertMapper;
         this.incidentService = incidentService;
+        this.notificationService = notificationService;
     }
 
     /**
@@ -80,6 +87,16 @@ public class AlertService {
             alert.setResolvedAt(now);
         }
         alertMapper.insert(alert);
+
+        // 只有新建事故的首条 firing 告警发通知；合并告警不重复通知，通知失败不影响告警入库
+        if (!merged && alert.getStatus() == AlertStatus.firing) {
+            try {
+                notificationService.notifyIncidentStarted(incident, alert);
+            } catch (Exception e) {
+                log.warn("通知记录写入失败: incidentId={}, error={}", incident.getId(),
+                        e.getClass().getSimpleName());
+            }
+        }
 
         if (alert.getStatus() == AlertStatus.resolved) {
             // 同一指纹的告警恢复即代表该告警条件不再成立，历史 firing 记录一并标记恢复

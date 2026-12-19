@@ -12,7 +12,7 @@
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
 | `infra` | 基础设施说明与数据库初始化脚本（`infra/db/init.sql`，MySQL 8 用本机服务，不走 Docker） |
 | `infra/db/seed` | 真实历史诊断产物种子（生成脚本 + 幂等导入脚本 + 产物 JSON），详见下文「种子数据」 |
-| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `DiagnosisReport` / `DiagnosisStep` / `Evidence`） |
+| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `DiagnosisReport` / `DiagnosisStep` / `Evidence` / `Notification`） |
 | `openspec` | OpenSpec 规格与 change（`openspec/changes/`） |
 
 ## 本机前置
@@ -49,7 +49,7 @@ $sql = 'D:/graduation thesis/agentops/infra/db/init.sql' -replace '\\', '/'
 
 > **不要用 `Get-Content ... | mysql` 导入 SQL。** Windows PowerShell 5.1 的 `$OutputEncoding` 默认是 ASCII，管道传给原生程序时所有非 ASCII 字符会被替换成 `?`，中文会静默变成问号（曾经真实发生过）。一律用 mysql 客户端的 `source` 指令直接读文件；`source` 的路径必须用**正斜杠**，反斜杠会被客户端当转义符。
 
-建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `evidence` / `diagnosis_report` / `diagnosis_step`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
+建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `evidence` / `diagnosis_report` / `diagnosis_step` / `notification`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
 
 ## 配置
 
@@ -156,6 +156,8 @@ npm run dev
 | GET | `/api/incidents/{id}/evidence` | 证据账本（扁平列表，每条带 support / rule_out / not_obtained 立场） |
 | GET | `/api/incidents/{id}/topology` | 服务拓扑（从 traces.json 真实重建的依赖边与节点自耗时） |
 | GET | `/api/incidents/{id}/funnel` | 告警漏斗（同簇 ±5 分钟 → 剥离次生 → 根因候选 → 待核查，含数量守恒） |
+| GET | `/api/notifications?incidentId=` | 通知记录（倒序；不传 incidentId 返回全部） |
+| GET | `/api/samples` | 评测样本列表（五件套完整性、事件窗口；只返回元数据，不返回 label 根因） |
 
 ## 诊断产物与取证视图（M2.5）
 
@@ -276,6 +278,43 @@ $res.Content
 - **人工复核**：`POST /api/incidents/{id}/review`，结论 `accepted`（采纳）/ `deviated`（有偏差，必须填写备注），落库到事故的 `review_status / review_note / reviewer / reviewed_at` 四列，缺省复核人 `console`；无诊断报告时不可复核；复核结论独立于诊断报告在详情页展示。
 - **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` 也改为经 Java 工具网关调用（服务状态与部署历史由骨架适配器返回 `mock: true` 占位），5 个工具同一条链路。
 
+## 通知与评测（M5）
+
+### 通知（告警 → 飞书卡片 → 通知记录）
+
+- **触发点**：告警接入创建**新事故**且告警为 firing 时触发一次通知；同指纹/同服务合并到已有事故、resolved 告警均不重复通知。
+- **已配置飞书 Webhook**（`notify.feishuWebhook` 非空）：真实 POST 飞书交互卡片，标题 `Investigation Started`，正文含告警标题、来源、严重度、服务、开始时间、状态，附「查看事故」按钮（`server.frontendBaseUrl` + `/incidents/{id}`）。HTTP 2xx 且飞书返回码为 0 记 `channel=feishu, status=sent`，否则 `status=failed`（发送异常吞掉并 warn，不影响告警入库）。
+- **未配置 Webhook（诚实降级）**：不发起任何网络请求，记录 `channel=mock, receiver=mock, status=mock`，不伪装为已发送。
+- **密钥边界**：Webhook 地址只从配置读取，不写入数据库、日志、响应或测试夹具；通知记录中的 `receiver` 在真实发送时为 `feishu-webhook`，不存 URL。
+- **查询与页面**：`GET /api/notifications?incidentId=` 返回统一信封 `{notifications}`；前端「通知记录」页展示状态/渠道标签、标题、事故跳转、接收方与尝试时间，mock 记录显式提示「未真实发送」与顶部 Mock 横幅，覆盖加载态、空态、错误态。
+
+### 评测框架（`agentops_agent.eval`）
+
+- **样本五件套**：`metrics.csv` / `traces.json` / `docker_stats.csv` / `experiment.log` / `label.json`，缺任一文件视为不完整样本并排除出评测。
+- **事件窗口**：优先使用 `label.json` 的 `inject_time` / `recover_time`（`[inject - 2min, recover + 2min]` 命中，窗口内距离为 0），无窗口时回退解析 `incident_*` / `exp_*` 目录名时间戳，容差 2 分钟。Java `SampleResolver` 与 Python `sample_loader` 口径一致。
+- **标签隔离**：规则基线与上下文构建不读取 `label.json`；`scoring.load_label` 是唯一读取点，只在结论生成后用于打分，并套用 `label_fixes.json` 修正表（不改原文件）。`GET /api/samples` 只返回名称/根目录/完整性/缺失文件/事件窗口，不返回根因标注。
+- **三路方法**：`rule`（确定性阈值，免费，默认）、`llm`（单轮中性提示词 + 观测上下文，无工具）、`agent`（复用 `run_loop` 与 5 个工具协议，经 `OfflineSampleGateway` 从五件套读数；样本无部署数据时 `get_deploy_history` 保留 `mock=true`）。输出契约与诊断链路一致；弃权、高置信、误诊、证据数、费用、耗时统一打分。
+- **预算守卫**：指定 `llm` / `agent` 必须带 `--budget-yuan`；运行前打印「样本数 × 运行次数 × 单次预估（llm 0.03 元 / agent 0.08 元）≈ 预估费用」与上限，预估超限直接拒绝且不写产物；运行中累计费用达到上限即停止并把剩余样本记入 `skipped`。
+- **产物**：指定 `--out-dir` 输出 `summary.json` / `summary.md` / `per_sample.json` / `per_sample.csv`（UTF-8 BOM，便于 Excel 打开）。
+
+```powershell
+# 免费规则路（不调用真实模型，默认方法）
+Set-Location 'D:/graduation thesis/agentops/apps/agent'
+uv run python -m agentops_agent.eval.runner `
+  --samples-root 'D:/graduation thesis/server-data-1217' `
+  --methods rule `
+  --out-dir 'D:/graduation thesis/agentops/apps/agent/eval_results/1217_rule'
+
+# 真实模型路（需用户确认预算；先估算上限，超限拒绝）
+uv run python -m agentops_agent.eval.runner `
+  --samples-root 'D:/graduation thesis/server-data-1217' `
+  --methods rule,llm,agent --runs 1 --budget-yuan 3.0 --out-dir eval_results/1217_three_way
+```
+
+> **本机实测（2026-12-19，免费规则路）**：`server-data-1217` 12 个完整样本，产物在 `apps/agent/eval_results/1217_rule`（见 `summary.md`）。结果：服务 / 类型 / 同时命中均为 **83.3%（10/12）**，弃权率 25%（3/12，其中普通样本 2 个弃权 + 1 个对照样本正确弃权），高置信错误率 **0%**，误诊率 **0%**，证据数均值 1.0，费用 0 元，平均耗时 108.8ms；普通样本 9/11 与旧口径一致。
+>
+> **本轮未调用真实 DeepSeek**：`llm` / `agent` 两路只在单元测试中用假 client 验证，真实三路评测待用户确认预算后单独执行。
+
 ## 质量门禁
 
 在 `agentops/` 下执行：
@@ -317,4 +356,5 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`m2-5-forensics-view`（M2.5 诊断产物底座 + 取证视图，规格已发布为 `diagnosis-artifacts` 与 `incident-forensics`）。
 已完成：`m3-agent-loop`（M3 Agent 工具调用闭环 + 诊断编排，规格 `agent-tool-loop` 与 `diagnosis-orchestration`）。
 已完成：`m4-rca-timeline-review`（M4 RCA 时间线 + 报告增强 + 人工复核 + 前端对接；并入「5 个工具全部经 Java 网关」，规格发布 `diagnosis-review` 并更新 `agent-tool-loop` / `diagnosis-artifacts` / `datasource-query`）。
-当前 change：无（下一步 M5：通知 + 评测框架接入）。
+已完成：`m5-notification-eval`（M5 通知 + 评测框架接入，规格发布 `notification-delivery` 与 `evaluation-framework`）。
+当前 change：无（下一步 M6）。

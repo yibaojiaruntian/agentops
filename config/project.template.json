@@ -9,7 +9,8 @@
     "agentPort": 8000,
     "frontendPort": 5173,
     "consoleBaseUrl": "http://localhost:8088",
-    "agentBaseUrl": "http://localhost:8000"
+    "agentBaseUrl": "http://localhost:8000",
+    "frontendBaseUrl": "http://localhost:5173"
   },
   "mysql": {
     "host": "127.0.0.1",
@@ -40,5 +41,12 @@
   },
   "notify": {
     "feishuWebhook": ""
+  },
+  "samples": {
+    "evalRoots": [
+      "D:/graduation thesis/server-data-1215",
+      "D:/graduation thesis/server-data-1216",
+      "D:/graduation thesis/server-data-1217"
+    ]
   }
 }

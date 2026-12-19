@@ -1,0 +1,226 @@
+"""三路 runner、离线网关与预算守卫测试（使用假 LLM 客户端，不调用真实模型）。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from agentops_agent.eval import runner, sample_loader
+from agentops_agent.eval.offline_gateway import OfflineSampleGateway
+
+METRICS = """timestamp,metric,value
+1797260425,"process_cpu_usage{service=""order-service""}",0.10
+1797260431,"process_cpu_usage{service=""order-service""}",0.11
+1797260425,"process_cpu_usage{service=""product-service""}",0.68
+1797260431,"process_cpu_usage{service=""product-service""}",0.72
+1797260425,"process_cpu_usage{service=""payment-service""}",0.10
+1797260431,"process_cpu_usage{service=""payment-service""}",0.12
+"""
+
+DOCKER = """timestamp,container,mem_usage_mb,cpu_percent
+1797260425,order-service,250.0,9.0
+1797260431,order-service,252.0,10.0
+1797260425,product-service,260.0,55.0
+1797260431,product-service,262.0,60.0
+"""
+
+TRACES = {
+    "traceCount": 1,
+    "spanCount": 1,
+    "traces": {
+        "t1": {
+            "traceId": "t1",
+            "durationMs": 120,
+            "spanCount": 1,
+            "hasError": False,
+            "spans": [{
+                "service": "gateway-service", "spanId": "t1", "parentSpanId": "",
+                "spanName": "POST /api/order", "durationMs": 120, "errorType": "",
+                "timestamp": "2026-12-14T23:00:25.000+08:00", "children": [],
+            }],
+        }
+    },
+}
+
+LOG = """压测开始
+---- 压测汇总 ----
+duration_s: 60
+total: 100
+failed: 0
+注入故障: cpu product-service
+exp_20261214_230015_L3_cpu_product-service
+---- 压测汇总 ----
+duration_s: 60
+total: 200
+failed: 0
+归档完成
+"""
+
+CONCLUSION_JSON = json.dumps({
+    "verdict": "likely",
+    "confidence": "strong",
+    "root_cause_service": "product-service",
+    "fault_type": "cpu",
+    "evidence": [{"source": "metrics", "locator": "process_cpu_usage",
+                  "observation": "product-service CPU 0.72"}],
+    "ruled_out": [],
+    "not_obtained": [],
+    "explanation": "product-service CPU 明显偏高",
+    "next_steps": ["扩容"],
+}, ensure_ascii=False)
+
+
+def make_sample(root: Path) -> Path:
+    d = root / "exp_20261214_230015_L3_cpu_product-service"
+    d.mkdir(parents=True)
+    (d / "metrics.csv").write_text(METRICS, encoding="utf-8")
+    (d / "docker_stats.csv").write_text(DOCKER, encoding="utf-8")
+    (d / "traces.json").write_text(json.dumps(TRACES), encoding="utf-8")
+    (d / "experiment.log").write_text(LOG, encoding="utf-8")
+    (d / "label.json").write_text(json.dumps({
+        "inject_time": "2026-12-14T23:00:25+08:00",
+        "recover_time": "2026-12-14T23:01:48+08:00",
+        "root_cause_service": "product-service",
+        "root_cause_type": "cpu",
+        "fault_type": "cpu",
+        "injected": True,
+    }), encoding="utf-8")
+    return d
+
+
+class FakeClient:
+    model = "deepseek-chat"
+    base_url = "https://api.deepseek.com"
+
+    def __init__(self, messages: list[dict]):
+        self.messages = list(messages)
+        self.calls = 0
+
+    def chat(self, messages, tools=None, temperature=0.0, max_tokens=2000):
+        self.calls += 1
+        if tools is None:
+            reply = {"content": CONCLUSION_JSON}
+        elif not self.messages:
+            reply = {"content": CONCLUSION_JSON}
+        else:
+            reply = self.messages.pop(0)
+        message = {"role": "assistant", "content": reply.get("content", "")}
+        if reply.get("tool_calls"):
+            message["tool_calls"] = reply["tool_calls"]
+        return {
+            "message": message,
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 200},
+            "model_reported": "deepseek-chat",
+        }
+
+
+def test_offline_gateway_reads_sample_files_and_marks_mock(tmp_path):
+    d = make_sample(tmp_path)
+    gw = OfflineSampleGateway(d)
+    metrics = json.loads(gw.call("query_metrics", {
+        "service": "product-service", "metric": "process_cpu_usage"}))
+    assert metrics["mock"] is False and len(metrics["series"]) == 1
+    assert metrics["series"][0]["labels"]["service"] == "product-service"
+    assert len(metrics["series"][0]["points"]) == 2
+    # 样本目录名（含故障类型/目标服务）不得出现在返回内容中
+    assert "exp_20261214" not in json.dumps(metrics, ensure_ascii=False)
+
+    logs = json.loads(gw.call("query_logs", {"keywords": []}))
+    text = json.dumps(logs, ensure_ascii=False)
+    assert "注入故障" not in text and "exp_2026" not in text
+    assert logs["matchCount"] >= 1
+
+    state = json.loads(gw.call("get_service_state", {"service": "product-service"}))
+    assert state["serviceStates"][0]["service"] == "product-service"
+    assert state["serviceStates"][0]["memoryMb"] == 262.0
+
+    trace = json.loads(gw.call("get_trace", {"traceId": "t1"}))
+    assert trace["traces"][0]["traceId"] == "t1"
+    deploy = json.loads(gw.call("get_deploy_history", {}))
+    assert deploy["mock"] is True and deploy["deployments"] == []
+    assert gw.call("unknown_tool", {}).startswith("Error:")
+
+
+def test_llm_single_and_agent_paths(tmp_path):
+    d = make_sample(tmp_path)
+    llm_client = FakeClient([{"content": CONCLUSION_JSON}])
+    c = runner.run_llm_sample(d, llm_client)
+    assert c["verdict"] == "likely" and c["root_cause_service"] == "product-service"
+    assert c["cost_yuan"] >= 0 and c["duration_ms"] >= 0
+
+    agent_client = FakeClient([
+        {"content": "", "tool_calls": [{
+            "id": "call_1", "type": "function",
+            "function": {"name": "get_service_state", "arguments": "{}"}}]},
+        {"content": CONCLUSION_JSON},
+    ])
+    c2 = runner.run_agent_sample(d, agent_client, max_rounds=3)
+    assert c2["verdict"] == "likely"
+    assert c2["rounds"] == 1
+    assert agent_client.calls == 2
+
+
+def test_llm_context_blocks_label_leak(tmp_path):
+    d = make_sample(tmp_path)
+    # 把泄漏词塞进 metrics 的标签值里，使观测上下文命中泄漏检查
+    (d / "metrics.csv").write_text(
+        METRICS + '1797260425,"process_cpu_usage{service=""fault=cpu""}",0.5\n',
+        encoding="utf-8")
+    client = FakeClient([{"content": CONCLUSION_JSON}])
+    c = runner.run_llm_sample(d, client)
+    assert c["verdict"] == "abstain"
+    assert "泄漏" in c["explanation"]
+    assert client.calls == 0
+
+
+def test_budget_guard_requires_limit_and_rejects_over_estimate(tmp_path):
+    make_sample(tmp_path)
+    samples = sample_loader.discover_samples([tmp_path])
+    with pytest.raises(runner.BudgetExceededError):
+        runner.evaluate(samples, ["llm"], tmp_path / "out", client=FakeClient([]))
+    with pytest.raises(runner.BudgetExceededError):
+        runner.evaluate(samples, ["llm"], tmp_path / "out", budget_yuan=0.001,
+                        client=FakeClient([]))
+    assert not (tmp_path / "out" / "summary.json").exists()
+
+
+def test_evaluate_three_methods_writes_outputs(tmp_path):
+    make_sample(tmp_path)
+    samples = sample_loader.discover_samples([tmp_path])
+    # agent 路需要两次调用（一次工具 + 一次结论），顺序为 tool_calls 后结论
+    args = '{"service":"product-service","metric":"process_cpu_usage"}'
+    client = FakeClient([
+        {"content": "", "tool_calls": [{
+            "id": "call_1", "type": "function",
+            "function": {"name": "query_metrics", "arguments": args}}]},
+        {"content": CONCLUSION_JSON},
+    ])
+    out = tmp_path / "out"
+    summary = runner.evaluate(samples, ["rule", "llm", "agent"], out,
+                              budget_yuan=1.0, client=client, log=lambda *_: None)
+    assert summary["sampleCount"] == 1
+    assert set(summary["methods"].keys()) == {"rule", "llm", "agent"}
+    assert summary["methods"]["llm"]["both_hit_rate"] == 1.0
+    assert summary["methods"]["agent"]["both_hit_rate"] == 1.0
+    assert summary["budget"]["estimateYuan"] == round(0.03 + 0.08, 4)
+    for name in ("summary.json", "summary.md", "per_sample.json", "per_sample.csv"):
+        assert (out / name).is_file(), name
+    md = (out / "summary.md").read_text(encoding="utf-8")
+    assert "三路评测汇总" in md and "agent" in md
+
+
+def test_incomplete_samples_excluded(tmp_path):
+    make_sample(tmp_path / "batch_good")
+    bad = tmp_path / "batch_bad" / "exp_20261214_000000_L3_cpu_x"
+    bad.mkdir(parents=True)
+    (bad / "metrics.csv").write_text(METRICS, encoding="utf-8")
+    samples = sample_loader.discover_samples([tmp_path / "batch_good", tmp_path / "batch_bad"])
+    names = [s.name for s in samples]
+    assert "exp_20261214_230015_L3_cpu_product-service" in names
+    assert "exp_20261214_000000_L3_cpu_x" in names
+    out = tmp_path / "out"
+    summary = runner.evaluate(samples, ["rule"], out, log=lambda *_: None)
+    assert summary["sampleCount"] == 1
+    assert len(summary["excluded"]) == 1
+    assert summary["excluded"][0]["sampleId"] == "exp_20261214_000000_L3_cpu_x"

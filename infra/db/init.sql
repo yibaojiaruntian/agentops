@@ -158,3 +158,19 @@ CREATE TABLE IF NOT EXISTS diagnosis_step (
   KEY idx_step_round (incident_id, round),
   CONSTRAINT fk_step_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- M5 通知记录（id / incident_id / channel / receiver / title / content / status / sent_at）
+CREATE TABLE IF NOT EXISTS notification (
+  id          BIGINT       NOT NULL AUTO_INCREMENT,
+  incident_id BIGINT       NOT NULL,
+  channel     VARCHAR(32)  NOT NULL,
+  receiver    VARCHAR(128) NOT NULL,
+  title       VARCHAR(255) NOT NULL,
+  content     TEXT,
+  status      VARCHAR(16)  NOT NULL,
+  sent_at     DATETIME     NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_notification_incident (incident_id),
+  KEY idx_notification_sent (sent_at),
+  CONSTRAINT fk_notification_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

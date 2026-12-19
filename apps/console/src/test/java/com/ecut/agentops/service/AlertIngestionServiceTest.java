@@ -7,6 +7,7 @@ import com.ecut.agentops.model.IncidentStatus;
 import com.ecut.agentops.mapper.AlertMapper;
 import com.ecut.agentops.mapper.DiagnosisTaskMapper;
 import com.ecut.agentops.mapper.IncidentMapper;
+import com.ecut.agentops.mapper.NotificationMapper;
 import com.ecut.agentops.web.BusinessException;
 import com.ecut.agentops.web.NotFoundException;
 import com.ecut.agentops.web.dto.Dto;
@@ -42,6 +43,8 @@ class AlertIngestionServiceTest {
     private AlertMapper alertMapper;
     @Autowired
     private DiagnosisTaskMapper taskMapper;
+    @Autowired
+    private NotificationMapper notificationMapper;
 
     private AlertPayloadParser.NormalizedAlert firing(String name, String service) {
         return new AlertPayloadParser.NormalizedAlert("alertmanager", name, service, "high",
@@ -70,6 +73,20 @@ class AlertIngestionServiceTest {
         assertEquals(1, incidentMapper.count());
         assertEquals(2, alertMapper.countByIncidentId(first.incidentId()));
         assertEquals(2, second.alertCount());
+        // 只有新建事故触发一次通知，合并告警不重复通知
+        assertEquals(1, notificationMapper.count());
+        var notes = notificationMapper.selectByIncidentId(first.incidentId());
+        assertEquals(1, notes.size());
+        assertEquals("Investigation Started", notes.get(0).getTitle());
+        assertEquals("mock", notes.get(0).getChannel());
+        assertEquals("mock", notes.get(0).getStatus());
+    }
+
+    @Test
+    void resolvedAlertOnNewIncidentDoesNotNotify() {
+        alertService.ingest(resolved("HighCPU", "order-service"));
+        assertEquals(1, incidentMapper.count());
+        assertEquals(0, notificationMapper.count());
     }
 
     @Test
