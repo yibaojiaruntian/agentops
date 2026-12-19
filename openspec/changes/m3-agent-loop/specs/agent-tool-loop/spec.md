@@ -1,0 +1,95 @@
+# agent-tool-loop
+
+## Purpose
+定义 AgentOps 诊断引擎（Python）的 Agent 闭环契约：工具注册与执行、上下文构建与标签隔离、LLM 预算控制、工具调用循环、输出契约校验与证据账本，使「结论可回溯到证据」具备可验证的执行底座。
+
+## ADDED Requirements
+
+### Requirement: 工具注册与执行
+诊断引擎 SHALL 提供工具注册表，每个工具至少包含名称、用途描述与参数 schema；注册后的工具 MUST 能产出 OpenAI function calling 格式的 tools 数组。工具执行 MUST 捕获所有异常并返回可读文本，MUST NOT 因工具失败中断诊断循环；未知工具 MUST 返回可用工具清单。
+
+#### Scenario: 工具 schema 可直接用于模型调用
+- **WHEN** 引擎获取注册工具清单
+- **THEN** 返回的每个工具含 `type=function` 与 `function.name` / `function.description` / `function.parameters`
+
+#### Scenario: 工具执行异常不中断循环
+- **WHEN** 某工具执行抛出异常
+- **THEN** 执行结果是一段可读错误文本，循环继续，模型可换工具重试
+
+#### Scenario: 未知工具给出可用清单
+- **WHEN** 模型请求未注册的工具名
+- **THEN** 返回包含可用工具名的错误文本，不抛异常
+
+### Requirement: 工具集与 Mock 标注
+诊断引擎 SHALL 提供 `query_metrics`、`query_logs`、`get_service_state`、`get_trace`、`get_deploy_history` 五个工具；未接真实数据源的工具 MUST 返回 Mock 结构并显式标注 `mock: true`，MUST NOT 伪装为真实数据。真实工具 MUST 通过 Java 工具网关获取数据。
+
+#### Scenario: 指标与日志工具返回真实数据
+- **WHEN** 模型调用 `query_metrics` 或 `query_logs`
+- **THEN** 工具通过 Java 工具网关查询并返回结构化观察
+
+#### Scenario: 骨架工具显式标注 Mock
+- **WHEN** 模型调用 `get_service_state` / `get_trace` / `get_deploy_history`
+- **THEN** 返回结果中含 `mock: true` 标注
+
+### Requirement: 上下文构建与标签隔离
+诊断引擎 SHALL 由事故信息、告警与工具观察拼装模型上下文，并执行预算截断与脱敏；上下文 MUST NOT 包含评测标签（`label.json` 内容、带样本目录名的实验日志注入行等）。发起模型调用前 MUST 执行标签泄漏自检，命中即拒绝调用并记录失败原因。
+
+#### Scenario: 正常上下文通过自检
+- **WHEN** 上下文只含事故、告警与工具观察
+- **THEN** 自检通过，允许发起模型调用
+
+#### Scenario: 命中标签词拒绝调用
+- **WHEN** 上下文包含 `label.json` 或 `root_cause_service` 等标签词
+- **THEN** 自检失败，不发起模型调用，任务记录失败原因
+
+### Requirement: LLM 预算控制
+诊断引擎 SHALL 在每次模型调用后按 usage 估算费用并累计；累计费用 MUST NOT 超过配置的单任务预算上限。密钥 MUST 只在运行时读取，MUST NOT 写入代码、日志、数据库或接口返回。
+
+#### Scenario: 单任务费用超限即停止
+- **WHEN** 累计费用达到或超过 `llm.maxBudgetYuanPerRun`
+- **THEN** 停止后续模型调用并按降级口径处理
+
+#### Scenario: 密钥不出现在任何输出
+- **WHEN** 任务失败或成功返回
+- **THEN** 返回内容与日志中都不含密钥值
+
+### Requirement: 工具调用循环与结束判定
+诊断引擎 SHALL 以 `messages` 数组执行工具调用循环：模型返回 `tool_calls` 则逐个执行并按 `tool_call_id` 回填工具消息后继续；模型不再返回 `tool_calls` 即结束并解析结论。循环 MUST 受最大轮数约束；达到轮数上限、费用上限或契约校验失败时 MUST 降级为 `abstain` 并记录原因。
+
+#### Scenario: 模型一次出结论
+- **WHEN** 模型第一轮就返回无 `tool_calls` 的结论
+- **THEN** 循环结束，产出结构化结论
+
+#### Scenario: 工具轮次后出结论
+- **WHEN** 模型先调用工具、再在后续轮返回结论
+- **THEN** 循环按轮执行并最终产出结论，每轮工具调用都有对应步骤
+
+#### Scenario: 达到轮数上限降级
+- **WHEN** 模型持续调用工具直到达到 `agent.maxRounds`
+- **THEN** 停止循环，结论降级为 `abstain`，记录「达到轮数上限」原因
+
+### Requirement: 输出契约校验
+诊断引擎 SHALL 按输出契约校验模型结论：必需字段为 `verdict`、`confidence`、`root_cause_service`、`fault_type`、`evidence`、`ruled_out`、`not_obtained`、`explanation`、`next_steps`；`verdict` MUST 为 `likely`/`possible`/`unlikely`/`abstain` 之一，`confidence` MUST 为 `strong`/`moderate`/`weak` 之一。非法 JSON 或无法补全的非法枚举 MUST 降级为 `abstain`；缺失的可选字段 MUST 补全默认值。
+
+#### Scenario: 合法结论通过校验
+- **WHEN** 模型输出合法 JSON 且枚举合法
+- **THEN** 校验通过并原样保留结论
+
+#### Scenario: 非法 JSON 降级
+- **WHEN** 模型输出不是合法 JSON
+- **THEN** 结论降级为 `abstain`，并记录原因
+
+#### Scenario: 未知 verdict 归一
+- **WHEN** 模型输出的 `verdict` 不在允许集合内
+- **THEN** 归一为 `abstain`
+
+### Requirement: 证据账本与步骤产出
+诊断引擎 SHALL 把每次工具观察结构化为证据条目（含证据类型、来源、位置标识、观察结论与立场），并产出每轮步骤（轮次、标题、工具、摘要、证据引用）；步骤与证据 MUST 能回写 Java 并可按事故查询。
+
+#### Scenario: 工具观察进入证据账本
+- **WHEN** 一轮工具调用完成
+- **THEN** 生成对应证据条目与步骤，步骤含工具名与证据引用
+
+#### Scenario: 证据立场可区分
+- **WHEN** 证据用于排除某假设或未能获取
+- **THEN** 证据分别标记为 `rule_out` 或 `not_obtained`，与 `support` 可区分
