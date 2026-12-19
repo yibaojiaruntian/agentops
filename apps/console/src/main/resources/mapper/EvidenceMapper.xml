@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.EvidenceMapper">
+
+  <resultMap id="EvidenceMap" type="com.ecut.agentops.model.Evidence">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="report_id" property="reportId"/>
+    <result column="evidence_type" property="evidenceType"/>
+    <result column="source" property="source"/>
+    <result column="locator" property="locator"/>
+    <result column="observation" property="observation"/>
+    <result column="supports" property="supports"/>
+    <result column="created_at" property="createdAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, incident_id, report_id, evidence_type, source, locator, observation, supports, created_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.Evidence"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO evidence
+      (incident_id, report_id, evidence_type, source, locator, observation, supports, created_at)
+    VALUES
+      (#{incidentId}, #{reportId}, #{evidenceType}, #{source}, #{locator}, #{observation},
+       #{supports}, #{createdAt})
+  </insert>
+
+  <select id="selectByIncident" resultMap="EvidenceMap">
+    SELECT <include refid="columns"/> FROM evidence
+    WHERE incident_id = #{incidentId}
+    ORDER BY id ASC
+  </select>
+
+  <select id="selectByReport" resultMap="EvidenceMap">
+    SELECT <include refid="columns"/> FROM evidence
+    WHERE report_id = #{reportId}
+    ORDER BY id ASC
+  </select>
+
+</mapper>

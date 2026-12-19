@@ -11,7 +11,8 @@
 | `apps/frontend` | Vue3 前端工作台（Vue 3.5 + Vite 7 + Pinia + Vue Router 4 + Element Plus 暗色主题，端口 5173） |
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
 | `infra` | 基础设施说明与数据库初始化脚本（`infra/db/init.sql`，MySQL 8 用本机服务，不走 Docker） |
-| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector`） |
+| `infra/db/seed` | 真实历史诊断产物种子（生成脚本 + 幂等导入脚本 + 产物 JSON），详见下文「种子数据」 |
+| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `DiagnosisReport` / `DiagnosisStep` / `Evidence`） |
 | `openspec` | OpenSpec 规格与 change（`openspec/changes/`） |
 
 ## 本机前置
@@ -42,12 +43,13 @@
 ```powershell
 $cfg = Get-Content 'D:/graduation thesis/agentops/config/user.project.json' -Raw | ConvertFrom-Json
 $env:MYSQL_PWD = $cfg.mysql.password
-$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-Get-Content 'D:/graduation thesis/agentops/infra/db/init.sql' -Raw -Encoding UTF8 |
-  & 'D:/MySQL/MySQL Server 8.0/bin/mysql.exe' --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u $cfg.mysql.username
+$sql = 'D:/graduation thesis/agentops/infra/db/init.sql' -replace '\\', '/'
+& 'D:/MySQL/MySQL Server 8.0/bin/mysql.exe' --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u $cfg.mysql.username agentops --execute="source $sql"
 ```
 
-建表：`user` / `incident` / `alert` / `diagnosis_task`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
+> **不要用 `Get-Content ... | mysql` 导入 SQL。** Windows PowerShell 5.1 的 `$OutputEncoding` 默认是 ASCII，管道传给原生程序时所有非 ASCII 字符会被替换成 `?`，中文会静默变成问号（曾经真实发生过）。一律用 mysql 客户端的 `source` 指令直接读文件；`source` 的路径必须用**正斜杠**，反斜杠会被客户端当转义符。
+
+建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `evidence` / `diagnosis_report` / `diagnosis_step`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
 
 ## 配置
 
@@ -146,7 +148,52 @@ npm run dev
 | POST | `/api/connectors/{id}/disconnect` | 断开 |
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |
 | POST | `/api/connectors/logs/search` | 日志关键字检索 |
+| GET | `/api/incidents/{id}/report` | 最新诊断报告（含证据、排除项、未获取项、来源标注） |
+| GET | `/api/incidents/{id}/steps` | 调查步骤时间线（按轮次） |
+| GET | `/api/incidents/{id}/evidence` | 证据账本（扁平列表，每条带 support / rule_out / not_obtained 立场） |
+| GET | `/api/incidents/{id}/topology` | 服务拓扑（从 traces.json 真实重建的依赖边与节点自耗时） |
+| GET | `/api/incidents/{id}/funnel` | 告警漏斗（同簇 ±5 分钟 → 剥离次生 → 根因候选 → 待核查，含数量守恒） |
 
+## 诊断产物与取证视图（M2.5）
+
+M2.5 是插入的自定义里程碑（不属于 Aurora 规格的 M0–M6），目的是在 M3 之前把旧原型的视觉资产与真实历史诊断数据搬进新工程，避免 M4 才发现要重做前端。
+
+### 后端落库结构
+
+| 表 | 用途 |
+| --- | --- |
+| `diagnosis_report` | 诊断报告（结论、置信度、根因服务、故障类型、证据 JSON、排除项 JSON、未获取项 JSON、模型、费用、来源标注） |
+| `diagnosis_step` | 调查步骤时间线，`origin` 区分 `agent`（真实工具调用）与 `reconstructed`（由报告还原） |
+| `evidence` | 支持性证据（每条带 `supports` 立场）；排除项与未获取项随报告 JSON 列存储，查询时再装配 |
+
+### 取证视图口径
+
+- **服务拓扑**：从事故窗口内的 `traces.json` 真实重建服务依赖边与节点自耗时，不硬编码边。节点状态分 `root` / `affected` / `suspect` / `healthy`，其中「受影响」= 根因在真实调用链上的直接下游。样本根目录默认 `D:/graduation thesis/server-data-live`（`agentops.samples.root`），按事故开始时间匹配 `incident_<yyyyMMdd_HHmmss>` 目录，容差 2 分钟；**样本不复制进仓库**，始终读原始取证产物。
+- **告警漏斗**：同簇告警（事件窗口 ±5 分钟）→ 根因服务的直接下游判次生剥离 → 根因服务的多条告警合并计 1 个候选 → 其余待核查。**数量守恒**：原始 = 剥离 + 候选 + 待核查。
+- **证据账本**：扁平列表，支持性证据编号 `E01`、排除项 `X1`、未获取项 `N1`，每条带 `supports` 立场。
+
+### 种子数据（真实历史产物）
+
+`infra/db/seed/` 下是 **2026-12-16 13:21:17 事故窗口的真实诊断产物**（`out_console_34/run_1.json`），不是构造的假数据：
+
+| 文件 | 内容 |
+| --- | --- |
+| `report_run_1.json` | 真实报告（8 条证据 / 5 项排除 / 4 项未获取） |
+| `summary.json` | 该次评测汇总（deepseek-chat、费用 0.032433 元、三轮结论一致、上下文 10137 字符） |
+| `alerts_97.json` | 真实告警簇（4 条 p95_ms 告警） |
+| `steps_reconstructed.json` | 由报告还原的 5 步调查步骤（`origin=reconstructed`） |
+
+重新生成并导入（幂等，可重复执行）：
+
+```powershell
+Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
+& 'C:/Users/况一炜/.local/bin/uv.exe' run python generate_seed_sql.py   # 直接写出 UTF-8 无 BOM 的 seed.sql
+& powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/infra/db/seed/import_seed.ps1'
+```
+
+导入后应得到：`incident` 4 条、`alert` 4 条、`diagnosis_report` 1 条、`evidence` 8 条、`diagnosis_step` 5 条。
+
+> **诚实性约定（硬约束）**：种子数据只写真实产物里存在的字段。真实报告产物只有 `verdict` / `confidence` / `root_cause_service` / `fault_type` / `evidence` / `ruled_out` / `not_obtained` / `explanation` 八个字段，**没有 `next_steps`**，因此种子的 `next_steps` 为 NULL，前端如实显示「原始诊断产物未包含处置建议字段」。同理，真实告警负载没有 `severity` 字段，事故严重级别按系统自身默认（`medium`）填充，`urgency` / `priority` 留空。绝不手工补写内容让历史报告看起来比真实产物更完整。
 ## 质量门禁
 
 在 `agentops/` 下执行：
@@ -185,4 +232,5 @@ openspec archive <name>               # 归档已完成的 change
 
 已完成：`m0-foundation`（M0 脚手架与约定，规格已发布到 `openspec/specs/`）。
 已完成：`m1-incident-domain`（M1 事故域 + 告警接入）、`m2-connector-layer`（M2 连接器抽象 + 数据源接入，规格已发布为 `connector-registry` 与 `datasource-query`）。
+已完成：`m2-5-forensics-view`（M2.5 诊断产物底座 + 取证视图，规格已发布为 `diagnosis-artifacts` 与 `incident-forensics`）。
 当前 change：无（下一步 M3：Agent 工具调用闭环）。

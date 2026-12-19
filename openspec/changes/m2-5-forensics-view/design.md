@@ -47,6 +47,18 @@ M2 交付后系统的真实状态是：**能连数据源，但没有任何一次
 - **视觉迁移而非代码搬运**：旧原型的 CSS 变量与面板样式提炼为新前端 `styles.css` 的 design token（暗色、`--panel`/`--line`/`--cyan`、等宽字体、面板头图标），组件用 Element Plus 惯用法重写。理由：旧原型是原生 JS + 16KB 手写 CSS，与新工程的 Element Plus + Pinia 风格不一致；直接搬运会带来两套设计系统。
 - **规则基线对比面板暂不迁**。理由：它依赖规则基线能力与评测口径，属 M5；M2.5 迁了也拿不到真实数据。
 
+### 种子数据的诚实性口径
+
+`diagnosis_report.next_steps` 是规格 6.7 要求的字段，表结构与接口都保留它。但**种子数据只写真实历史产物里存在的值**：2026-12-16 的真实诊断产物 `out_console_34/run_1.json` 只有 `verdict` / `confidence` / `root_cause_service` / `fault_type` / `evidence` / `ruled_out` / `not_obtained` / `explanation` 八个字段，并没有 `next_steps`。因此种子的 `next_steps` 为 NULL，前端如实显示「原始诊断产物未包含处置建议字段」，而不是补写一句看起来合理的话——补写会让这份「真实诊断」报告比真实产物更完整，违反诚实性约束。
+
+同理，真实告警负载没有 `severity` 字段，事故严重级别按系统自身默认（`AlertPayloadParser` / `AlertService` 的 `medium`）填充，`urgency` / `priority` 留空（`IncidentService.createOrReuse` 同样不填这两项）。事故 `started_at` 取该条告警自己的 `receivedAt`，而不是统一取簇起点。
+
+处置建议的真正产出点是 M3 的 Agent 输出契约，届时由引擎写入报告，而不是由种子代劳。
+
+### 导入脚本的编码坑
+
+Windows PowerShell 5.1 的 `$OutputEncoding` 默认是 ASCII，用 `Get-Content ... | mysql` 导入会把所有中文静默替换成 `?`。种子导入因此一律用 mysql 客户端的 `source` 指令直接读文件，并要求路径使用正斜杠（mysql 客户端把反斜杠当转义符）。`generate_seed_sql.py` 直接写出 UTF-8 无 BOM 的 `seed.sql`，不再经由 stdout 重定向。
+
 ## Risks / Trade-offs
 
 - [种子数据是历史产物，不是本次实时诊断] → 报告卡明确标注来源与时间；`method=agent`、`model=deepseek-chat`、`cost` 均落库可查；不做任何"刚刚诊断完"的暗示。

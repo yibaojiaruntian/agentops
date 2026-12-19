@@ -43,4 +43,22 @@
     SELECT COUNT(*) FROM alert
   </select>
 
+  <resultMap id="ClusterMap" type="com.ecut.agentops.model.AlertClusterRow">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="service_name" property="serviceName"/>
+    <result column="alert_name" property="alertName"/>
+    <result column="raw_payload" property="rawPayload"/>
+    <result column="status" property="status"/>
+    <result column="received_at" property="receivedAt"/>
+  </resultMap>
+
+  <select id="selectCluster" resultMap="ClusterMap">
+    SELECT a.id, a.incident_id, i.service_name, a.alert_name, a.raw_payload, a.status, a.received_at
+    FROM alert a
+    JOIN incident i ON i.id = a.incident_id
+    WHERE a.received_at &gt;= #{from} AND a.received_at &lt;= #{to}
+    ORDER BY a.received_at ASC, a.id ASC
+  </select>
+
 </mapper>

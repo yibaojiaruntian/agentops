@@ -1,0 +1,40 @@
+{
+  "_provenance": "调查步骤由真实诊断报告还原（旧原型 DEMO_TRACE），不是原始工具调用日志，因此 origin 标记为 reconstructed 而非 agent。",
+  "steps": [
+    {
+      "round": 1,
+      "title": "读取全局告警与事件窗口",
+      "tool": "alert_events(incident=97)",
+      "summary": "gateway-service p95_ms 381.68 > 200，窗口 13:20:47–13:21:17",
+      "evidenceRefs": ""
+    },
+    {
+      "round": 2,
+      "title": "查询指标与容器资源",
+      "tool": "query_metrics(window)",
+      "summary": "product-service db_query/deduct_stock p50 100.4→142.1ms；容器 CPU 峰值 21.56%",
+      "evidenceRefs": "E04,E05,E06,E07,E08"
+    },
+    {
+      "round": 3,
+      "title": "还原调用链并聚合自耗时",
+      "tool": "rebuild_traces(window)",
+      "summary": "product-service 自耗时占比 69.1%，为全链路最高；最慢 span stock/deduct 163.3ms",
+      "evidenceRefs": "E01,E02,E03"
+    },
+    {
+      "round": 4,
+      "title": "排除项核查",
+      "tool": "rule_check(exclusions)",
+      "summary": "排除 exception / slow_sql / memory / mq / 连接池耗尽 五类；记录 4 项未获取信息",
+      "evidenceRefs": ""
+    },
+    {
+      "round": 5,
+      "title": "生成诊断报告",
+      "tool": "write_report(schema)",
+      "summary": "结论 product-service / cpu / likely / moderate，证据 8 条",
+      "evidenceRefs": "E01,E02,E03,E04,E05,E06,E07,E08"
+    }
+  ]
+}

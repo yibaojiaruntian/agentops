@@ -1,0 +1,77 @@
+{
+  "verdict": "likely",
+  "confidence": "moderate",
+  "root_cause_service": "product-service",
+  "fault_type": "cpu",
+  "evidence": [
+    {
+      "source": "traces.json",
+      "locator": "product-service | POST /product/stock/deduct | 自耗时(均)=163.3ms | 自耗时占比=59.7%",
+      "observation": "product-service 的 stock/deduct span 均耗时 163.3ms，自耗时 163.3ms，占该 span 总耗时 100%，且自耗时占比 59.7% 为全链路最高；该 span 无子 span，说明延迟发生在 product-service 自身处理阶段。"
+    },
+    {
+      "source": "traces.json",
+      "locator": "service 自耗时合计占比 | product-service=108531ms (69.1%)",
+      "observation": "全链路可计算自耗时合计中 product-service 占 69.1%，远高于 payment-service 22.9%、order-service 5.4%、gateway-service 2.5%、notify-service 0.1%。"
+    },
+    {
+      "source": "traces.json",
+      "locator": "traceId=297b3caff7f890bc | product-service POST /product/stock/deduct (545ms)",
+      "observation": "最慢 trace 总耗时 652ms，其中 product-service stock/deduct span 耗时 545ms，是链路中最长的单 span；同 trace 中 payment-service /payment/pay 为 623ms 但包含该 545ms 子 span。"
+    },
+    {
+      "source": "metrics.csv",
+      "locator": "db_query_seconds | product-service / op=deduct_stock | p50 100.4→142.1ms, p95 184.3→200.8ms(峰209.5), p99 217.8→234.4ms(峰259.8)",
+      "observation": "product-service 的 deduct_stock 数据库操作 p50 从 100.4ms 升至 142.1ms，p99 峰值 259.8ms，是本次所有 db_query 操作中延迟最高的一组；而 product-service 的 select_product p50 仅 2.9→2.0ms、select_product_batch p50 4.9→3.1ms，说明慢点集中在 stock/deduct 路径。"
+    },
+    {
+      "source": "metrics.csv",
+      "locator": "process_cpu_usage | product-service | 首点0.0960 末点0.0000 最小0.0000 最大0.1030 均值0.0388 命中满刻度0次",
+      "observation": "product-service 的 JVM 进程 CPU 使用率均值为 0.0388，最大 0.1030，未接近 1；但该指标是相对进程可用 CPU 的比例，且未采集 CPU 配额与 cgroup throttling，不能据此排除 CPU 饱和。"
+    },
+    {
+      "source": "docker_stats.csv",
+      "locator": "container=product-service | cpu%最小0.09 最大21.56 均值5.09 | mem峰302.6MB",
+      "observation": "product-service 容器宿主机口径 cpu% 峰值 21.56、均值 5.09，内存峰值 302.6MB 且首末基本持平（302.6→302.4MB），无内存增长或泄漏迹象；该 cpu% 为宿主机视角，不能直接换算为配额利用率。"
+    },
+    {
+      "source": "metrics.csv",
+      "locator": "http_server_requests_seconds | product-service POST /product/stock/deduct | p95 217.6→259.5ms, p99 284.7→335.0ms",
+      "observation": "product-service stock/deduct 的 HTTP p95 峰值 259.5ms、p99 峰值 335.0ms，与 db_query deduct_stock 的 p99 峰值 259.8ms 量级一致，说明该接口延迟主要落在 stock/deduct 处理路径。"
+    },
+    {
+      "source": "metrics.csv",
+      "locator": "计数器 order_create_total 58515.0→59147.0；payment_fail_total 12.0→12.0；stock_deduct_fail_total 0.0→0.0",
+      "observation": "窗口内订单创建计数持续增长，payment_fail_total 与 stock_deduct_fail_total 均无增长，配合 trace hasError=true 为 0/576、errorType 非空 span 为 0/4030，确认本次为零报错、仅延迟抬升。"
+    }
+  ],
+  "ruled_out": [
+    {
+      "item": "异常/报错类故障（exception）",
+      "basis": "traces.json 中 hasError=true 的 trace 为 0/576，errorType 非空 span 为 0/4030；metrics.csv 中 payment_fail_total 12.0→12.0、stock_deduct_fail_total 0.0→0.0 均无增长，HTTP 标签集合仅含 200/500/503 且无 exception 标签值，不存在异常堆栈证据。"
+    },
+    {
+      "item": "慢 SQL（slow_sql）",
+      "basis": "metrics.csv 中 product-service / op=slow_sql 的 p50/p95/p99 全程为 0.0ms，无该操作记录；user-service / op=select_user 同样全程 0.0ms。虽然 deduct_stock 的 db_query 延迟较高（p99 峰 259.8ms），但 slow_sql 指标无记录，不能归为慢 SQL 类故障。"
+    },
+    {
+      "item": "内存类故障（memory）",
+      "basis": "docker_stats.csv 中 product-service 内存首 302.6MB→末 302.4MB、峰值 302.6MB，基本持平无增长；metrics.csv 中 product-service JVM 堆 61.1→69.7MB（峰 74.1MB）、非堆 107.8MB 恒定，无内存泄漏或 OOM 迹象。"
+    },
+    {
+      "item": "MQ 类故障（mq）",
+      "basis": "metrics.csv 中 notify-service MQ p99 峰值 4.7ms、order-service MQ p99 峰值 32.5ms；traces.json 中 notify-service consume order.created 均耗时 0.2ms、自耗时占比 0.1%，order-service publish order.created 均耗时 0.7ms，MQ 路径延迟可忽略。"
+    },
+    {
+      "item": "连接池耗尽",
+      "basis": "metrics.csv 中 HikariCP 活跃连接 product-service 峰值 6、末点 0，payment-service 峰值 3、末点 0，user-service 峰值 0，均未出现持续占满或末点不释放的情况。"
+    }
+  ],
+  "not_obtained": [
+    "容器 CPU 配额上限、cgroup CPU throttling 计数与宿主机核数未采集，无法把 docker_stats.csv 的宿主机口径 cpu_percent 换算为配额利用率，也无法确认 product-service 是否发生 cgroup 节流。",
+    "GC 次数与停顿、线程池队列深度、连接池等待时长、HTTP 客户端连接池等细粒度指标未采集，无法进一步区分 product-service 内部是 CPU 竞争、GC 停顿还是线程等待导致的 stock/deduct 自耗时偏高。",
+    "没有同并发、同链路的无故障基线延迟，也没有故障恢复后的对照窗口，无法把观测窗口的延迟抬升量化为故障带来的增量。",
+    "metrics.csv 为 Prometheus 瞬时值快照而非完整时序，traces.json 由日志还原，字段完整度不等同于真实 APM 采集，可能影响对延迟时间演化的精确判断。"
+  ],
+  "explanation": "现象：本次压测窗口内全部请求成功（hasError=true 0/576、errorType 非空 span 0/4030、payment_fail_total 与 stock_deduct_fail_total 均无增长），唯一异常信号是延迟抬升——trace 端到端均值 272.7ms、p95 428ms、最大 652ms，且最慢 trace 中 product-service 的 POST /product/stock/deduct span 耗时 545ms。推断：按自耗时聚合，product-service 占全链路可计算自耗时的 69.1%（108531ms），其中 stock/deduct span 自耗时 163.3ms、占该 span 100%，且该 span 无子 span，说明延迟发生在 product-service 自身处理阶段；同时 product-service 的 db_query deduct_stock p50 从 100.4ms 升至 142.1ms、p99 峰值 259.8ms，为所有 db_query 操作中最高，而 select_product/select_product_batch 的 p50 仅 2~5ms，慢点集中在 stock/deduct 路径。product-service 的 JVM process_cpu_usage 均值 0.0388、最大 0.1030 未接近满刻度，docker_stats 宿主机口径 cpu% 峰值 21.56、均值 5.09，但该口径为宿主机视角且未采集 CPU 配额与 cgroup throttling，不能据此排除 CPU 饱和；内存首末持平（302.6→302.4MB）、JVM 堆无持续增长，MQ 与连接池指标均正常，slow_sql 全程为 0，故排除内存、MQ、连接池与慢 SQL。综合慢 span 自耗时集中在 product-service 且其 stock/deduct 路径的 DB 操作延迟最高，根因服务指向 product-service，故障类型倾向 cpu（CPU 竞争/饱和导致 stock/deduct 处理变慢），但因缺少 CPU 配额、cgroup throttling 与 GC/线程池细粒度指标，无法完全排除 product-service 内部线程等待或 GC 停顿，故 verdict 取 likely、confidence 取 moderate。"
+}

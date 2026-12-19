@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.DiagnosisStepMapper">
+
+  <resultMap id="StepMap" type="com.ecut.agentops.model.DiagnosisStep">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="report_id" property="reportId"/>
+    <result column="task_id" property="taskId"/>
+    <result column="round" property="round"/>
+    <result column="title" property="title"/>
+    <result column="tool" property="tool"/>
+    <result column="summary" property="summary"/>
+    <result column="evidence_refs" property="evidenceRefs"/>
+    <result column="origin" property="origin"/>
+    <result column="created_at" property="createdAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, incident_id, report_id, task_id, round, title, tool, summary, evidence_refs, origin, created_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.DiagnosisStep"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO diagnosis_step
+      (incident_id, report_id, task_id, round, title, tool, summary, evidence_refs, origin, created_at)
+    VALUES
+      (#{incidentId}, #{reportId}, #{taskId}, #{round}, #{title}, #{tool}, #{summary},
+       #{evidenceRefs}, #{origin}, #{createdAt})
+  </insert>
+
+  <select id="selectByIncident" resultMap="StepMap">
+    SELECT <include refid="columns"/> FROM diagnosis_step
+    WHERE incident_id = #{incidentId}
+    ORDER BY round ASC, id ASC
+  </select>
+
+</mapper>

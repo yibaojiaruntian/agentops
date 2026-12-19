@@ -1,6 +1,7 @@
 package com.ecut.agentops.mapper;
 
 import com.ecut.agentops.model.Alert;
+import com.ecut.agentops.model.AlertClusterRow;
 import com.ecut.agentops.model.AlertStatus;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -22,4 +23,8 @@ public interface AlertMapper {
                      @Param("resolvedAt") LocalDateTime resolvedAt);
 
     long count();
+
+    /** 按接收时间窗口取同簇告警（含所属事故的服务名）。 */
+    List<AlertClusterRow> selectCluster(@Param("from") LocalDateTime from,
+                                        @Param("to") LocalDateTime to);
 }

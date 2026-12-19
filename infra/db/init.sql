@@ -97,3 +97,64 @@ CREATE TABLE IF NOT EXISTS connector (
   PRIMARY KEY (id),
   UNIQUE KEY uk_connector_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6.6 证据条目（supports: support 支持 / rule_out 排除）
+CREATE TABLE IF NOT EXISTS evidence (
+  id            BIGINT       NOT NULL AUTO_INCREMENT,
+  incident_id   BIGINT       NOT NULL,
+  report_id     BIGINT,
+  evidence_type VARCHAR(32)  NOT NULL,
+  source        VARCHAR(128) NOT NULL,
+  locator       VARCHAR(512) NOT NULL,
+  observation   TEXT         NOT NULL,
+  supports      VARCHAR(16)  NOT NULL DEFAULT 'support',
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_evidence_incident (incident_id),
+  KEY idx_evidence_report (report_id),
+  CONSTRAINT fk_evidence_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6.7 诊断报告
+CREATE TABLE IF NOT EXISTS diagnosis_report (
+  id                  BIGINT       NOT NULL AUTO_INCREMENT,
+  incident_id         BIGINT       NOT NULL,
+  method              VARCHAR(16)  NOT NULL,
+  verdict             VARCHAR(16)  NOT NULL,
+  confidence          VARCHAR(32)  NOT NULL,
+  root_cause_service  VARCHAR(128),
+  fault_type          VARCHAR(32),
+  evidence_json       TEXT,
+  ruled_out_json      TEXT,
+  not_obtained_json   TEXT,
+  explanation         TEXT,
+  next_steps          TEXT,
+  model               VARCHAR(64),
+  cost                DECIMAL(10, 6),
+  duration_ms         BIGINT,
+  source_note         VARCHAR(255),
+  created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_report_incident (incident_id),
+  KEY idx_report_created (created_at),
+  CONSTRAINT fk_report_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- M2.5 调查步骤（RCA 时间线的步骤来源）
+CREATE TABLE IF NOT EXISTS diagnosis_step (
+  id             BIGINT       NOT NULL AUTO_INCREMENT,
+  incident_id    BIGINT       NOT NULL,
+  report_id      BIGINT,
+  task_id        BIGINT,
+  round          INT          NOT NULL DEFAULT 0,
+  title          VARCHAR(255) NOT NULL,
+  tool           VARCHAR(128),
+  summary        TEXT,
+  evidence_refs  VARCHAR(512),
+  origin         VARCHAR(32)  NOT NULL DEFAULT 'agent',
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_step_incident (incident_id),
+  KEY idx_step_round (incident_id, round),
+  CONSTRAINT fk_step_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

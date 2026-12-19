@@ -1,0 +1,58 @@
+{
+  "_provenance": "真实告警簇，取自旧原型 ops-console/frontend/src/mock.js 的 DEMO_ALERTS_97（原始出处为当时真实 /api/alerts 接口返回，事故 97 事件窗口 2026-12-16 13:21）。",
+  "eventWindow": {
+    "incidentId": 97,
+    "clusterStart": "2026-12-16T13:21:17",
+    "source": "ops-console /api/alerts"
+  },
+  "alerts": [
+    {
+      "id": 97,
+      "incidentId": 9001,
+      "service": "gateway-service",
+      "ruleName": "http_p95",
+      "metric": "p95_ms",
+      "value": 381.68,
+      "threshold": 200,
+      "status": "resolved",
+      "consecutiveHits": 3,
+      "receivedAt": "2026-12-16T13:21:17.188153"
+    },
+    {
+      "id": 98,
+      "incidentId": 9002,
+      "service": "product-service",
+      "ruleName": "http_p95",
+      "metric": "p95_ms",
+      "value": 350.22,
+      "threshold": 200,
+      "status": "resolved",
+      "consecutiveHits": 3,
+      "receivedAt": "2026-12-16T13:21:17.313139"
+    },
+    {
+      "id": 99,
+      "incidentId": 9003,
+      "service": "payment-service",
+      "ruleName": "http_p95",
+      "metric": "p95_ms",
+      "value": 299.89,
+      "threshold": 200,
+      "status": "resolved",
+      "consecutiveHits": 3,
+      "receivedAt": "2026-12-16T13:21:17.404228"
+    },
+    {
+      "id": 100,
+      "incidentId": 9004,
+      "service": "order-service",
+      "ruleName": "http_p95",
+      "metric": "p95_ms",
+      "value": 400.56,
+      "threshold": 200,
+      "status": "resolved",
+      "consecutiveHits": 3,
+      "receivedAt": "2026-12-16T13:21:27.970528"
+    }
+  ]
+}

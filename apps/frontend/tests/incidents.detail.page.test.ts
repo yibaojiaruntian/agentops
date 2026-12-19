@@ -32,12 +32,38 @@ function incident(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function mockFetch(payload: unknown, ok = true, status = 200) {
-  const fn = vi.fn(async (_url: string, _init?: RequestInit) => ({
-    ok,
-    status,
-    json: async () => payload
-  }))
+/**
+ * 按路径分派的 fetch mock：详情接口返回事故，其余取证接口返回各自的空结构。
+ * 这样详情页的四个取证请求不会污染事故详情的断言。
+ */
+function mockFetch(detailPayload: unknown, ok = true, status = 200) {
+  const fn = vi.fn(async (url: string) => {
+    const path = String(url)
+    let data: unknown = null
+    if (path.endsWith('/report')) {
+      data = null
+    } else if (path.endsWith('/evidence')) {
+      data = []
+    } else if (path.endsWith('/topology')) {
+      data = { available: false, sampleDir: null, root: null, nodes: [], edges: [], error: '未找到样本' }
+    } else if (path.endsWith('/funnel')) {
+      data = {
+        stages: { raw: 0, stripped: 0, candidate: 0, candidateServices: 0, pending: 0 },
+        items: [],
+        conserved: true
+      }
+    } else {
+      data = detailPayload
+    }
+    return {
+      ok,
+      status,
+      json: async () => (path.endsWith('/report') || path.endsWith('/evidence')
+        || path.endsWith('/topology') || path.endsWith('/funnel')
+        ? { code: 0, message: 'ok', data }
+        : detailPayload)
+    }
+  })
   vi.stubGlobal('fetch', fn)
   return fn
 }
@@ -102,6 +128,21 @@ describe('IncidentsDetailPage 事故详情', () => {
     wrapper.unmount()
   })
 
+  it('渲染取证面板：拓扑、漏斗、证据账本', async () => {
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: { incident: incident(), alerts: [] }
+    })
+
+    const { wrapper } = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('服务拓扑')
+    expect(text).toContain('告警漏斗')
+    expect(text).toContain('证据账本')
+    wrapper.unmount()
+  })
+
   it('有摘要时展示摘要正文', async () => {
     mockFetch({
       code: 0,
@@ -141,7 +182,10 @@ describe('IncidentsDetailPage 事故详情', () => {
     await router.push('/incidents/5')
     await flushPromises()
 
-    expect(String(fn.mock.calls[fn.mock.calls.length - 1]![0])).toBe('/api/incidents/5')
+    const detailCalls = fn.mock.calls
+      .map((c) => String(c[0]))
+      .filter((u) => u === '/api/incidents/5')
+    expect(detailCalls.length).toBeGreaterThan(0)
     wrapper.unmount()
   })
 })

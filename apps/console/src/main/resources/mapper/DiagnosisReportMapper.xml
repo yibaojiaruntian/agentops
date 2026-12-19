@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.DiagnosisReportMapper">
+
+  <resultMap id="ReportMap" type="com.ecut.agentops.model.DiagnosisReport">
+    <id column="id" property="id"/>
+    <result column="incident_id" property="incidentId"/>
+    <result column="method" property="method"/>
+    <result column="verdict" property="verdict"/>
+    <result column="confidence" property="confidence"/>
+    <result column="root_cause_service" property="rootCauseService"/>
+    <result column="fault_type" property="faultType"/>
+    <result column="evidence_json" property="evidenceJson"/>
+    <result column="ruled_out_json" property="ruledOutJson"/>
+    <result column="not_obtained_json" property="notObtainedJson"/>
+    <result column="explanation" property="explanation"/>
+    <result column="next_steps" property="nextSteps"/>
+    <result column="model" property="model"/>
+    <result column="cost" property="cost"/>
+    <result column="duration_ms" property="durationMs"/>
+    <result column="source_note" property="sourceNote"/>
+    <result column="created_at" property="createdAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, incident_id, method, verdict, confidence, root_cause_service, fault_type,
+    evidence_json, ruled_out_json, not_obtained_json, explanation, next_steps,
+    model, cost, duration_ms, source_note, created_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.DiagnosisReport"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO diagnosis_report
+      (incident_id, method, verdict, confidence, root_cause_service, fault_type,
+       evidence_json, ruled_out_json, not_obtained_json, explanation, next_steps,
+       model, cost, duration_ms, source_note, created_at)
+    VALUES
+      (#{incidentId}, #{method}, #{verdict}, #{confidence}, #{rootCauseService}, #{faultType},
+       #{evidenceJson}, #{ruledOutJson}, #{notObtainedJson}, #{explanation}, #{nextSteps},
+       #{model}, #{cost}, #{durationMs}, #{sourceNote}, #{createdAt})
+  </insert>
+
+  <select id="selectLatestByIncident" resultMap="ReportMap">
+    SELECT <include refid="columns"/> FROM diagnosis_report
+    WHERE incident_id = #{incidentId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  </select>
+
+  <select id="selectByIncident" resultMap="ReportMap">
+    SELECT <include refid="columns"/> FROM diagnosis_report
+    WHERE incident_id = #{incidentId}
+    ORDER BY created_at DESC, id DESC
+  </select>
+
+</mapper>

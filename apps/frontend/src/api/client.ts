@@ -15,6 +15,12 @@ import type {
   LogsQueryPayload,
   MetricsQueryPayload
 } from '@/types/connector'
+import type {
+  DiagnosisReport,
+  EvidenceItem,
+  FunnelView,
+  TopologyView
+} from '@/types/forensics'
 
 export type {
   Alert,
@@ -40,6 +46,12 @@ export type {
   LogsQueryPayload,
   MetricsQueryPayload
 } from '@/types/connector'
+export type {
+  DiagnosisReport,
+  EvidenceItem,
+  FunnelView,
+  TopologyView
+} from '@/types/forensics'
 
 export interface ApiEnvelope<T> {
   code: number
@@ -132,5 +144,15 @@ export const api = {
       apiPost<DataQueryResult>('/api/connectors/metrics/query', payload),
     searchLogs: (payload: LogsQueryPayload) =>
       apiPost<DataQueryResult>('/api/connectors/logs/search', payload)
+  },
+  forensics: {
+    /** 最新诊断报告；无报告时后端返回 null（不是错误）。 */
+    report: (id: number | string) => apiGet<DiagnosisReport | null>('/api/incidents/' + id + '/report'),
+    /** 证据账本：扁平列表，每条带 supports 立场（support / rule_out / not_obtained）。 */
+    evidence: (id: number | string) => apiGet<EvidenceItem[]>('/api/incidents/' + id + '/evidence'),
+    /** 服务拓扑（真实调用链重建）；available=false 时 error 给出原因。 */
+    topology: (id: number | string) => apiGet<TopologyView>('/api/incidents/' + id + '/topology'),
+    /** 告警漏斗：同簇告警的次生剥离与候选归并。 */
+    funnel: (id: number | string) => apiGet<FunnelView>('/api/incidents/' + id + '/funnel')
   }
 }

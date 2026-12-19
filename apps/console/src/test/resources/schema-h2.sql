@@ -66,3 +66,49 @@ CREATE TABLE IF NOT EXISTS connector (
   updated_at TIMESTAMP    NOT NULL,
   CONSTRAINT uk_connector_name UNIQUE (name)
 );
+
+CREATE TABLE IF NOT EXISTS evidence (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  incident_id   BIGINT       NOT NULL,
+  report_id     BIGINT,
+  evidence_type VARCHAR(32)  NOT NULL,
+  source        VARCHAR(128) NOT NULL,
+  locator       VARCHAR(512) NOT NULL,
+  observation   CLOB         NOT NULL,
+  supports      VARCHAR(16)  NOT NULL DEFAULT 'support',
+  created_at    TIMESTAMP    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS diagnosis_report (
+  id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
+  incident_id        BIGINT       NOT NULL,
+  method             VARCHAR(16)  NOT NULL,
+  verdict            VARCHAR(16)  NOT NULL,
+  confidence         VARCHAR(32)  NOT NULL,
+  root_cause_service VARCHAR(128),
+  fault_type         VARCHAR(32),
+  evidence_json      CLOB,
+  ruled_out_json     CLOB,
+  not_obtained_json  CLOB,
+  explanation        CLOB,
+  next_steps         CLOB,
+  model              VARCHAR(64),
+  cost               DECIMAL(10, 6),
+  duration_ms        BIGINT,
+  source_note        VARCHAR(255),
+  created_at         TIMESTAMP    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS diagnosis_step (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  incident_id   BIGINT       NOT NULL,
+  report_id     BIGINT,
+  task_id       BIGINT,
+  round         INT          NOT NULL DEFAULT 0,
+  title         VARCHAR(255) NOT NULL,
+  tool          VARCHAR(128),
+  summary       CLOB,
+  evidence_refs VARCHAR(512),
+  origin        VARCHAR(32)  NOT NULL DEFAULT 'agent',
+  created_at    TIMESTAMP    NOT NULL
+);
