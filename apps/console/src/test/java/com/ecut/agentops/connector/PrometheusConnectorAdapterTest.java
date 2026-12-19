@@ -58,4 +58,34 @@ class PrometheusConnectorAdapterTest {
         assertEquals("jvm_memory_used_bytes", adapter.buildPromQl(req));
         assertFalse(adapter.buildPromQl(req).contains("service="));
     }
+
+    /** 即时查询响应形态：单点 value 而不是 values 数组。 */
+    private String instantSampleResponse() {
+        return "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":["
+                + "{\"metric\":{\"__name__\":\"up\",\"service\":\"order-service\",\"job\":\"order-service\"},"
+                + "\"value\":[1797651289,\"1\"]}"
+                + "]}}";
+    }
+
+    @Test
+    void parsesInstantVectorValueAsSinglePoint() throws Exception {
+        JsonNode data = new ObjectMapper().readTree(instantSampleResponse()).path("data");
+        java.util.List<Query.Series> series = adapter.parseSeries(data);
+        assertEquals(1, series.size());
+        Query.Series s = series.get(0);
+        assertEquals("up", s.metric());
+        assertEquals(1, s.points().size());
+        assertEquals(1797651289L, s.points().get(0).timestampEpochSecond());
+        assertEquals(1.0, s.points().get(0).value(), 1e-9);
+    }
+
+    @Test
+    void skipsNaNValues() throws Exception {
+        JsonNode data = new ObjectMapper().readTree(
+                "{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"__name__\":\"x\"},"
+                        + "\"value\":[100,\"NaN\"]}]}");
+        java.util.List<Query.Series> series = adapter.parseSeries(data);
+        assertEquals(1, series.size());
+        assertTrue(series.get(0).points().isEmpty());
+    }
 }

@@ -190,17 +190,38 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
             JsonNode labelNode = item.path("metric");
             labelNode.fields().forEachRemaining(e -> labels.put(e.getKey(), e.getValue().asText()));
             List<Query.Point> points = new ArrayList<>();
+            // 区间查询返回 values 数组；即时查询返回单个 value 对。
             JsonNode values = item.path("values");
             if (values.isArray()) {
                 for (JsonNode p : values) {
-                    if (p.isArray() && p.size() >= 2) {
-                        points.add(new Query.Point(p.get(0).asLong(), p.get(1).asDouble()));
-                    }
+                    addPoint(points, p);
                 }
+            }
+            JsonNode single = item.path("value");
+            if (single.isArray()) {
+                addPoint(points, single);
             }
             out.add(new Query.Series(labels.getOrDefault("__name__", ""), labels, points));
         }
         return out;
+    }
+
+    /** 解析单个采样点 [timestamp, "value"]；NaN/无穷 值视为无数据，跳过。 */
+    private static void addPoint(List<Query.Point> points, JsonNode pair) {
+        if (!pair.isArray() || pair.size() < 2) {
+            return;
+        }
+        String raw = pair.get(1).asText();
+        double value;
+        try {
+            value = Double.parseDouble(raw);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return;
+        }
+        points.add(new Query.Point(pair.get(0).asLong(), value));
     }
 
     String baseUrl() {
