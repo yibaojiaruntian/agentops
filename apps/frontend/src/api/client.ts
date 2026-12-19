@@ -25,6 +25,7 @@ import type {
   TopologyView
 } from '@/types/forensics'
 import type { NotificationListResult } from '@/types/notification'
+import type { DiagnosisMethod, DiagnosisTaskView } from '@/types/diagnosis'
 
 export type {
   Alert,
@@ -65,6 +66,7 @@ export type {
   NotificationRecord,
   NotificationStatus
 } from '@/types/notification'
+export type { DiagnosisMethod, DiagnosisTaskView } from '@/types/diagnosis'
 
 export interface ApiEnvelope<T> {
   code: number
@@ -140,7 +142,10 @@ export const api = {
       apiPatch<{ incident: Incident }>('/api/incidents/' + id + '/summary', payload),
     /** 提交人工复核结论；失败时后端返回 400 + message（如「有偏差时必须填写备注」）。 */
     review: (id: number | string, payload: SubmitReviewPayload) =>
-      apiPost<{ incident: Incident }>('/api/incidents/' + id + '/review', payload)
+      apiPost<{ incident: Incident }>('/api/incidents/' + id + '/review', payload),
+    /** 提交诊断任务；Python 不可达时接口仍返回 200，但任务 status=FAILED 且 error 有原因。 */
+    diagnose: (id: number | string, method: DiagnosisMethod = 'agent') =>
+      apiPost<DiagnosisTaskView>('/api/incidents/' + id + '/diagnoses', { method })
   },
   alerts: {
     list: (incidentId: number | string) => apiGet<AlertListResult>('/api/alerts?incidentId=' + incidentId)

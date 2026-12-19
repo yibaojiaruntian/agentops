@@ -277,6 +277,7 @@ $res.Content
 - **术语高亮**：报告正文对根因服务名与故障类型术语做安全高亮（分段渲染，不使用 `v-html`）。
 - **人工复核**：`POST /api/incidents/{id}/review`，结论 `accepted`（采纳）/ `deviated`（有偏差，必须填写备注），落库到事故的 `review_status / review_note / reviewer / reviewed_at` 四列，缺省复核人 `console`；无诊断报告时不可复核；复核结论独立于诊断报告在详情页展示。
 - **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` 也改为经 Java 工具网关调用（服务状态与部署历史由骨架适配器返回 `mock: true` 占位），5 个工具同一条链路。
+- **诊断入口（前端补全）**：事故详情页在事故状态为 `NEW` / `TRIAGED` 时显示「开始诊断」按钮，点击以 `method=agent` 调用 `POST /api/incidents/{id}/diagnoses`；`INVESTIGATING` 期间显示禁用的「诊断中…」与进度提示，并每 3 秒静默轮询事故详情与取证数据（报告/证据/拓扑/漏斗/步骤），到达 `COMPLETED` / `FAILED` 后自动停止；Python 不可达返回 `status=FAILED` 任务时直接展示 `error`。终态事故不提供重复提交入口（后端状态机拒绝）。
 
 ## 通知与评测（M5）
 
@@ -357,4 +358,5 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`m3-agent-loop`（M3 Agent 工具调用闭环 + 诊断编排，规格 `agent-tool-loop` 与 `diagnosis-orchestration`）。
 已完成：`m4-rca-timeline-review`（M4 RCA 时间线 + 报告增强 + 人工复核 + 前端对接；并入「5 个工具全部经 Java 网关」，规格发布 `diagnosis-review` 并更新 `agent-tool-loop` / `diagnosis-artifacts` / `datasource-query`）。
 已完成：`m5-notification-eval`（M5 通知 + 评测框架接入，规格发布 `notification-delivery` 与 `evaluation-framework`）。
+已完成：`frontend-diagnosis-entry`（前端补全事故详情页「开始诊断」入口、诊断中轮询与失败反馈；规格 `diagnosis-orchestration` 增补前端要求）。
 当前 change：无（下一步 M6）。

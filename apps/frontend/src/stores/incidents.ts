@@ -72,19 +72,30 @@ export const useIncidentsStore = defineStore('incidents', () => {
     }
   }
 
-  async function fetchIncidentDetail(id: number | string): Promise<void> {
-    detailLoading.value = true
-    detailError.value = ''
-    detail.value = null
-    alerts.value = []
+  /**
+   * 拉取事故详情。silent=true 用于诊断中轮询：不清空当前数据、不切换 loading，
+   * 失败时保留上次成功结果。
+   */
+  async function fetchIncidentDetail(
+    id: number | string,
+    options: { silent?: boolean } = {}
+  ): Promise<void> {
+    const silent = options.silent === true
+    if (!silent) {
+      detailLoading.value = true
+      detailError.value = ''
+      detail.value = null
+      alerts.value = []
+    }
     try {
       const result = await api.incidents.detail(id)
       detail.value = result?.incident ?? null
       alerts.value = Array.isArray(result?.alerts) ? result.alerts : []
+      if (silent) detailError.value = ''
     } catch (e) {
-      detailError.value = toMessage(e)
+      if (!silent) detailError.value = toMessage(e)
     } finally {
-      detailLoading.value = false
+      if (!silent) detailLoading.value = false
     }
   }
 

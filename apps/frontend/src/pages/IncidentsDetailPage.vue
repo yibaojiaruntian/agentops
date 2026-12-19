@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { api, toMessage } from '@/api/client'
 import { useIncidentsStore } from '@/stores/incidents'
 import { useForensicsStore } from '@/stores/forensics'
 import EvidenceLedger from '@/components/EvidenceLedger.vue'
@@ -28,6 +30,55 @@ const incident = computed(() => store.detail)
 const forensicsError = ref('')
 /** 当前被联动高亮的证据编号（由报告卡/时间线点击触发）。 */
 const activeEvidenceId = ref<string | null>(null)
+
+const diagnosing = ref(false)
+const diagnoseError = ref('')
+
+const canDiagnose = computed(() => {
+  const s = incident.value?.status
+  return s === 'NEW' || s === 'TRIAGED'
+})
+const isInvestigating = computed(() => incident.value?.status === 'INVESTIGATING')
+
+/* ---------- 诊断中轮询：静默刷新详情与取证数据，到达终态后停止 ---------- */
+const POLL_INTERVAL_MS = 3000
+let pollTimer: ReturnType<typeof setTimeout> | null = null
+let pollBusy = false
+
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer)
+    pollTimer = null
+  }
+}
+
+function schedulePoll() {
+  if (pollTimer !== null) return
+  pollTimer = setTimeout(() => {
+    pollTimer = null
+    void pollOnce()
+  }, POLL_INTERVAL_MS)
+}
+
+async function pollOnce() {
+  if (pollBusy) return
+  pollBusy = true
+  try {
+    await store.fetchIncidentDetail(incidentId.value, { silent: true })
+    await forensics.loadForensics(Number(incidentId.value), { silent: true })
+    forensicsError.value = forensics.error
+    if (store.detail?.status === 'INVESTIGATING') {
+      schedulePoll()
+    }
+  } finally {
+    pollBusy = false
+  }
+}
+
+function startPollingIfNeeded() {
+  if (store.detail?.status === 'INVESTIGATING') schedulePoll()
+  else stopPolling()
+}
 
 const severityTagType = (severity: IncidentSeverity) =>
   severity === 'high' ? 'danger' : severity === 'medium' ? 'warning' : 'primary'
@@ -60,17 +111,54 @@ function onReviewSubmitted(updated: Incident) {
   }
 }
 
+async function startDiagnosis() {
+  if (!incident.value || diagnosing.value || !canDiagnose.value) return
+  diagnosing.value = true
+  diagnoseError.value = ''
+  try {
+    const task = await api.incidents.diagnose(incidentId.value, 'agent')
+    if (task?.status === 'FAILED') {
+      diagnoseError.value = task.error || '诊断任务派发失败'
+    } else {
+      ElMessage.success('诊断已提交，Agent 正在取证')
+    }
+    await store.fetchIncidentDetail(incidentId.value, { silent: true })
+    await forensics.loadForensics(Number(incidentId.value), { silent: true })
+    forensicsError.value = forensics.error
+    startPollingIfNeeded()
+  } catch (e) {
+    diagnoseError.value = toMessage(e)
+  } finally {
+    diagnosing.value = false
+  }
+}
+
 async function load() {
   if (!incidentId.value) return
+  stopPolling()
+  diagnoseError.value = ''
   forensicsError.value = ''
   activeEvidenceId.value = null
   await store.fetchIncidentDetail(incidentId.value)
   await forensics.loadForensics(Number(incidentId.value))
   forensicsError.value = forensics.error
+  startPollingIfNeeded()
 }
 
+watch(
+  () => incident.value?.status,
+  (status) => {
+    if (status === 'INVESTIGATING') schedulePoll()
+    else stopPolling()
+  }
+)
+
 onMounted(load)
-watch(incidentId, load)
+watch(incidentId, () => {
+  diagnoseError.value = ''
+  void load()
+})
+onUnmounted(stopPolling)
 </script>
 
 <template>
@@ -113,8 +201,40 @@ watch(incidentId, load)
             <span v-if="incident.resolvedAt">恢复时间：{{ incident.resolvedAt }}</span>
           </div>
         </div>
-        <el-button @click="backToList">返回列表</el-button>
+        <div class="head-actions">
+          <el-button
+            v-if="canDiagnose"
+            type="primary"
+            :loading="diagnosing"
+            @click="startDiagnosis"
+          >
+            开始诊断
+          </el-button>
+          <el-button v-else-if="isInvestigating" type="primary" loading disabled>
+            诊断中…
+          </el-button>
+          <el-button @click="backToList">返回列表</el-button>
+        </div>
       </div>
+
+      <el-alert
+        v-if="diagnoseError"
+        class="mb-12"
+        type="error"
+        show-icon
+        :closable="false"
+        title="诊断提交失败"
+        :description="diagnoseError"
+      />
+
+      <el-alert
+        v-if="isInvestigating"
+        class="mb-12"
+        type="info"
+        show-icon
+        :closable="false"
+        title="诊断进行中：Agent 正在调用工具取证，页面会自动刷新进度"
+      />
 
       <el-alert
         v-if="forensicsError"
@@ -153,7 +273,7 @@ watch(incidentId, load)
             </template>
             <p v-if="incident.summary" class="summary">{{ incident.summary }}</p>
             <p v-else-if="forensics.report" class="summary">{{ forensics.report.explanation }}</p>
-            <p v-else class="summary-empty">暂无摘要，诊断引擎接入后将在此展示当前结论。</p>
+            <p v-else class="summary-empty">暂无摘要，完成诊断后将在此展示当前结论。</p>
             <el-descriptions
               v-if="incident.rootCause || incident.nextSteps"
               :column="1"
@@ -213,6 +333,7 @@ watch(incidentId, load)
 <style scoped>
 .detail-page { display: flex; flex-direction: column; gap: 12px; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .head-main { min-width: 0; }
 .head-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .head-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--text); }

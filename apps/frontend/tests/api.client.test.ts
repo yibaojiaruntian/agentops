@@ -86,6 +86,29 @@ describe('api client 统一响应体', () => {
     expect(fn.mock.calls[0]![0]).toBe('/api/alerts?incidentId=12')
   })
 
+  it('提交诊断使用 POST 并直接返回任务视图', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        id: 3,
+        incidentId: 7,
+        method: 'AGENT',
+        status: 'RUNNING',
+        externalRef: 'trace-1',
+        error: null,
+        createdAt: '2026-12-19 20:00:00',
+        updatedAt: '2026-12-19 20:00:00'
+      }
+    })
+    const task = await api.incidents.diagnose(7)
+    expect(fn.mock.calls[0]![0]).toBe('/api/incidents/7/diagnoses')
+    expect((fn.mock.calls[0]![1] as RequestInit).method).toBe('POST')
+    expect(String((fn.mock.calls[0]![1] as RequestInit).body)).toContain('"method":"agent"')
+    expect(task.status).toBe('RUNNING')
+    expect(task.externalRef).toBe('trace-1')
+  })
+
   it('通知记录不带过滤时直接请求 /api/notifications', async () => {
     const fn = mockFetch({ code: 0, message: 'ok', data: { notifications: [] } })
     await api.notifications.list()

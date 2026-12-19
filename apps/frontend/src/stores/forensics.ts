@@ -50,15 +50,21 @@ export const useForensicsStore = defineStore('forensics', () => {
    * 并发拉取 report / evidence / topology / funnel / steps 五类取证数据。
    * 单个接口失败不影响其余接口的结果，失败信息聚合到 error。
    */
-  async function loadForensics(incidentId: number): Promise<void> {
-    loading.value = true
-    error.value = ''
-    partialErrors.value = []
-    report.value = null
-    evidence.value = []
-    topology.value = null
-    funnel.value = null
-    steps.value = []
+  async function loadForensics(
+    incidentId: number,
+    options: { silent?: boolean } = {}
+  ): Promise<void> {
+    const silent = options.silent === true
+    if (!silent) {
+      loading.value = true
+      error.value = ''
+      partialErrors.value = []
+      report.value = null
+      evidence.value = []
+      topology.value = null
+      funnel.value = null
+      steps.value = []
+    }
 
     const failures: string[] = []
 
@@ -115,7 +121,7 @@ export const useForensicsStore = defineStore('forensics', () => {
     }
     partialErrors.value = ordered
     error.value = ordered.join('；')
-    loading.value = false
+    if (!silent) loading.value = false
   }
 
   /** 清空所有取证状态（切换事故或离开详情页时调用）。 */
