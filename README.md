@@ -316,4 +316,5 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`m1-incident-domain`（M1 事故域 + 告警接入）、`m2-connector-layer`（M2 连接器抽象 + 数据源接入，规格已发布为 `connector-registry` 与 `datasource-query`）。
 已完成：`m2-5-forensics-view`（M2.5 诊断产物底座 + 取证视图，规格已发布为 `diagnosis-artifacts` 与 `incident-forensics`）。
 已完成：`m3-agent-loop`（M3 Agent 工具调用闭环 + 诊断编排，规格 `agent-tool-loop` 与 `diagnosis-orchestration`）。
-进行中：`m4-rca-timeline-review`（M4 RCA 时间线 + 报告增强 + 人工复核 + 前端对接；并入「5 个工具全部经 Java 网关」）。
+已完成：`m4-rca-timeline-review`（M4 RCA 时间线 + 报告增强 + 人工复核 + 前端对接；并入「5 个工具全部经 Java 网关」，规格发布 `diagnosis-review` 并更新 `agent-tool-loop` / `diagnosis-artifacts` / `datasource-query`）。
+当前 change：无（下一步 M5：通知 + 评测框架接入）。
