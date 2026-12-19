@@ -12,7 +12,7 @@
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
 | `infra` | 基础设施说明与数据库初始化脚本（`infra/db/init.sql`，MySQL 8 用本机服务，不走 Docker） |
 | `infra/db/seed` | 真实历史诊断产物种子（生成脚本 + 幂等导入脚本 + 产物 JSON），详见下文「种子数据」 |
-| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `DiagnosisReport` / `DiagnosisStep` / `Evidence` / `Notification`） |
+| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `DiagnosisReport` / `DiagnosisStep` / `Evidence` / `Notification` / `TopologyVersion` / `TopologyNode` / `TopologyEdge` / `TopologySyncState`） |
 | `openspec` | OpenSpec 规格与 change（`openspec/changes/`） |
 
 ## 本机前置
@@ -49,7 +49,7 @@ $sql = 'D:/graduation thesis/agentops/infra/db/init.sql' -replace '\\', '/'
 
 > **不要用 `Get-Content ... | mysql` 导入 SQL。** Windows PowerShell 5.1 的 `$OutputEncoding` 默认是 ASCII，管道传给原生程序时所有非 ASCII 字符会被替换成 `?`，中文会静默变成问号（曾经真实发生过）。一律用 mysql 客户端的 `source` 指令直接读文件；`source` 的路径必须用**正斜杠**，反斜杠会被客户端当转义符。
 
-建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `evidence` / `diagnosis_report` / `diagnosis_step` / `notification`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
+建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `evidence` / `diagnosis_report` / `diagnosis_step` / `notification` / `topology_version` / `topology_node` / `topology_edge` / `topology_sync_state`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
 
 ## 配置
 
@@ -91,7 +91,7 @@ npm install
 npm run dev
 ```
 
-`/api` 由 Vite 代理到 `http://localhost:8088`。浏览器打开 `http://localhost:5173`，左侧导航含「事故列表 / 连接器 / 通知记录」三个占位路由，壳层底部显示「引擎 可达 / MySQL 已配置」。
+`/api` 由 Vite 代理到 `http://localhost:8088`。浏览器打开 `http://localhost:5173`，左侧导航含「事故列表 / 服务拓扑 / 连接器 / 通知记录」，壳层底部显示「引擎 可达 / MySQL 已配置」。
 
 
 
@@ -154,8 +154,13 @@ npm run dev
 | GET | `/api/incidents/{id}/steps` | 调查步骤时间线（按轮次，含 `origin` 来源：agent / reconstructed） |
 | POST | `/api/incidents/{id}/review` | 提交人工复核（`accepted` 采纳 / `deviated` 有偏差 + 备注），返回更新后的事故 |
 | GET | `/api/incidents/{id}/evidence` | 证据账本（扁平列表，每条带 support / rule_out / not_obtained 立场） |
-| GET | `/api/incidents/{id}/topology` | 服务拓扑（从 traces.json 真实重建的依赖边与节点自耗时） |
+| GET | `/api/incidents/{id}/topology` | 事故服务拓扑（受管拓扑版本 + 根因/下游/告警叠加；含版本号、来源与生效时间） |
 | GET | `/api/incidents/{id}/funnel` | 告警漏斗（同簇 ±5 分钟 → 剥离次生 → 根因候选 → 待核查，含数量守恒） |
+| GET | `/api/topology/current` | 当前受管拓扑版本（节点与边）与最近一次部署同步状态 |
+| PUT | `/api/topology/current` | 人工保存拓扑草稿（生成 source=manual 新版本；非法输入返回 40001） |
+| GET | `/api/topology/versions` | 拓扑历史版本倒序（含节点与边） |
+| POST | `/api/topology/sync` | 手动同步服务器部署（只读 SSH 发现容器）；失败返回 400 + 可读消息 |
+| POST | `/api/topology/versions/{id}/rollback` | 回滚到指定历史版本（复制生成 source=rollback 新版本） |
 | GET | `/api/notifications?incidentId=` | 通知记录（倒序；不传 incidentId 返回全部） |
 | GET | `/api/samples` | 评测样本列表（五件套完整性、事件窗口；只返回元数据，不返回 label 根因） |
 
@@ -173,8 +178,8 @@ M2.5 是插入的自定义里程碑（不属于 Aurora 规格的 M0–M6），�
 
 ### 取证视图口径
 
-- **服务拓扑**：从事故窗口内的 `traces.json` 真实重建服务依赖边与节点自耗时，不硬编码边。节点状态分 `root` / `affected` / `suspect` / `healthy`，其中「受影响」= 根因在真实调用链上的直接下游。样本根目录默认 `D:/graduation thesis/server-data-live`（`agentops.samples.root`），按事故开始时间匹配 `incident_<yyyyMMdd_HHmmss>` 目录，容差 2 分钟；**样本不复制进仓库**，始终读原始取证产物。
-- **告警漏斗**：同簇告警（事件窗口 ±5 分钟）→ 根因服务的直接下游判次生剥离 → 根因服务的多条告警合并计 1 个候选 → 其余待核查。**数量守恒**：原始 = 剥离 + 候选 + 待核查。
+- **服务拓扑**：改为控制面持久化的受管服务拓扑（见下一节「受管服务拓扑」），按事故开始时间选择生效版本，样本 `traces.json` 不再作为拓扑可用性的先决条件；拓扑接口保留的 `spanCount` / `selfDurationMs` 等调用统计字段当前恒为 0。节点状态分 `root` / `affected` / `suspect` / `healthy`，其中「受影响」= 根因在受管拓扑上的直接下游。
+- **告警漏斗**：同簇告警（事件窗口 ±5 分钟）→ 根因服务在受管拓扑上的直接下游判次生剥离 → 根因服务的多条告警合并计 1 个候选 → 其余待核查。**数量守恒**：原始 = 剥离 + 候选 + 待核查。
 - **证据账本**：扁平列表，支持性证据编号 `E01`、排除项 `X1`、未获取项 `N1`，每条带 `supports` 立场。
 
 ### 种子数据（真实历史产物）
@@ -199,6 +204,53 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 导入后应得到：`incident` 4 条、`alert` 4 条、`diagnosis_report` 1 条、`evidence` 8 条、`diagnosis_step` 5 条。
 
 > **诚实性约定（硬约束）**：种子数据只写真实产物里存在的字段。真实报告产物只有 `verdict` / `confidence` / `root_cause_service` / `fault_type` / `evidence` / `ruled_out` / `not_obtained` / `explanation` 八个字段，**没有 `next_steps`**，因此种子的 `next_steps` 为 NULL，前端如实显示「原始诊断产物未包含处置建议字段」。同理，真实告警负载没有 `severity` 字段，事故严重级别按系统自身默认（`medium`）填充，`urgency` / `priority` 留空。绝不手工补写内容让历史报告看起来比真实产物更完整。
+
+## 受管服务拓扑（service-topology）
+
+拓扑不再是“某次事故恰好有 traces.json 样本才有”的临时视图，而是控制面持久化的受管状态，参考 Backstage Software Catalog 的实体关系模型裁剪为「服务节点 + 依赖边 + 不可变版本快照」，不引入 Backstage/Istio/SkyWalking 等重型组件，也不在服务器新增常驻组件。
+
+### 数据模型与版本
+
+- 表：`topology_version`（`version_no / effective_from / source / note / created_at`）、`topology_node`（`service_name / display_name / kind / source / locked / active / first_seen_at / last_seen_at`）、`topology_edge`（`from_service / to_service / source / locked`）、`topology_sync_state`（单行，记录最近一次同步尝试/成功时间、状态与消息）。
+- 版本不可变：人工保存（`manual`）、部署同步有变化（`deploy_sync`）、回滚（`rollback`）均复制并写入新版本；节点颜色/健康状态（`root/affected/suspect/healthy`）不落库，按事故报告与告警实时叠加。
+- 首次启动（非 test profile 的 `TopologyBootstrap`）在无任何版本时写入版本 1（`source=seed`）：`gateway/user/product/order/payment/notify-service` 6 个业务节点与 7 条已知依赖边（gateway→user/product/order，order→product/payment/notify，payment→product）。
+- 事故按 `startedAt` 取 `effectiveFrom <= startedAt` 的最新版本；事故早于所有版本时取最早版本，避免历史事故（如 #9007）无拓扑。
+- 人工保存校验：至少一个节点、服务名匹配 `[A-Za-z0-9._-]{1,128}` 且唯一、边端点必须存在、禁止自环与重复边、`kind ∈ business|middleware|external`；非法输入返回 400/40001 且不生成版本。旧节点/边的 `source`、`firstSeenAt`、`lastSeenAt` 按同名项继承，新节点/边记 `manual`。
+
+### 服务器部署同步（只读 SSH，控制面发起）
+
+配置位于 `config/project.template.json` 的 `topology.discovery`：
+
+```json
+"topology": {
+  "discovery": {
+    "enabled": true,
+    "sshTarget": "root@218.244.141.27",
+    "remoteCommand": "docker ps --format '{{.Names}}'",
+    "excludeNames": ["mysql", "redis", "rabbitmq", "prometheus"]
+  }
+}
+```
+
+- `SshDockerDeploymentDiscovery` 用本机 OpenSSH 执行只读命令（`BatchMode=yes`、`ConnectTimeout=6`、`LogLevel=ERROR`、15 秒超时），解析行名并按 `excludeNames` 大小写不敏感过滤；服务器不新增任何组件或文件。
+- 合并规则（以最新版本为基线）：发现的新服务加入为 `source=discovered, active=true, locked=false`；已有 `source != manual` 且未锁定的节点若不在发现列表则标记 `active=false`；`manual` 或 `locked=true` 的节点不被自动下线；依赖边全部保留（同步不自动增删边）。仅结构变化时生成 `source=deploy_sync` 新版本，无变化只更新同步状态。
+- 触发：`TopologySyncScheduler`（非 test profile）启动 20 秒后首次轮询、之后每 60 秒一次；也可在页面点击「同步服务器部署」调用 `POST /api/topology/sync`。失败记录 `last_status=failed` 与可读消息（手动同步返回 400），不影响拓扑读取、事故详情与诊断。
+- 服务器 IP 变更时更新 `topology.discovery.sshTarget`。
+
+### 前端「服务拓扑」页
+
+- 路由 `/topology`，侧栏「服务拓扑」：展示当前版本（版本号、来源、生效时间、创建时间、备注、规模）与部署同步状态（成功/失败/最近尝试/最近成功/消息）。
+- 节点表格支持新增/删除、显示名、类型、锁定、启用；边表格支持新增/删除与端点编辑；可填写版本备注后「保存为新版本」。
+- 历史版本表支持「恢复此版本」（回滚生成新版本）；覆盖骨架加载态、空态、错误态与重试。
+- 事故详情页 `TopologyPanel` 展示受管版本徽标与版本信息；无调用链统计时节点副标题展示节点类型（业务服务/中间件/外部依赖），边 tooltip 展示来源（种子/人工/遥测）；不可用时给出原因并指向服务拓扑页。
+
+### 本机实测（2026-12-19）
+
+- 本地 MySQL 执行 `init.sql` 建出 4 张拓扑表；重启控制台后日志：`受管拓扑就绪: 版本 v1 (source=seed)，节点 6 个，边 7 条`。
+- `GET /api/incidents/9007/topology`（无 traces 样本）返回 `available=true`、`versionNo=1`、`versionSource=seed`、6 节点 7 边，product-service 因告警线索标为 `suspect`。
+- `POST /api/topology/sync` 真实 SSH 发现 6 个业务服务（过滤 mysql/redis/rabbitmq/prometheus），结果 `changed=false`、`部署无结构变化（发现 6 个服务）`；定时轮询随后每 60 秒刷新同步时间。
+- 人工保存（PUT）生成 v2（`manual`），回滚到 v1 生成 v3（`rollback`，6 节点 7 边）；历史列表 v3/v2/v1 正确；告警漏斗数量守恒。
+- 浏览器实测服务拓扑页 6 节点 / 7 边 / 3 历史版本，事故 9007 显示 `v1 · 初始种子`，无 console 报错与横向溢出。全程未调用真实 LLM，费用 0 元。
 
 ## 诊断链路（M3 Agent 工具调用闭环）
 
@@ -364,4 +416,6 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`m4-rca-timeline-review`（M4 RCA 时间线 + 报告增强 + 人工复核 + 前端对接；并入「5 个工具全部经 Java 网关」，规格发布 `diagnosis-review` 并更新 `agent-tool-loop` / `diagnosis-artifacts` / `datasource-query`）。
 已完成：`m5-notification-eval`（M5 通知 + 评测框架接入，规格发布 `notification-delivery` 与 `evaluation-framework`）。
 已完成：`frontend-diagnosis-entry`（前端补全事故详情页「开始诊断」入口、诊断中轮询与失败反馈；规格 `diagnosis-orchestration` 增补前端要求）。
+已完成：`feishu-app-notification`（飞书自建应用群聊卡片与负责人 @ 提醒，规格 `notification-delivery` 更新）。
+已完成：`managed-service-topology`（受管服务拓扑版本/节点/边/部署同步与管理页，规格发布 `service-topology` 并更新 `incident-forensics`）。
 当前 change：无（下一步 M6）。

@@ -110,6 +110,11 @@ public class ProjectConfig {
         return n.isNumber() ? n.asInt() : def;
     }
 
+    public boolean bool(String path, boolean def) {
+        JsonNode n = at(path);
+        return n.isBoolean() ? n.asBoolean() : def;
+    }
+
     public boolean isMysqlPasswordConfigured() {
         String p = text("mysql.password", "");
         return p != null && !p.isBlank() && !p.contains("在这里填");
@@ -212,6 +217,10 @@ public class ProjectConfig {
     }
     public int agentMaxRounds() { return integer("agent.maxRounds", 5); }
     public String llmAgentModel() { return text("llm.agentModel", text("llm.model", "deepseek-chat")); }
+    public boolean topologyDiscoveryEnabled() { return bool("topology.discovery.enabled", true); }
+    public String topologySshTarget() { return clean(text("topology.discovery.sshTarget", "")); }
+    public String topologyRemoteCommand() { return clean(text("topology.discovery.remoteCommand", "")); }
+    public List<String> topologyExcludeNames() { return list("topology.discovery.excludeNames"); }
     public String prometheusBaseUrl() { return text("datasources.prometheus.baseUrl", "http://127.0.0.1:19093"); }
     public String logsRootDir() { return text("datasources.logs.rootDir", "D:/graduation thesis/cascade-fault-lab/logs"); }
     public Path templatePath() { return templatePath; }

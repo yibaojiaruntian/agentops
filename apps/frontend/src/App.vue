@@ -9,6 +9,7 @@ const healthError = ref('')
 
 const nav = [
   { to: '/incidents', label: '事故列表' },
+  { to: '/topology', label: '服务拓扑' },
   { to: '/connectors', label: '连接器' },
   { to: '/notifications', label: '通知记录' }
 ]

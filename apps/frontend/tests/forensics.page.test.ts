@@ -83,6 +83,56 @@ function topology(): TopologyView {
   }
 }
 
+function managedTopology(): TopologyView {
+  return {
+    available: true,
+    sampleDir: null,
+    root: 'product-service',
+    nodes: [
+      {
+        service: 'gateway-service',
+        status: 'healthy',
+        spanCount: 0,
+        selfDurationMs: 0,
+        displayName: '网关',
+        kind: 'business',
+        active: true
+      },
+      {
+        service: 'product-service',
+        status: 'root',
+        spanCount: 0,
+        selfDurationMs: 0,
+        displayName: '商品服务',
+        kind: 'business',
+        active: true
+      },
+      {
+        service: 'custom-db',
+        status: 'affected',
+        spanCount: 0,
+        selfDurationMs: 0,
+        kind: 'external',
+        active: true
+      }
+    ],
+    edges: [
+      {
+        from: 'product-service',
+        to: 'custom-db',
+        callCount: 0,
+        totalDurationMs: 0,
+        avgDurationMs: 0,
+        source: 'manual'
+      }
+    ],
+    error: null,
+    versionNo: 3,
+    versionSource: 'manual',
+    effectiveFrom: '2026-12-19 21:00:00'
+  }
+}
+
 function funnel(): FunnelView {
   return {
     stages: { raw: 4, stripped: 1, candidate: 1, candidateServices: 1, pending: 2 },
@@ -170,7 +220,29 @@ describe('TopologyPanel 服务拓扑', () => {
     const text = wrapper.text()
     expect(text).toContain('服务拓扑不可用')
     expect(text).toContain('未找到该事故对应的调用链样本目录')
+    expect(text).toContain('前往服务拓扑页')
     expect(wrapper.findAll('.topo-node')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('受管拓扑展示版本信息、节点类型与边来源', () => {
+    const wrapper = mount(TopologyPanel, {
+      ...globalMount,
+      props: {
+        topology: managedTopology()
+      }
+    })
+    const text = wrapper.text()
+    expect(text).toContain('v3 · 人工维护')
+    expect(text).toContain('拓扑版本：v3（人工维护，生效于 2026-12-19 21:00:00）')
+    expect(text).toContain('受影响 = 根因在受管拓扑上的直接下游')
+    expect(text).toContain('业务服务')
+    expect(text).toContain('外部依赖')
+    expect(wrapper.findAll('.topo-node')).toHaveLength(3)
+    expect(wrapper.findAll('path title').map((t) => t.text())).toContain('product-service → custom-db：来源 人工')
+    expect(wrapper.findAll('g.topo-node title').map((t) => t.text())).toContain(
+      'product-service（商品服务）：根因，业务服务'
+    )
     wrapper.unmount()
   })
 })

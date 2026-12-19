@@ -1,3 +1,7 @@
+agentops:
+  # 测试使用独立空配置，避免读取本地含密钥的 user.project.json
+  config: src/test/resources/test-config/project.template.json
+
 spring:
   datasource:
     url: jdbc:h2:mem:agentops-test;DB_CLOSE_DELAY=-1;MODE=MySQL;NON_KEYWORDS=USER

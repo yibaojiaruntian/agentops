@@ -5,6 +5,7 @@ import com.ecut.agentops.mapper.DiagnosisReportMapper;
 import com.ecut.agentops.model.AlertClusterRow;
 import com.ecut.agentops.model.DiagnosisReport;
 import com.ecut.agentops.model.Incident;
+import com.ecut.agentops.model.TopologyEdge;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -24,11 +25,10 @@ class AlertFunnelServiceTest {
 
     private final AlertMapper alertMapper = Mockito.mock(AlertMapper.class);
     private final DiagnosisReportMapper reportMapper = Mockito.mock(DiagnosisReportMapper.class);
-    private final TraceTopologyService topologyService = Mockito.mock(TraceTopologyService.class);
-    private final SampleResolver sampleResolver = Mockito.mock(SampleResolver.class);
+    private final ManagedTopologyService managedTopologyService = Mockito.mock(ManagedTopologyService.class);
 
     private AlertFunnelService service() {
-        return new AlertFunnelService(alertMapper, reportMapper, topologyService, sampleResolver);
+        return new AlertFunnelService(alertMapper, reportMapper, managedTopologyService);
     }
 
     private Incident incident() {
@@ -52,13 +52,14 @@ class AlertFunnelServiceTest {
     }
 
     private void withTopology(String from, String to) {
-        when(sampleResolver.resolve(any(Incident.class))).thenReturn(
-                new SampleResolver.Resolution(java.nio.file.Path.of("/tmp/sample"),
-                        "incident_20261216_132117", null));
-        when(topologyService.rebuild(any())).thenReturn(new TraceTopologyService.Topology(
-                List.of(),
-                List.of(new TraceTopologyService.Edge(from, to, 10, 1000.0, 100.0)),
-                10, 50));
+        ManagedTopologyService.TopologySnapshot snapshot =
+                new ManagedTopologyService.TopologySnapshot(null, List.of(), List.of());
+        when(managedTopologyService.resolveForIncident(any(Incident.class))).thenReturn(snapshot);
+        TopologyEdge edge = new TopologyEdge();
+        edge.setFromService(from);
+        edge.setToService(to);
+        edge.setSource("seed");
+        when(managedTopologyService.activeEdges(snapshot)).thenReturn(List.of(edge));
     }
 
     @Test

@@ -174,3 +174,54 @@ CREATE TABLE IF NOT EXISTS notification (
   KEY idx_notification_sent (sent_at),
   CONSTRAINT fk_notification_incident FOREIGN KEY (incident_id) REFERENCES incident (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- M6 受管服务拓扑（版本快照 + 节点 + 依赖边 + 部署同步状态）
+CREATE TABLE IF NOT EXISTS topology_version (
+  id             BIGINT       NOT NULL AUTO_INCREMENT,
+  version_no     INT          NOT NULL,
+  effective_from DATETIME     NOT NULL,
+  source         VARCHAR(32)  NOT NULL,
+  note           VARCHAR(255),
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_topology_version_no (version_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS topology_node (
+  id            BIGINT       NOT NULL AUTO_INCREMENT,
+  version_id    BIGINT       NOT NULL,
+  service_name  VARCHAR(128) NOT NULL,
+  display_name  VARCHAR(128),
+  kind          VARCHAR(32)  NOT NULL DEFAULT 'business',
+  source        VARCHAR(32)  NOT NULL DEFAULT 'manual',
+  locked        TINYINT      NOT NULL DEFAULT 0,
+  active        TINYINT      NOT NULL DEFAULT 1,
+  first_seen_at DATETIME,
+  last_seen_at  DATETIME,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_topology_node (version_id, service_name),
+  KEY idx_topology_node_version (version_id),
+  CONSTRAINT fk_topology_node_version FOREIGN KEY (version_id) REFERENCES topology_version (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS topology_edge (
+  id           BIGINT       NOT NULL AUTO_INCREMENT,
+  version_id   BIGINT       NOT NULL,
+  from_service VARCHAR(128) NOT NULL,
+  to_service   VARCHAR(128) NOT NULL,
+  source       VARCHAR(32)  NOT NULL DEFAULT 'manual',
+  locked       TINYINT      NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_topology_edge (version_id, from_service, to_service),
+  KEY idx_topology_edge_version (version_id),
+  CONSTRAINT fk_topology_edge_version FOREIGN KEY (version_id) REFERENCES topology_version (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS topology_sync_state (
+  id              INT          NOT NULL,
+  last_attempt_at DATETIME,
+  last_success_at DATETIME,
+  last_status     VARCHAR(16),
+  last_message    VARCHAR(500),
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

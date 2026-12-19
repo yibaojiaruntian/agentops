@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { TopologyNode, TopologyView } from '@/types/forensics'
 import { TOPOLOGY_STATUS_LABELS } from '@/types/forensics'
+import { edgeSourceLabel, nodeKindLabel, versionSourceLabel } from '@/types/topology'
 import { useForensicsStoreSafe } from '@/stores/forensics'
 
 /** 拓扑视图；未传 props 时回退到全局取证 store。 */
@@ -62,6 +63,7 @@ interface LayoutEdge {
   hot: boolean
   from: string
   to: string
+  source: string | null
 }
 
 interface Layout {
@@ -147,7 +149,7 @@ const layout = computed<Layout>(() => {
     } else {
       d = 'M ' + p1.x + ' ' + p1.y + ' L ' + p2.x + ' ' + p2.y
     }
-    edges.push({ key: edge.from + '>' + edge.to, d, hot, from: edge.from, to: edge.to })
+    edges.push({ key: edge.from + '>' + edge.to, d, hot, from: edge.from, to: edge.to, source: edge.source ?? null })
   }
 
   const width = Math.max(720, MARGIN * 2 + contentWidth)
@@ -167,29 +169,50 @@ const edgeMeta = computed(() => {
   return map
 })
 
+function nodeHasStats(node: TopologyNode) {
+  return node.spanCount > 0 || node.selfDurationMs > 0
+}
+
+/** 受管拓扑没有调用链统计时，节点副标题展示节点类型。 */
+function nodeSubtitle(node: LayoutNode) {
+  if (nodeHasStats(node)) {
+    return node.spanCount + ' spans · ' + fmtDuration(node.selfDurationMs)
+  }
+  return nodeKindLabel(node.kind)
+}
+
 function edgeTitle(edge: LayoutEdge) {
   const meta = edgeMeta.value.get(edge.key)
-  if (!meta) return edge.key
-  return edge.from + ' → ' + edge.to + '：调用 ' + meta.callCount + ' 次，平均 ' + fmtDuration(meta.avgDurationMs)
+  const sourceText = edgeSourceLabel(edge.source)
+  if (!meta || (meta.callCount === 0 && meta.avgDurationMs === 0)) {
+    return edge.from + ' → ' + edge.to + '：来源 ' + sourceText
+  }
+  return (
+    edge.from +
+    ' → ' +
+    edge.to +
+    '：调用 ' +
+    meta.callCount +
+    ' 次，平均 ' +
+    fmtDuration(meta.avgDurationMs) +
+    '，来源 ' +
+    sourceText
+  )
 }
 
 function nodeTitle(node: LayoutNode) {
-  return (
-    node.service +
-    '：' +
-    statusLabel(node.status) +
-    '，' +
-    node.spanCount +
-    ' spans，自耗时 ' +
-    fmtDuration(node.selfDurationMs)
-  )
+  const name = node.displayName ? node.service + '（' + node.displayName + '）' : node.service
+  const detail = nodeHasStats(node)
+    ? '，' + node.spanCount + ' spans，自耗时 ' + fmtDuration(node.selfDurationMs)
+    : '，' + nodeKindLabel(node.kind)
+  return name + '：' + statusLabel(node.status) + detail
 }
 
 const unavailableReason = computed(() => {
   const topo = topology.value
   if (!topo) return '尚未加载服务拓扑数据。'
   if (topo.available) return ''
-  return topo.error || '未找到该事故对应的调用链样本目录'
+  return topo.error || '尚未配置服务拓扑，请在服务拓扑页维护或同步服务器部署'
 })
 </script>
 
@@ -199,6 +222,9 @@ const unavailableReason = computed(() => {
       <h2 class="panel-title">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8" y="14" width="8" height="7" rx="1"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>
         服务拓扑 <span class="sub">· 级联关系</span>
+        <span v-if="topology?.available && topology.versionNo" class="topo-version mono">
+          v{{ topology.versionNo }} · {{ versionSourceLabel(topology.versionSource) }}
+        </span>
       </h2>
       <div class="topo-legend" aria-label="图例">
         <span><i style="background:#ef4444"></i>根因</span>
@@ -210,14 +236,18 @@ const unavailableReason = computed(() => {
     </div>
 
     <div class="panel-body">
-      <el-alert
-        v-if="topology && !topology.available"
-        type="info"
-        show-icon
-        :closable="false"
-        title="服务拓扑不可用"
-        :description="unavailableReason"
-      />
+      <template v-if="topology && !topology.available">
+        <el-alert
+          type="info"
+          show-icon
+          :closable="false"
+          title="服务拓扑不可用"
+          :description="unavailableReason"
+        />
+        <div class="topo-unavailable-link">
+          <a class="topo-link" href="/topology">前往服务拓扑页维护节点与依赖边，或同步服务器部署</a>
+        </div>
+      </template>
       <div v-else-if="!topology" class="empty">尚未加载服务拓扑数据。</div>
       <div v-else-if="!layout.nodes.length" class="empty">该事故没有可展示的服务拓扑。</div>
       <template v-else>
@@ -265,14 +295,18 @@ const unavailableReason = computed(() => {
                 :stroke-dasharray="n.status === 'suspect' ? '5 3' : undefined"
               />
               <text x="12" y="18" :fill="color(n.status).text" font-size="11.5" font-weight="600" class="mono">{{ n.service }}</text>
-              <text x="12" y="33" fill="#8498b1" font-size="9.5" class="mono">{{ n.spanCount }} spans · {{ fmtDuration(n.selfDurationMs) }}</text>
+              <text x="12" y="33" fill="#8498b1" font-size="9.5" class="mono">{{ nodeSubtitle(n) }}</text>
               <text x="12" y="47" :fill="color(n.status).stroke" font-size="10" font-weight="600">{{ statusLabel(n.status) }}</text>
             </g>
           </svg>
         </div>
         <div class="topo-note">
+          <template v-if="topology?.versionNo">
+            拓扑版本：<b class="mono">v{{ topology.versionNo }}</b>（{{ versionSourceLabel(topology.versionSource) }}，生效于
+            <span class="mono">{{ topology.effectiveFrom || '—' }}</span>）。
+          </template>
           <template v-if="topology?.root">
-            根因：<b class="mono">{{ topology.root }}</b>；受影响 = 根因在真实调用链上的直接下游。
+            根因：<b class="mono">{{ topology.root }}</b>；受影响 = 根因在受管拓扑上的直接下游。
           </template>
           <template v-else>尚未确认根因：节点仅按告警线索着色，不提前标红。</template>
           <template v-if="topology?.sampleDir">
@@ -283,3 +317,29 @@ const unavailableReason = computed(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.topo-version {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--cyan);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.topo-unavailable-link {
+  margin-top: 8px;
+  font-size: 11.5px;
+}
+.topo-link {
+  color: var(--cyan);
+  text-decoration: none;
+}
+.topo-link:hover {
+  text-decoration: underline;
+}
+</style>

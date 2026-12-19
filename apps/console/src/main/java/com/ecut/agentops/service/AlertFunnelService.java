@@ -20,7 +20,7 @@ import java.util.Set;
  * <p>判据沿用旧原型已验证的口径：
  * <ul>
  *   <li>同簇 = 事件窗口前后 5 分钟内的告警；</li>
- *   <li>调用链上位于根因服务<strong>直接下游</strong>的告警判为次生剥离；</li>
+ *   <li>受管拓扑上位于根因服务<strong>直接下游</strong>的告警判为次生剥离；</li>
  *   <li>根因服务的告警归入根因候选（同服务合并计为 1 个候选服务）；</li>
  *   <li>其余为待核查；</li>
  *   <li>数量守恒：原始 = 剥离 + 候选 + 待核查。</li>
@@ -40,17 +40,14 @@ public class AlertFunnelService {
 
     private final AlertMapper alertMapper;
     private final DiagnosisReportMapper reportMapper;
-    private final TraceTopologyService topologyService;
-    private final SampleResolver sampleResolver;
+    private final ManagedTopologyService managedTopologyService;
 
     public AlertFunnelService(AlertMapper alertMapper,
                                DiagnosisReportMapper reportMapper,
-                               TraceTopologyService topologyService,
-                               SampleResolver sampleResolver) {
+                               ManagedTopologyService managedTopologyService) {
         this.alertMapper = alertMapper;
         this.reportMapper = reportMapper;
-        this.topologyService = topologyService;
-        this.sampleResolver = sampleResolver;
+        this.managedTopologyService = managedTopologyService;
     }
 
     /** 漏斗中的单条告警。 */
@@ -130,21 +127,16 @@ public class AlertFunnelService {
                 anchor.plusMinutes(CLUSTER_MINUTES));
     }
 
-    /** 根因服务的直接下游服务集合（来自真实调用链重建）。 */
+    /** 根因服务的直接下游服务集合（来自事故生效的受管拓扑版本）。 */
     private Set<String> downstreamServices(Incident incident, String root) {
         Set<String> out = new LinkedHashSet<>();
-        SampleResolver.Resolution resolution = sampleResolver.resolve(incident);
-        if (!resolution.found()) {
+        if (managedTopologyService == null) {
             return out;
         }
-        TraceTopologyService.Topology topology = topologyService.rebuild(
-                resolution.sampleDir().resolve("traces.json"));
-        if (topology == null) {
-            return out;
-        }
-        for (TraceTopologyService.Edge edge : topology.edges()) {
-            if (edge.from().equals(root)) {
-                out.add(edge.to());
+        ManagedTopologyService.TopologySnapshot snapshot = managedTopologyService.resolveForIncident(incident);
+        for (com.ecut.agentops.model.TopologyEdge edge : managedTopologyService.activeEdges(snapshot)) {
+            if (edge.getFromService() != null && edge.getFromService().equals(root)) {
+                out.add(edge.getToService());
             }
         }
         return out;

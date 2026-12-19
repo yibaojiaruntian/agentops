@@ -49,6 +49,19 @@
       "owners": {}
     }
   },
+  "topology": {
+    "discovery": {
+      "enabled": true,
+      "sshTarget": "root@218.244.141.27",
+      "remoteCommand": "docker ps --format '{{.Names}}'",
+      "excludeNames": [
+        "mysql",
+        "redis",
+        "rabbitmq",
+        "prometheus"
+      ]
+    }
+  },
   "samples": {
     "evalRoots": [
       "D:/graduation thesis/server-data-1215",

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.TopologyNodeMapper">
+
+  <resultMap id="TopologyNodeMap" type="com.ecut.agentops.model.TopologyNode">
+    <id column="id" property="id"/>
+    <result column="version_id" property="versionId"/>
+    <result column="service_name" property="serviceName"/>
+    <result column="display_name" property="displayName"/>
+    <result column="kind" property="kind"/>
+    <result column="source" property="source"/>
+    <result column="locked" property="locked"/>
+    <result column="active" property="active"/>
+    <result column="first_seen_at" property="firstSeenAt"/>
+    <result column="last_seen_at" property="lastSeenAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, version_id, service_name, display_name, kind, source, locked, active, first_seen_at, last_seen_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.TopologyNode"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO topology_node (version_id, service_name, display_name, kind, source, locked, active,
+                               first_seen_at, last_seen_at)
+    VALUES (#{versionId}, #{serviceName}, #{displayName}, #{kind}, #{source}, #{locked}, #{active},
+            #{firstSeenAt}, #{lastSeenAt})
+  </insert>
+
+  <select id="selectByVersionId" resultMap="TopologyNodeMap">
+    SELECT <include refid="columns"/> FROM topology_node
+    WHERE version_id = #{versionId} ORDER BY service_name ASC
+  </select>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM topology_node
+  </select>
+
+</mapper>

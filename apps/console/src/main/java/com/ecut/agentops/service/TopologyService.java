@@ -3,10 +3,11 @@ package com.ecut.agentops.service;
 import com.ecut.agentops.mapper.DiagnosisReportMapper;
 import com.ecut.agentops.model.DiagnosisReport;
 import com.ecut.agentops.model.Incident;
+import com.ecut.agentops.model.TopologyVersion;
+import com.ecut.agentops.web.dto.Dto;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,7 +16,9 @@ import java.util.Set;
 /**
  * 事故取证视图：服务拓扑。
  *
- * <p>拓扑来自真实调用链重建（traces.json）；节点健康状态按"根因 / 直接下游受影响 / 有告警的嫌疑 / 其他健康"标注。
+ * <p>拓扑来自控制面持久化的受管拓扑版本（按事故开始时间选择生效版本）；
+ * 节点健康状态按“根因 / 直接下游受影响 / 有告警的嫌疑 / 其他健康”实时叠加。
+ * 样本调用链不再作为拓扑可用性的先决条件。
  */
 @Service
 public class TopologyService {
@@ -26,72 +29,94 @@ public class TopologyService {
     public static final String STATUS_SUSPECT = "suspect";
     public static final String STATUS_HEALTHY = "healthy";
 
-    private final TraceTopologyService topologyService;
-    private final SampleResolver sampleResolver;
+    /** 无任何拓扑版本时的不可用原因。 */
+    public static final String UNAVAILABLE_NO_TOPOLOGY =
+            "尚未配置服务拓扑，请在服务拓扑页维护或同步服务器部署";
+
+    private final ManagedTopologyService managedTopologyService;
     private final DiagnosisReportMapper reportMapper;
-    private final IncidentService incidentService;
 
-    public TopologyService(TraceTopologyService topologyService,
-                           SampleResolver sampleResolver,
-                           DiagnosisReportMapper reportMapper,
-                           IncidentService incidentService) {
-        this.topologyService = topologyService;
-        this.sampleResolver = sampleResolver;
+    public TopologyService(ManagedTopologyService managedTopologyService,
+                           DiagnosisReportMapper reportMapper) {
+        this.managedTopologyService = managedTopologyService;
         this.reportMapper = reportMapper;
-        this.incidentService = incidentService;
     }
 
-    /** 拓扑节点视图。 */
-    public record TopologyNode(String service, String status, long spanCount, double selfDurationMs) {
+    /** 拓扑节点视图（spanCount/selfDurationMs 保留字段但受管拓扑下恒为 0）。 */
+    public record TopologyNode(String service, String status, long spanCount, double selfDurationMs,
+                               String displayName, String kind, boolean active) {
+        public TopologyNode(String service, String status, long spanCount, double selfDurationMs) {
+            this(service, status, spanCount, selfDurationMs, null, null, true);
+        }
     }
 
-    /** 拓扑边视图。 */
-    public record TopologyEdge(String from, String to, long callCount, double totalDurationMs, double avgDurationMs) {
+    /** 拓扑边视图（调用统计字段在受管拓扑下恒为 0，来源标记区分 seed/manual/trace）。 */
+    public record TopologyEdge(String from, String to, long callCount, double totalDurationMs,
+                               double avgDurationMs, String source) {
+        public TopologyEdge(String from, String to, long callCount, double totalDurationMs, double avgDurationMs) {
+            this(from, to, callCount, totalDurationMs, avgDurationMs, null);
+        }
     }
 
-    /** 拓扑视图。 */
+    /** 拓扑视图：携带生效版本号、来源与生效时间。 */
     public record TopologyView(boolean available, String sampleDir, String root,
                                List<TopologyNode> nodes, List<TopologyEdge> edges,
-                               int traceCount, int spanCount, String error) {
+                               int traceCount, int spanCount, String error,
+                               Integer versionNo, String versionSource, String effectiveFrom) {
+        public TopologyView(boolean available, String sampleDir, String root,
+                            List<TopologyNode> nodes, List<TopologyEdge> edges,
+                            int traceCount, int spanCount, String error) {
+            this(available, sampleDir, root, nodes, edges, traceCount, spanCount, error, null, null, null);
+        }
     }
 
-    /** 计算某事故的服务拓扑。 */
+    /** 计算某事故的服务拓扑（受管拓扑版本 + 诊断/告警叠加）。 */
     @Transactional(readOnly = true)
     public TopologyView of(Incident incident, Set<String> alertedServices) {
         DiagnosisReport report = reportMapper.selectLatestByIncident(incident.getId());
         String root = report == null ? null : report.getRootCauseService();
 
-        SampleResolver.Resolution resolution = sampleResolver.resolve(incident);
-        if (!resolution.found()) {
-            return new TopologyView(false, null, root, List.of(), List.of(), 0, 0, resolution.reason());
+        ManagedTopologyService.TopologySnapshot snapshot = managedTopologyService.resolveForIncident(incident);
+        if (snapshot == null) {
+            return new TopologyView(false, null, root, List.of(), List.of(), 0, 0, UNAVAILABLE_NO_TOPOLOGY);
         }
-        Path tracesFile = resolution.sampleDir().resolve("traces.json");
-        TraceTopologyService.Topology topology = topologyService.rebuild(tracesFile);
-        if (topology == null) {
-            return new TopologyView(false, resolution.sampleName(), root, List.of(), List.of(), 0, 0,
-                    "调用链样本解析失败或格式不正确: " + tracesFile);
-        }
+        TopologyVersion version = snapshot.version();
 
+        List<com.ecut.agentops.model.TopologyNode> activeNodes = new ArrayList<>();
+        Set<String> activeNames = new LinkedHashSet<>();
+        for (com.ecut.agentops.model.TopologyNode node : snapshot.nodes()) {
+            if (node.isActive()) {
+                activeNodes.add(node);
+                activeNames.add(node.getServiceName());
+            }
+        }
+        List<com.ecut.agentops.model.TopologyEdge> activeEdges = new ArrayList<>();
         Set<String> downstream = new LinkedHashSet<>();
-        for (TraceTopologyService.Edge edge : topology.edges()) {
-            if (edge.from().equals(root)) {
-                downstream.add(edge.to());
+        for (com.ecut.agentops.model.TopologyEdge edge : snapshot.edges()) {
+            if (!activeNames.contains(edge.getFromService()) || !activeNames.contains(edge.getToService())) {
+                continue;
+            }
+            activeEdges.add(edge);
+            if (root != null && edge.getFromService().equals(root)) {
+                downstream.add(edge.getToService());
             }
         }
 
         List<TopologyNode> nodes = new ArrayList<>();
-        for (TraceTopologyService.Node node : topology.nodes()) {
-            nodes.add(new TopologyNode(node.service(),
-                    statusOf(node.service(), root, downstream, alertedServices),
-                    node.spanCount(), node.selfDurationMs()));
+        for (com.ecut.agentops.model.TopologyNode node : activeNodes) {
+            nodes.add(new TopologyNode(node.getServiceName(),
+                    statusOf(node.getServiceName(), root, downstream, alertedServices),
+                    0L, 0.0, node.getDisplayName(), node.getKind(), true));
         }
         List<TopologyEdge> edges = new ArrayList<>();
-        for (TraceTopologyService.Edge edge : topology.edges()) {
-            edges.add(new TopologyEdge(edge.from(), edge.to(), edge.callCount(),
-                    edge.totalDurationMs(), edge.avgDurationMs()));
+        for (com.ecut.agentops.model.TopologyEdge edge : activeEdges) {
+            edges.add(new TopologyEdge(edge.getFromService(), edge.getToService(),
+                    0L, 0.0, 0.0, edge.getSource()));
         }
-        return new TopologyView(true, resolution.sampleName(), root, nodes, edges,
-                topology.traceCount(), topology.spanCount(), null);
+        return new TopologyView(true, null, root, nodes, edges, 0, 0, null,
+                version == null ? null : version.getVersionNo(),
+                version == null ? null : version.getSource(),
+                version == null ? null : Dto.fmt(version.getEffectiveFrom()));
     }
 
     /** 节点状态判定。 */

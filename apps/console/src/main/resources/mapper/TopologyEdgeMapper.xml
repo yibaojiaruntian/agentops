@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.TopologyEdgeMapper">
+
+  <resultMap id="TopologyEdgeMap" type="com.ecut.agentops.model.TopologyEdge">
+    <id column="id" property="id"/>
+    <result column="version_id" property="versionId"/>
+    <result column="from_service" property="fromService"/>
+    <result column="to_service" property="toService"/>
+    <result column="source" property="source"/>
+    <result column="locked" property="locked"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, version_id, from_service, to_service, source, locked
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.TopologyEdge"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO topology_edge (version_id, from_service, to_service, source, locked)
+    VALUES (#{versionId}, #{fromService}, #{toService}, #{source}, #{locked})
+  </insert>
+
+  <select id="selectByVersionId" resultMap="TopologyEdgeMap">
+    SELECT <include refid="columns"/> FROM topology_edge
+    WHERE version_id = #{versionId} ORDER BY from_service ASC, to_service ASC
+  </select>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM topology_edge
+  </select>
+
+</mapper>

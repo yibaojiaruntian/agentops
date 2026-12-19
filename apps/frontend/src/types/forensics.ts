@@ -127,21 +127,25 @@ export const TOPOLOGY_STATUS_LABELS: Record<TopologyNodeStatus, string> = {
   unknown: '未知'
 }
 
-/** 拓扑节点。 */
+/** 拓扑节点（受管拓扑下 spanCount/selfDurationMs 恒为 0，展示类型与显示名）。 */
 export interface TopologyNode {
   service: string
   status: TopologyNodeStatus
   spanCount: number
   selfDurationMs: number
+  displayName?: string | null
+  kind?: string | null
+  active?: boolean
 }
 
-/** 拓扑调用边。 */
+/** 拓扑依赖边（受管拓扑下调用统计字段为 0，source 标记来源）。 */
 export interface TopologyEdge {
   from: string
   to: string
   callCount: number
   totalDurationMs: number
   avgDurationMs: number
+  source?: string | null
 }
 
 /** 服务拓扑视图。available=false 时 nodes/edges 为空，error 给出不可用原因。 */
@@ -152,6 +156,9 @@ export interface TopologyView {
   nodes: TopologyNode[]
   edges: TopologyEdge[]
   error: string | null
+  versionNo?: number | null
+  versionSource?: string | null
+  effectiveFrom?: string | null
 }
 
 /** 漏斗判定：candidate=根因候选 / stripped=次生剥离 / pending=待核查。 */

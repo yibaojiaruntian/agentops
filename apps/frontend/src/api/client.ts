@@ -26,6 +26,12 @@ import type {
 } from '@/types/forensics'
 import type { NotificationListResult } from '@/types/notification'
 import type { DiagnosisMethod, DiagnosisTaskView } from '@/types/diagnosis'
+import type {
+  TopologyCurrentView,
+  TopologySavePayload,
+  TopologySyncResult,
+  TopologyVersionView
+} from '@/types/topology'
 
 export type {
   Alert,
@@ -67,6 +73,17 @@ export type {
   NotificationStatus
 } from '@/types/notification'
 export type { DiagnosisMethod, DiagnosisTaskView } from '@/types/diagnosis'
+export type {
+  TopologyCurrentView,
+  TopologyEdgeView,
+  TopologyNodeView,
+  TopologySaveEdge,
+  TopologySaveNode,
+  TopologySavePayload,
+  TopologySyncResult,
+  TopologySyncState,
+  TopologyVersionView
+} from '@/types/topology'
 
 export interface ApiEnvelope<T> {
   code: number
@@ -173,12 +190,25 @@ export const api = {
     searchLogs: (payload: LogsQueryPayload) =>
       apiPost<DataQueryResult>('/api/connectors/logs/search', payload)
   },
+  topology: {
+    /** 当前受管拓扑版本与最近一次部署同步状态。 */
+    current: () => apiGet<TopologyCurrentView>('/api/topology/current'),
+    /** 保存人工编辑草稿，生成 source=manual 新版本。 */
+    save: (payload: TopologySavePayload) => apiPut<TopologyCurrentView>('/api/topology/current', payload),
+    /** 历史版本倒序（含节点与边）。 */
+    versions: () => apiGet<TopologyVersionView[]>('/api/topology/versions'),
+    /** 手动触发服务器部署发现同步；失败后端返回 400 + 可读 message。 */
+    sync: () => apiPost<TopologySyncResult>('/api/topology/sync'),
+    /** 回滚到目标版本（复制生成新版本）。 */
+    rollback: (id: number | string) =>
+      apiPost<TopologyCurrentView>('/api/topology/versions/' + id + '/rollback')
+  },
   forensics: {
     /** 最新诊断报告；无报告时后端返回 null（不是错误）。 */
     report: (id: number | string) => apiGet<DiagnosisReport | null>('/api/incidents/' + id + '/report'),
     /** 证据账本：扁平列表，每条带 supports 立场（support / rule_out / not_obtained）。 */
     evidence: (id: number | string) => apiGet<EvidenceItem[]>('/api/incidents/' + id + '/evidence'),
-    /** 服务拓扑（真实调用链重建）；available=false 时 error 给出原因。 */
+    /** 事故服务拓扑（受管拓扑版本 + 根因/告警叠加）；available=false 时 error 给出原因。 */
     topology: (id: number | string) => apiGet<TopologyView>('/api/incidents/' + id + '/topology'),
     /** 告警漏斗：同簇告警的次生剥离与候选归并。 */
     funnel: (id: number | string) => apiGet<FunnelView>('/api/incidents/' + id + '/funnel'),

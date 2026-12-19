@@ -123,3 +123,47 @@ CREATE TABLE IF NOT EXISTS notification (
   status      VARCHAR(16)  NOT NULL,
   sent_at     TIMESTAMP    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS topology_version (
+  id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+  version_no     INT          NOT NULL,
+  effective_from TIMESTAMP    NOT NULL,
+  source         VARCHAR(32)  NOT NULL,
+  note           VARCHAR(255),
+  created_at     TIMESTAMP    NOT NULL,
+  CONSTRAINT uk_topology_version_no UNIQUE (version_no)
+);
+
+CREATE TABLE IF NOT EXISTS topology_node (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  version_id    BIGINT       NOT NULL,
+  service_name  VARCHAR(128) NOT NULL,
+  display_name  VARCHAR(128),
+  kind          VARCHAR(32)  NOT NULL DEFAULT 'business',
+  source        VARCHAR(32)  NOT NULL DEFAULT 'manual',
+  locked        TINYINT      NOT NULL DEFAULT 0,
+  active        TINYINT      NOT NULL DEFAULT 1,
+  first_seen_at TIMESTAMP,
+  last_seen_at  TIMESTAMP,
+  CONSTRAINT uk_topology_node UNIQUE (version_id, service_name),
+  CONSTRAINT fk_topology_node_version FOREIGN KEY (version_id) REFERENCES topology_version (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS topology_edge (
+  id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+  version_id   BIGINT       NOT NULL,
+  from_service VARCHAR(128) NOT NULL,
+  to_service   VARCHAR(128) NOT NULL,
+  source       VARCHAR(32)  NOT NULL DEFAULT 'manual',
+  locked       TINYINT      NOT NULL DEFAULT 0,
+  CONSTRAINT uk_topology_edge UNIQUE (version_id, from_service, to_service),
+  CONSTRAINT fk_topology_edge_version FOREIGN KEY (version_id) REFERENCES topology_version (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS topology_sync_state (
+  id              INT          NOT NULL PRIMARY KEY,
+  last_attempt_at TIMESTAMP,
+  last_success_at TIMESTAMP,
+  last_status     VARCHAR(16),
+  last_message    VARCHAR(500)
+);
