@@ -110,14 +110,18 @@ npm run dev
 
 ```json
 "datasources": {
-  "prometheus": { "baseUrl": "http://127.0.0.1:19093" },
+  "prometheus": { "baseUrl": "http://127.0.0.1:19090" },
   "logs": { "rootDir": "D:/graduation thesis/cascade-fault-lab/logs" }
 }
 ```
 
-- Prometheus 走**本地控制面 Prometheus**（`ops-monitoring/`，经 SSH 隧道 remote_read 只读服务器 TSDB），服务器侧零改动。
+- Prometheus 有两条可达路径，**都经 SSH 隧道只读服务器 TSDB，服务器侧零改动**：
+  - `http://127.0.0.1:19090` —— SSH 端口转发直连服务器 Prometheus（`ssh -N -L 127.0.0.1:19090:127.0.0.1:9090 root@<服务器IP>`）。**当前默认走这条**，不依赖任何本机 Docker 组件。
+  - `http://127.0.0.1:19093` —— 本地控制面 Prometheus（`ops-monitoring/`）经 `remote_read` 读同一份 TSDB，需要 Docker Desktop 在跑。
 - 日志直接读本机 `cascade-fault-lab/logs/<service>/app*.log`（JSON 行格式，时间戳在 `timestamp` 字段）。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
+
+> **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `218.244.141.27`（2026-12-19 确认可达）。地址变更后需要同步更新 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
 
 ## 接口清单（M1–M2）
 
