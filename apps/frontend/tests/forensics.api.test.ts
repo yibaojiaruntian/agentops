@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useForensicsStore } from '@/stores/forensics'
-import type { DiagnosisReport, EvidenceItem, FunnelView, TopologyView } from '@/types/forensics'
+import { api } from '@/api/client'
+import type {
+  DiagnosisReport,
+  DiagnosisStep,
+  EvidenceItem,
+  FunnelView,
+  TopologyView
+} from '@/types/forensics'
+import type { Incident } from '@/types/incident'
 
 interface Route {
   ok?: boolean
@@ -126,12 +134,38 @@ function funnel(): FunnelView {
   }
 }
 
+function steps(): DiagnosisStep[] {
+  return [
+    {
+      id: 1,
+      round: 1,
+      title: '读取指标与日志',
+      tool: 'query_metrics',
+      summary: 'product-service CPU 持续高位。',
+      evidenceRefs: 'E01,E02',
+      origin: 'agent',
+      createdAt: '2026-12-16T13:20:00'
+    },
+    {
+      id: 2,
+      round: 2,
+      title: '生成诊断报告',
+      tool: null,
+      summary: '根因指向 product-service。',
+      evidenceRefs: null,
+      origin: 'reconstructed',
+      createdAt: '2026-12-16T13:24:33'
+    }
+  ]
+}
+
 function routes(over: Record<string, Route> = {}): Record<string, Route> {
   return {
     '/api/incidents/1/report': { payload: { code: 0, message: 'ok', data: report() } },
     '/api/incidents/1/evidence': { payload: { code: 0, message: 'ok', data: evidence() } },
     '/api/incidents/1/topology': { payload: { code: 0, message: 'ok', data: topology() } },
     '/api/incidents/1/funnel': { payload: { code: 0, message: 'ok', data: funnel() } },
+    '/api/incidents/1/steps': { payload: { code: 0, message: 'ok', data: steps() } },
     ...over
   }
 }
@@ -162,12 +196,15 @@ describe('forensics store 取证数据加载', () => {
     expect(store.topology?.available).toBe(true)
     expect(store.topology?.nodes).toHaveLength(2)
     expect(store.funnel?.stages.raw).toBe(4)
+    expect(store.steps).toHaveLength(2)
+    expect(store.steps[0].tool).toBe('query_metrics')
 
     const urls = fn.mock.calls.map((c) => String(c[0]))
     expect(urls).toContain('/api/incidents/1/report')
     expect(urls).toContain('/api/incidents/1/evidence')
     expect(urls).toContain('/api/incidents/1/topology')
     expect(urls).toContain('/api/incidents/1/funnel')
+    expect(urls).toContain('/api/incidents/1/steps')
   })
 
   it('统计 getter 分别给出证据、排除项与未获取项数量', async () => {
@@ -254,11 +291,30 @@ describe('forensics store 取证数据加载', () => {
     expect(store.topology?.available).toBe(true)
   })
 
+  it('调查步骤加载失败时聚合错误并保持固定顺序', async () => {
+    mockFetchRoutes(
+      routes({
+        '/api/incidents/1/steps': {
+          ok: false,
+          status: 500,
+          payload: { code: 50003, message: '步骤读取失败', data: null }
+        }
+      })
+    )
+    const store = useForensicsStore()
+    await store.loadForensics(1)
+
+    expect(store.steps).toEqual([])
+    expect(store.error).toBe('调查步骤加载失败：步骤读取失败')
+    expect(store.error).toContain('调查步骤加载失败：')
+  })
+
   it('clear 清空全部取证状态', async () => {
     mockFetchRoutes(routes())
     const store = useForensicsStore()
     await store.loadForensics(1)
     expect(store.hasReport).toBe(true)
+    expect(store.steps).toHaveLength(2)
 
     store.clear()
 
@@ -266,7 +322,59 @@ describe('forensics store 取证数据加载', () => {
     expect(store.evidence).toEqual([])
     expect(store.topology).toBeNull()
     expect(store.funnel).toBeNull()
+    expect(store.steps).toEqual([])
     expect(store.error).toBe('')
     expect(store.loading).toBe(false)
+  })
+})
+
+describe('M4 API：调查步骤与人工复核', () => {
+  it('api.forensics.steps 以 GET 请求 /api/incidents/{id}/steps', async () => {
+    const fn = mockFetchRoutes({
+      '/api/incidents/7/steps': { payload: { code: 0, message: 'ok', data: steps() } }
+    })
+    const data = await api.forensics.steps(7)
+
+    expect(data).toHaveLength(2)
+    expect(fn).toHaveBeenCalledTimes(1)
+    const [url, init] = fn.mock.calls[0]
+    expect(String(url)).toBe('/api/incidents/7/steps')
+    expect((init as RequestInit).method).toBe('GET')
+  })
+
+  it('api.incidents.review 以 POST 提交 decision/note/reviewer 并返回 incident', async () => {
+    const updated = {
+      id: 7,
+      reviewStatus: 'deviated',
+      reviewNote: '实际是内存问题',
+      reviewer: 'alice',
+      reviewedAt: '2026-12-19 10:00:00'
+    } as Incident
+    const fn = mockFetchRoutes({
+      '/api/incidents/7/review': {
+        payload: { code: 0, message: 'ok', data: { incident: updated } }
+      }
+    })
+    const payload = { decision: 'deviated' as const, note: '实际是内存问题', reviewer: 'alice' }
+    const res = await api.incidents.review(7, payload)
+
+    expect(res.incident.reviewStatus).toBe('deviated')
+    const [url, init] = fn.mock.calls[0]
+    expect(String(url)).toBe('/api/incidents/7/review')
+    expect((init as RequestInit).method).toBe('POST')
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual(payload)
+  })
+
+  it('api.incidents.review 失败时抛出后端 message', async () => {
+    mockFetchRoutes({
+      '/api/incidents/7/review': {
+        ok: false,
+        status: 400,
+        payload: { code: 40001, message: '事故尚无诊断报告，无法复核', data: null }
+      }
+    })
+    await expect(api.incidents.review(7, { decision: 'accepted' })).rejects.toThrow(
+      '事故尚无诊断报告，无法复核'
+    )
   })
 })

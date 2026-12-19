@@ -83,6 +83,39 @@ export interface DiagnosisReport {
   createdAt: string
 }
 
+/** 调查步骤（实时诊断工具调用，或由历史诊断报告还原）。 */
+export interface DiagnosisStep {
+  id: number
+  round: number
+  title: string
+  tool: string | null
+  summary: string | null
+  evidenceRefs: string | null
+  origin: string
+  createdAt: string
+}
+
+/** 步骤来源标签：agent=实时诊断工具调用，reconstructed=由历史诊断报告还原。 */
+export const STEP_ORIGIN_LABELS: Record<string, string> = {
+  agent: '实时工具调用',
+  reconstructed: '由历史报告还原'
+}
+
+/** 步骤来源中文名，未知来源原样返回。 */
+export function stepOriginLabel(origin?: string | null): string {
+  if (!origin) return '—'
+  return STEP_ORIGIN_LABELS[origin] ?? origin
+}
+
+/** 把逗号分隔的证据引用串（如 "E01,E02"）拆成去空数组。 */
+export function parseEvidenceRefs(refs?: string | null): string[] {
+  if (!refs) return []
+  return refs
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+}
+
 /** 拓扑节点状态：root=根因 / affected=根因直接下游 / suspect=有告警但非根因 / healthy=其他。 */
 export type TopologyNodeStatus = 'root' | 'affected' | 'suspect' | 'healthy' | 'unknown'
 

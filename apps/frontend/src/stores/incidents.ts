@@ -9,6 +9,7 @@ import {
   type IncidentFilters,
   type IncidentGroupMap,
   type IncidentStatus,
+  type SubmitReviewPayload,
   type UpdateIncidentSummaryPayload
 } from '@/types/incident'
 
@@ -123,6 +124,16 @@ export const useIncidentsStore = defineStore('incidents', () => {
     return incident
   }
 
+  /** 提交人工复核；失败时抛出错误（由调用方展示后端的 message）。 */
+  async function submitReview(id: number | string, payload: SubmitReviewPayload): Promise<Incident> {
+    const result = await api.incidents.review(id, payload)
+    const incident = result?.incident as Incident
+    if (incident && detail.value && detail.value.id === incident.id) {
+      detail.value = incident
+    }
+    return incident
+  }
+
   return {
     groups,
     total,
@@ -138,6 +149,7 @@ export const useIncidentsStore = defineStore('incidents', () => {
     fetchIncidentDetail,
     createIncident,
     updateIncidentStatus,
-    updateIncidentSummary
+    updateIncidentSummary,
+    submitReview
   }
 })

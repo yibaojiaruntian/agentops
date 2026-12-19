@@ -113,6 +113,15 @@ public class IncidentService {
                 alerts.stream().map(Dto.AlertView::of).toList());
     }
 
+    /** 写入人工复核结果（结论、备注、复核人、复核时间）。 */
+    @Transactional
+    public Incident updateReview(Long id, String reviewStatus, String reviewNote,
+                                 String reviewer, LocalDateTime reviewedAt) {
+        require(id);
+        incidentMapper.updateReview(id, reviewStatus, reviewNote, reviewer, reviewedAt, reviewedAt);
+        return require(id);
+    }
+
     /** 更新摘要 / 根因 / 建议，不改变状态。 */
     @Transactional
     public Incident updateSummary(Long id, String summary, String rootCause, String nextSteps) {

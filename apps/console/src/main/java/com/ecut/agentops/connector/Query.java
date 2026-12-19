@@ -32,14 +32,21 @@ public final class Query {
             List<String> keywords,
             LocalDateTime start,
             LocalDateTime end,
-            Integer limit
+            Integer limit,
+            String traceId
     ) {
         public QueryRequest {
             keywords = keywords == null ? List.of() : List.copyOf(keywords);
         }
 
+        /** 兼容旧调用点：不带 traceId 的六参构造。 */
+        public QueryRequest(String service, String metric, List<String> keywords,
+                            LocalDateTime start, LocalDateTime end, Integer limit) {
+            this(service, metric, keywords, start, end, limit, null);
+        }
+
         public static QueryRequest of(String service, String metric) {
-            return new QueryRequest(service, metric, List.of(), null, null, null);
+            return new QueryRequest(service, metric, List.of(), null, null, null, null);
         }
 
         public int effectiveLimit(int defaultLimit) {
@@ -68,6 +75,10 @@ public final class Query {
                                Double memoryMb, boolean mock) {
     }
 
+    /** 部署/配置变更条目（骨架 Mock）。 */
+    public record Deployment(String service, String version, String changedAt, String summary) {
+    }
+
     /** 查询结果。 */
     public record QueryResult(
             String source,
@@ -76,38 +87,44 @@ public final class Query {
             List<LogHit> logs,
             List<TraceEntry> traces,
             List<ServiceState> serviceStates,
+            List<Deployment> deployments,
             long matchCount,
             boolean truncated,
             String error
     ) {
         public static QueryResult empty(String source, boolean mock) {
             return new QueryResult(source, mock, List.of(), List.of(), List.of(), List.of(),
-                    0, false, null);
+                    List.of(), 0, false, null);
         }
 
         public static QueryResult failure(String source, boolean mock, String error) {
             return new QueryResult(source, mock, List.of(), List.of(), List.of(), List.of(),
-                    0, false, error);
+                    List.of(), 0, false, error);
         }
 
         public static QueryResult ofSeries(String source, List<Series> series, boolean truncated) {
             return new QueryResult(source, false, series, List.of(), List.of(), List.of(),
-                    series.size(), truncated, null);
+                    List.of(), series.size(), truncated, null);
         }
 
         public static QueryResult ofLogs(String source, List<LogHit> logs, long matchCount, boolean truncated) {
             return new QueryResult(source, false, List.of(), logs, List.of(), List.of(),
-                    matchCount, truncated, null);
+                    List.of(), matchCount, truncated, null);
         }
 
         public static QueryResult ofTraces(String source, List<TraceEntry> traces, boolean mock) {
             return new QueryResult(source, mock, List.of(), List.of(), traces, List.of(),
-                    traces.size(), false, null);
+                    List.of(), traces.size(), false, null);
         }
 
         public static QueryResult ofServiceStates(String source, List<ServiceState> states, boolean mock) {
             return new QueryResult(source, mock, List.of(), List.of(), List.of(), states,
-                    states.size(), false, null);
+                    List.of(), states.size(), false, null);
+        }
+
+        public static QueryResult ofDeployments(String source, List<Deployment> deployments, boolean mock) {
+            return new QueryResult(source, mock, List.of(), List.of(), List.of(), List.of(),
+                    deployments, deployments.size(), false, null);
         }
     }
 

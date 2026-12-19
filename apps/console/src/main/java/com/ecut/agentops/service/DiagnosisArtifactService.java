@@ -45,9 +45,9 @@ public class DiagnosisArtifactService {
                              List<String> notObtained) {
     }
 
-    /** 步骤视图。 */
+    /** 步骤视图。origin：agent=实时诊断工具调用 / reconstructed=由历史报告还原。 */
     public record StepView(Long id, Integer round, String title, String tool, String summary,
-                           String evidenceRefs, String createdAt) {
+                           String evidenceRefs, String origin, String createdAt) {
     }
 
     private final DiagnosisReportMapper reportMapper;
@@ -70,6 +70,42 @@ public class DiagnosisArtifactService {
     @Transactional(readOnly = true)
     public Incident requireIncident(Long incidentId) {
         return incidentService.require(incidentId);
+    }
+
+    /** 人工复核结论允许值。 */
+    public static final String REVIEW_ACCEPTED = "accepted";
+    public static final String REVIEW_DEVIATED = "deviated";
+
+    /**
+     * 提交人工复核：结论 accepted（采纳）/ deviated（有偏差）+ 备注。
+     *
+     * <p>校验：事故存在、结论合法、已存在诊断报告、有偏差必须附备注。
+     * 复核结果写入 incident 的 review_* 四列并返回更新后的事故。
+     */
+    @Transactional
+    public Incident review(Long incidentId, String decision, String note, String reviewer) {
+        Incident incident = incidentService.require(incidentId);
+        String normalized = decision == null ? "" : decision.trim().toLowerCase();
+        if (!REVIEW_ACCEPTED.equals(normalized) && !REVIEW_DEVIATED.equals(normalized)) {
+            throw new IllegalArgumentException("非法复核结论（仅支持 accepted / deviated）: " + decision);
+        }
+        DiagnosisReport latest = reportMapper.selectLatestByIncident(incidentId);
+        if (latest == null) {
+            throw new IllegalArgumentException("事故尚无诊断报告，无法复核");
+        }
+        String trimmedNote = note == null ? null : note.trim();
+        if (REVIEW_DEVIATED.equals(normalized) && (trimmedNote == null || trimmedNote.isEmpty())) {
+            throw new IllegalArgumentException("复核结论为有偏差（deviated）时必须填写备注");
+        }
+        if (trimmedNote != null && trimmedNote.isEmpty()) {
+            trimmedNote = null;
+        }
+        String normalizedReviewer = reviewer == null || reviewer.isBlank() ? "console" : reviewer.trim();
+        if (normalizedReviewer.length() > 64) {
+            throw new IllegalArgumentException("复核人名称过长（最多 64 字符）");
+        }
+        return incidentService.updateReview(incidentId, normalized, trimmedNote,
+                normalizedReviewer, java.time.LocalDateTime.now());
     }
 
     /** 最新一份报告；无报告时返回 null。 */
@@ -98,7 +134,7 @@ public class DiagnosisArtifactService {
         List<StepView> out = new ArrayList<>();
         for (DiagnosisStep step : stepMapper.selectByIncident(incidentId)) {
             out.add(new StepView(step.getId(), step.getRound(), step.getTitle(), step.getTool(),
-                    step.getSummary(), step.getEvidenceRefs(),
+                    step.getSummary(), step.getEvidenceRefs(), step.getOrigin(),
                     com.ecut.agentops.web.dto.Dto.fmt(step.getCreatedAt())));
         }
         return out;

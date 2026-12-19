@@ -21,7 +21,7 @@ public class SkeletonConnectorAdapter implements ConnectorAdapter {
 
     public SkeletonConnectorAdapter() {
         this("trace", "LogTrace", com.ecut.agentops.model.Connector.CATEGORY_MONITORING,
-                "调用链重建", "从服务日志的 trace 标识重建调用链（M3 接入真实重建）",
+                "调用链重建", "调用链查询骨架（尚未接入实时源，返回 Mock 占位）",
                 Set.of(Query.CAP_TRACE));
     }
 
@@ -71,8 +71,11 @@ public class SkeletonConnectorAdapter implements ConnectorAdapter {
         }
         if (capabilities.contains(Query.CAP_SERVICE_STATE)) {
             List<Query.ServiceState> states = Query.listOf(
-                    new Query.ServiceState(service, "UNKNOWN", 0, 0.0, 0.0, true));
+                    new Query.ServiceState(service, "UNKNOWN", 0, null, null, true));
             return Query.QueryResult.ofServiceStates(type, states, true);
+        }
+        if (capabilities.contains(Query.CAP_DEPLOY_HISTORY)) {
+            return Query.QueryResult.ofDeployments(type, List.of(), true);
         }
         return Query.QueryResult.empty(type, true);
     }

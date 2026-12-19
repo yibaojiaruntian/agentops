@@ -52,6 +52,8 @@ function mockFetch(detailPayload: unknown, ok = true, status = 200) {
         items: [],
         conserved: true
       }
+    } else if (path.endsWith('/steps')) {
+      data = []
     } else {
       data = detailPayload
     }
@@ -59,7 +61,7 @@ function mockFetch(detailPayload: unknown, ok = true, status = 200) {
       ok,
       status,
       json: async () => (path.endsWith('/report') || path.endsWith('/evidence')
-        || path.endsWith('/topology') || path.endsWith('/funnel')
+        || path.endsWith('/topology') || path.endsWith('/funnel') || path.endsWith('/steps')
         ? { code: 0, message: 'ok', data }
         : detailPayload)
     }
@@ -122,7 +124,10 @@ describe('IncidentsDetailPage 事故详情', () => {
     expect(text).toContain('待诊断')
     expect(text).toContain('Current Summary')
     expect(text).toContain('暂无摘要')
-    expect(text).toContain('诊断引擎接入将在 M3 完成')
+    expect(text).toContain('调查步骤时间线')
+    expect(text).toContain('该事故尚无调查步骤；完成诊断或导入历史样本后，这里将逐步回放工具调用过程。')
+    expect(text).toContain('人工复核')
+    expect(text).not.toContain('诊断引擎接入将在 M3 完成')
     expect(text).toContain('HighLatency')
     expect(text).toContain('原始告警（1）')
     wrapper.unmount()

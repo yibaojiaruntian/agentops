@@ -11,8 +11,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import org.mockito.ArgumentCaptor;
+
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -58,6 +61,55 @@ class AgentToolAndInternalControllerTest {
                         .content("{\"service\":\"product-service\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.mock").value(true));
+    }
+
+    @Test
+    void getServiceStateMapsToCapabilityAndKeepsMockFlag() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_SERVICE_STATE), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofServiceStates("service-state",
+                        java.util.List.of(new Query.ServiceState("product-service", "UNKNOWN",
+                                0, null, null, true)), true));
+
+        mvc.perform(post("/api/agent/tools/get_service_state")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tool").value("get_service_state"))
+                .andExpect(jsonPath("$.data.capability").value(Query.CAP_SERVICE_STATE))
+                .andExpect(jsonPath("$.data.mock").value(true))
+                .andExpect(jsonPath("$.data.serviceStates[0].mock").value(true));
+    }
+
+    @Test
+    void getDeployHistoryMapsToCapabilityAndReturnsDeployments() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_DEPLOY_HISTORY), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofDeployments("deploy-history", java.util.List.of(), true));
+
+        mvc.perform(post("/api/agent/tools/get_deploy_history")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tool").value("get_deploy_history"))
+                .andExpect(jsonPath("$.data.capability").value(Query.CAP_DEPLOY_HISTORY))
+                .andExpect(jsonPath("$.data.mock").value(true))
+                .andExpect(jsonPath("$.data.deployments").isArray());
+    }
+
+    @Test
+    void getTracePassesTraceIdToConnector() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofTraces("trace", java.util.List.of(), true));
+
+        mvc.perform(post("/api/agent/tools/get_trace")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"traceId\":\"t-9\",\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.capability").value(Query.CAP_TRACE));
+
+        ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture());
+        assertEquals("t-9", captor.getValue().traceId());
+        assertEquals("product-service", captor.getValue().service());
     }
 
     @Test

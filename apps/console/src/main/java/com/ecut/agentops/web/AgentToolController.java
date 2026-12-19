@@ -40,7 +40,7 @@ public class AgentToolController {
     }
 
     public record ToolRequest(String service, String metric, List<String> keywords,
-                              String start, String end, Integer limit) {
+                              String start, String end, Integer limit, String traceId) {
     }
 
     @PostMapping("/{tool}")
@@ -56,7 +56,8 @@ public class AgentToolController {
                 req == null || req.keywords() == null ? List.of() : req.keywords(),
                 parseTime(req == null ? null : req.start(), "start"),
                 parseTime(req == null ? null : req.end(), "end"),
-                req == null ? null : req.limit());
+                req == null ? null : req.limit(),
+                req == null ? null : req.traceId());
         Query.QueryResult result = connectorService.query(capability, request);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tool", tool);
@@ -67,6 +68,7 @@ public class AgentToolController {
         m.put("logs", result.logs());
         m.put("traces", result.traces());
         m.put("serviceStates", result.serviceStates());
+        m.put("deployments", result.deployments());
         m.put("matchCount", result.matchCount());
         m.put("truncated", result.truncated());
         if (result.error() != null) {

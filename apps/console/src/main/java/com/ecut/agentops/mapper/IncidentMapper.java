@@ -29,5 +29,12 @@ public interface IncidentMapper {
                      @Param("resolvedAt") LocalDateTime resolvedAt,
                      @Param("updatedAt") LocalDateTime updatedAt);
 
+    int updateReview(@Param("id") Long id,
+                     @Param("reviewStatus") String reviewStatus,
+                     @Param("reviewNote") String reviewNote,
+                     @Param("reviewer") String reviewer,
+                     @Param("reviewedAt") LocalDateTime reviewedAt,
+                     @Param("updatedAt") LocalDateTime updatedAt);
+
     long count();
 }

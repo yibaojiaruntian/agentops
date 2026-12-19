@@ -85,6 +85,21 @@ export interface UpdateIncidentSummaryPayload {
   nextSteps?: string
 }
 
+/** 人工复核结论：accepted=采纳（结论正确）/ deviated=有偏差。 */
+export type ReviewDecision = 'accepted' | 'deviated'
+
+export interface SubmitReviewPayload {
+  decision: ReviewDecision
+  note?: string
+  reviewer?: string
+}
+
+export const REVIEW_STATUS_LABELS: Record<string, string> = {
+  pending: '待复核',
+  accepted: '已采纳',
+  deviated: '有偏差'
+}
+
 export interface WebhookAck {
   incidentId: number
   incident: Incident

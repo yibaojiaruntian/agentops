@@ -5,6 +5,8 @@ import type {
   IncidentDetailResult,
   IncidentFilters,
   IncidentListResult,
+  ReviewDecision,
+  SubmitReviewPayload,
   UpdateIncidentStatusPayload,
   UpdateIncidentSummaryPayload,
   WebhookAck
@@ -17,6 +19,7 @@ import type {
 } from '@/types/connector'
 import type {
   DiagnosisReport,
+  DiagnosisStep,
   EvidenceItem,
   FunnelView,
   TopologyView
@@ -34,6 +37,8 @@ export type {
   IncidentSeverity,
   IncidentSource,
   IncidentStatus,
+  ReviewDecision,
+  SubmitReviewPayload,
   UpdateIncidentStatusPayload,
   UpdateIncidentSummaryPayload,
   WebhookAck
@@ -48,6 +53,7 @@ export type {
 } from '@/types/connector'
 export type {
   DiagnosisReport,
+  DiagnosisStep,
   EvidenceItem,
   FunnelView,
   TopologyView
@@ -124,7 +130,10 @@ export const api = {
     updateStatus: (id: number | string, status: UpdateIncidentStatusPayload['status']) =>
       apiPatch<{ incident: Incident }>('/api/incidents/' + id + '/status', { status }),
     updateSummary: (id: number | string, payload: UpdateIncidentSummaryPayload) =>
-      apiPatch<{ incident: Incident }>('/api/incidents/' + id + '/summary', payload)
+      apiPatch<{ incident: Incident }>('/api/incidents/' + id + '/summary', payload),
+    /** 提交人工复核结论；失败时后端返回 400 + message（如「有偏差时必须填写备注」）。 */
+    review: (id: number | string, payload: SubmitReviewPayload) =>
+      apiPost<{ incident: Incident }>('/api/incidents/' + id + '/review', payload)
   },
   alerts: {
     list: (incidentId: number | string) => apiGet<AlertListResult>('/api/alerts?incidentId=' + incidentId)
@@ -153,6 +162,8 @@ export const api = {
     /** 服务拓扑（真实调用链重建）；available=false 时 error 给出原因。 */
     topology: (id: number | string) => apiGet<TopologyView>('/api/incidents/' + id + '/topology'),
     /** 告警漏斗：同簇告警的次生剥离与候选归并。 */
-    funnel: (id: number | string) => apiGet<FunnelView>('/api/incidents/' + id + '/funnel')
+    funnel: (id: number | string) => apiGet<FunnelView>('/api/incidents/' + id + '/funnel'),
+    /** 调查步骤：实时诊断工具调用或由历史报告还原的步骤时间线。 */
+    steps: (id: number | string) => apiGet<DiagnosisStep[]>('/api/incidents/' + id + '/steps')
   }
 }

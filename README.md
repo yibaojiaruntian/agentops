@@ -103,7 +103,9 @@ npm run dev
 | --- | --- | --- | --- |
 | `prometheus` | Prometheus | `metrics.query` | 真实（需 Prometheus 可达） |
 | `logfile` | LogFile | `logs.search` | 真实（读本机实验床日志） |
-| `trace` | LogTrace | `trace.query` | Mock（M3 接入真实重建） |
+| `trace` | LogTrace | `trace.query` | Mock（骨架适配器，未接实时源） |
+| `service-state` | ServiceState | `service.state` | Mock（骨架适配器，未接实时源） |
+| `deploy-history` | DeployHistory | `deploy.history` | Mock（骨架适配器，未接实时源） |
 | `pagerduty` / `orchestrator` / `github` / `feishu` | 各自 | — | Mock（v1 不对接真实账号） |
 
 **内置连接器清单**由代码定义（`connector/BuiltinConnectors.java`），启动时自动同步到 `connector` 表；用户在界面改的是状态与配置，清单本身不可增删。
@@ -149,7 +151,8 @@ npm run dev
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |
 | POST | `/api/connectors/logs/search` | 日志关键字检索 |
 | GET | `/api/incidents/{id}/report` | 最新诊断报告（含证据、排除项、未获取项、来源标注） |
-| GET | `/api/incidents/{id}/steps` | 调查步骤时间线（按轮次） |
+| GET | `/api/incidents/{id}/steps` | 调查步骤时间线（按轮次，含 `origin` 来源：agent / reconstructed） |
+| POST | `/api/incidents/{id}/review` | 提交人工复核（`accepted` 采纳 / `deviated` 有偏差 + 备注），返回更新后的事故 |
 | GET | `/api/incidents/{id}/evidence` | 证据账本（扁平列表，每条带 support / rule_out / not_obtained 立场） |
 | GET | `/api/incidents/{id}/topology` | 服务拓扑（从 traces.json 真实重建的依赖边与节点自耗时） |
 | GET | `/api/incidents/{id}/funnel` | 告警漏斗（同簇 ±5 分钟 → 剥离次生 → 根因候选 → 待核查，含数量守恒） |
@@ -233,7 +236,11 @@ Python POST /diagnose  (后台线程执行)
 | --- | --- | --- |
 | `query_metrics` | Prometheus（经 Java 工具网关） | 返回**摘要化**时序：first/last/min/max/mean + 首尾点（不返回完整序列） |
 | `query_logs` | 日志文件（经 Java 工具网关） | 返回 matchCount + 前 3 条样本 |
-| `get_service_state` / `get_trace` / `get_deploy_history` | 无（骨架） | 返回 Mock 结构并标 `mock: true` |
+| `get_service_state` | 服务状态骨架（经 Java 工具网关） | 摘要化 `serviceStates`，保留 `mock: true` |
+| `get_trace` | 调用链骨架（经 Java 工具网关） | 透传 `traceId`，摘要化 `traces`，保留 `mock: true` |
+| `get_deploy_history` | 部署历史骨架（经 Java 工具网关） | 摘要化 `deployments`，保留 `mock: true` |
+
+> **5 个工具全部走 `POST /api/agent/tools/{tool}` 同一条链路**：Python 只负责 schema、摘要与账本，数据访问与 `mock` 标注由 Java 连接器适配器负责；换源时只需替换/新增 Java 适配器，agent 侧无感知。
 
 ### 输出契约
 
@@ -259,6 +266,15 @@ $res.Content
 ```
 
 > **注意**：JDK `HttpClient` 默认会尝试 h2c 升级，Python uvicorn 的 h11 解析器会拒收（表现为 400 空 body）；`AgentClient` 已显式固定 HTTP/1.1，改动时勿去掉。
+
+## 取证工作台（M4 RCA 时间线 + 人工复核）
+
+事故详情页的右侧栏由四块组成：Current Summary → 诊断结论（`ReportCard`）→ 人工复核（`ReviewPanel`）→ 调查步骤时间线（`StepsTimeline`）→ 证据账本（`EvidenceLedger`）。
+
+- **时间线回放**：步骤按轮次展示，每步含 `origin` 标签（实时工具调用 / 由历史报告还原）、命令块（工具名 + 摘要）与证据引用胶囊；支持「从头回放 / 下一步 / 播放 / 展开全部」。点击证据引用会高亮并滚动到证据账本对应条目，报告卡片中的证据编号胶囊同样可点击联动。
+- **术语高亮**：报告正文对根因服务名与故障类型术语做安全高亮（分段渲染，不使用 `v-html`）。
+- **人工复核**：`POST /api/incidents/{id}/review`，结论 `accepted`（采纳）/ `deviated`（有偏差，必须填写备注），落库到事故的 `review_status / review_note / reviewer / reviewed_at` 四列，缺省复核人 `console`；无诊断报告时不可复核；复核结论独立于诊断报告在详情页展示。
+- **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` 也改为经 Java 工具网关调用（服务状态与部署历史由骨架适配器返回 `mock: true` 占位），5 个工具同一条链路。
 
 ## 质量门禁
 
@@ -300,4 +316,4 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`m1-incident-domain`（M1 事故域 + 告警接入）、`m2-connector-layer`（M2 连接器抽象 + 数据源接入，规格已发布为 `connector-registry` 与 `datasource-query`）。
 已完成：`m2-5-forensics-view`（M2.5 诊断产物底座 + 取证视图，规格已发布为 `diagnosis-artifacts` 与 `incident-forensics`）。
 已完成：`m3-agent-loop`（M3 Agent 工具调用闭环 + 诊断编排，规格 `agent-tool-loop` 与 `diagnosis-orchestration`）。
-当前 change：无（下一步 M4：RCA 时间线 + 报告生成 + 前端对接）。
+进行中：`m4-rca-timeline-review`（M4 RCA 时间线 + 报告增强 + 人工复核 + 前端对接；并入「5 个工具全部经 Java 网关」）。

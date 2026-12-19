@@ -6,11 +6,14 @@ import { useForensicsStore } from '@/stores/forensics'
 import EvidenceLedger from '@/components/EvidenceLedger.vue'
 import FunnelPanel from '@/components/FunnelPanel.vue'
 import ReportCard from '@/components/ReportCard.vue'
+import ReviewPanel from '@/components/ReviewPanel.vue'
+import StepsTimeline from '@/components/StepsTimeline.vue'
 import TopologyPanel from '@/components/TopologyPanel.vue'
 import {
   INCIDENT_SEVERITY_LABELS,
   INCIDENT_SOURCE_LABELS,
   INCIDENT_STATUS_LABELS,
+  type Incident,
   type IncidentSeverity,
   type IncidentStatus
 } from '@/types/incident'
@@ -23,6 +26,8 @@ const forensics = useForensicsStore()
 const incidentId = computed(() => String(route.params.id ?? ''))
 const incident = computed(() => store.detail)
 const forensicsError = ref('')
+/** 当前被联动高亮的证据编号（由报告卡/时间线点击触发）。 */
+const activeEvidenceId = ref<string | null>(null)
 
 const severityTagType = (severity: IncidentSeverity) =>
   severity === 'high' ? 'danger' : severity === 'medium' ? 'warning' : 'primary'
@@ -45,9 +50,20 @@ function backToList() {
   void router.push('/incidents')
 }
 
+function onSelectEvidence(id: string) {
+  activeEvidenceId.value = id
+}
+
+function onReviewSubmitted(updated: Incident) {
+  if (updated && store.detail && store.detail.id === updated.id) {
+    store.detail = updated
+  }
+}
+
 async function load() {
   if (!incidentId.value) return
   forensicsError.value = ''
+  activeEvidenceId.value = null
   await store.fetchIncidentDetail(incidentId.value)
   await forensics.loadForensics(Number(incidentId.value))
   forensicsError.value = forensics.error
@@ -124,6 +140,13 @@ watch(incidentId, load)
         </div>
 
         <div class="col-right">
+          <div v-if="forensics.loading" class="panel forensics-loading">
+            <div class="panel-body">
+              <div class="loading-hint">正在加载取证数据…</div>
+              <el-skeleton :rows="2" animated />
+            </div>
+          </div>
+
           <el-card shadow="never" class="card">
             <template #header>
               <div class="card-head">Current Summary</div>
@@ -146,32 +169,21 @@ watch(incidentId, load)
             </el-descriptions>
           </el-card>
 
-          <ReportCard :report="forensics.report" />
+          <ReportCard :report="forensics.report" @select-evidence="onSelectEvidence" />
 
-          <EvidenceLedger :evidence="forensics.evidence" :report="forensics.report" />
+          <ReviewPanel
+            :incident="incident"
+            :has-report="forensics.hasReport"
+            @submitted="onReviewSubmitted"
+          />
 
-          <el-card shadow="never" class="card">
-            <template #header>
-              <div class="card-head">AI 调查进度</div>
-            </template>
-            <div class="placeholder-box">
-              <div class="placeholder-title">
-                {{ forensics.hasReport ? '诊断已完成（历史真实诊断）' : '诊断引擎接入将在 M3 完成' }}
-              </div>
-              <div class="placeholder-desc">
-                {{
-                  forensics.hasReport
-                    ? '上方报告与证据来自该事故窗口的真实诊断产物；实时诊断链路在 M3 接入后将在此逐轮推进。'
-                    : '当前里程碑仅打通事故数据的读取与呈现，规则基线与大模型诊断链路在 M3 接入后填充本区域。'
-                }}
-              </div>
-              <el-timeline class="mt-12">
-                <el-timeline-item timestamp="已就绪" type="primary">告警接入与事故归并</el-timeline-item>
-                <el-timeline-item timestamp="待接入" type="info">上下文构建与证据采集（M3）</el-timeline-item>
-                <el-timeline-item timestamp="待接入" type="info">根因分析与报告生成（M3）</el-timeline-item>
-              </el-timeline>
-            </div>
-          </el-card>
+          <StepsTimeline :steps="forensics.steps" @select-evidence="onSelectEvidence" />
+
+          <EvidenceLedger
+            :evidence="forensics.evidence"
+            :report="forensics.report"
+            :highlight-id="activeEvidenceId"
+          />
 
           <el-card shadow="never" class="card">
             <template #header>
@@ -211,9 +223,8 @@ watch(incidentId, load)
 .card-head { font-size: 13px; font-weight: 600; color: var(--text); }
 .summary { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--text); }
 .summary-empty { margin: 0; font-size: 12px; color: var(--muted); }
-.placeholder-box { font-size: 12px; color: var(--muted); }
-.placeholder-title { font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
-.placeholder-desc { line-height: 1.6; }
+.forensics-loading { padding: 2px 0; }
+.loading-hint { margin-bottom: 6px; font-size: 12px; color: var(--muted); }
 .alert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .alert-msg { color: var(--muted); font-size: 12px; word-break: break-all; }
 .mb-12 { margin-bottom: 12px; }

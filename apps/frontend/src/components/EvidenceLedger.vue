@@ -1,12 +1,35 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { DiagnosisReport, EvidenceItem } from '@/types/forensics'
 import { useForensicsStoreSafe } from '@/stores/forensics'
 
 /** 证据账本；未传 props 时回退到全局取证 store。 */
-const props = defineProps<{ evidence?: EvidenceItem[] | null; report?: DiagnosisReport | null }>()
+const props = defineProps<{
+  evidence?: EvidenceItem[] | null
+  report?: DiagnosisReport | null
+  highlightId?: string | null
+}>()
 
 const store = useForensicsStoreSafe()
+const rootEl = ref<HTMLElement | null>(null)
+
+function isHighlighted(id: string): boolean {
+  return !!props.highlightId && props.highlightId === id
+}
+
+/** 高亮条目变化时滚动到对应证据（jsdom 可能没有 scrollIntoView，先判断存在）。 */
+watch(
+  () => props.highlightId,
+  async (id) => {
+    if (!id) return
+    await nextTick()
+    const el = rootEl.value?.querySelector('[data-evidence-id="' + id + '"]') as HTMLElement | null
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' })
+    }
+  },
+  { immediate: true }
+)
 
 const evidenceList = computed<EvidenceItem[]>(() =>
   props.evidence !== undefined
@@ -106,7 +129,7 @@ const EMPTY_TEXT = '尚未执行诊断，暂无证据。没有数据支撑的推
 </script>
 
 <template>
-  <section class="panel evidence-panel">
+  <section ref="rootEl" class="panel evidence-panel">
     <div class="panel-head">
       <h2 class="panel-title">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
@@ -127,7 +150,14 @@ const EMPTY_TEXT = '尚未执行诊断，暂无证据。没有数据支撑的推
       <template v-else>
         <div v-if="supportEntries.length" class="evidence-group">
           <div class="group-head">支持性证据（{{ supportEntries.length }}）</div>
-          <div v-for="e in supportEntries" :key="e.id" class="ev">
+          <div
+            v-for="e in supportEntries"
+            :key="e.id"
+            class="ev"
+            :class="{ 'is-active': isHighlighted(e.id) }"
+            :data-evidence-id="e.id"
+            :data-active="isHighlighted(e.id) ? 'true' : null"
+          >
             <span class="ev-id">{{ e.id }}</span>
             <div class="ev-main">
               <div class="ev-meta">
@@ -142,7 +172,14 @@ const EMPTY_TEXT = '尚未执行诊断，暂无证据。没有数据支撑的推
 
         <div v-if="ruleOutEntries.length" class="evidence-group">
           <div class="group-head">排除项（{{ ruleOutEntries.length }}）</div>
-          <div v-for="e in ruleOutEntries" :key="e.id" class="ev">
+          <div
+            v-for="e in ruleOutEntries"
+            :key="e.id"
+            class="ev"
+            :class="{ 'is-active': isHighlighted(e.id) }"
+            :data-evidence-id="e.id"
+            :data-active="isHighlighted(e.id) ? 'true' : null"
+          >
             <span class="ev-id ev-id-out">{{ e.id }}</span>
             <div class="ev-main">
               <div class="ev-meta">
@@ -157,7 +194,14 @@ const EMPTY_TEXT = '尚未执行诊断，暂无证据。没有数据支撑的推
 
         <div v-if="notObtainedEntries.length" class="evidence-group">
           <div class="group-head">未获取的信息（{{ notObtainedEntries.length }}）· 证据不足</div>
-          <div v-for="e in notObtainedEntries" :key="e.id" class="ev">
+          <div
+            v-for="e in notObtainedEntries"
+            :key="e.id"
+            class="ev"
+            :class="{ 'is-active': isHighlighted(e.id) }"
+            :data-evidence-id="e.id"
+            :data-active="isHighlighted(e.id) ? 'true' : null"
+          >
             <span class="ev-id ev-id-none">{{ e.id }}</span>
             <div class="ev-main">
               <div class="ev-meta">

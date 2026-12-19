@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { api } from '@/api/client'
 import type {
   DiagnosisReport,
+  DiagnosisStep,
   EvidenceItem,
   FunnelView,
   TopologyView
@@ -13,8 +14,8 @@ function toMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-/** 四个取证接口的中文名称，用于聚合错误信息。 */
-const ENDPOINT_LABELS = ['诊断报告', '证据账本', '服务拓扑', '告警漏斗'] as const
+/** 五个取证接口的中文名称，用于聚合错误信息（顺序固定）。 */
+const ENDPOINT_LABELS = ['诊断报告', '证据账本', '服务拓扑', '告警漏斗', '调查步骤'] as const
 
 export const useForensicsStore = defineStore('forensics', () => {
   const loading = ref(false)
@@ -27,6 +28,7 @@ export const useForensicsStore = defineStore('forensics', () => {
   const evidence = ref<EvidenceItem[]>([])
   const topology = ref<TopologyView | null>(null)
   const funnel = ref<FunnelView | null>(null)
+  const steps = ref<DiagnosisStep[]>([])
 
   const hasReport = computed(() => !!report.value)
 
@@ -45,7 +47,7 @@ export const useForensicsStore = defineStore('forensics', () => {
   )
 
   /**
-   * 并发拉取 report / evidence / topology / funnel 四类取证数据。
+   * 并发拉取 report / evidence / topology / funnel / steps 五类取证数据。
    * 单个接口失败不影响其余接口的结果，失败信息聚合到 error。
    */
   async function loadForensics(incidentId: number): Promise<void> {
@@ -56,6 +58,7 @@ export const useForensicsStore = defineStore('forensics', () => {
     evidence.value = []
     topology.value = null
     funnel.value = null
+    steps.value = []
 
     const failures: string[] = []
 
@@ -91,6 +94,14 @@ export const useForensicsStore = defineStore('forensics', () => {
         })
         .catch((e: unknown) => {
           failures.push(ENDPOINT_LABELS[3] + '加载失败：' + toMessage(e))
+        }),
+      api.forensics
+        .steps(incidentId)
+        .then((data) => {
+          steps.value = Array.isArray(data) ? data : []
+        })
+        .catch((e: unknown) => {
+          failures.push(ENDPOINT_LABELS[4] + '加载失败：' + toMessage(e))
         })
     ]
 
@@ -116,6 +127,7 @@ export const useForensicsStore = defineStore('forensics', () => {
     evidence.value = []
     topology.value = null
     funnel.value = null
+    steps.value = []
   }
 
   return {
@@ -126,6 +138,7 @@ export const useForensicsStore = defineStore('forensics', () => {
     evidence,
     topology,
     funnel,
+    steps,
     hasReport,
     evidenceCount,
     ruledOutCount,

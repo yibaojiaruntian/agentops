@@ -1,4 +1,4 @@
-"""工具集：query_metrics / query_logs 走 Java 工具网关，其余三个为 Mock。"""
+"""工具集：五个工具全部经 Java 工具网关获取数据（未接真实源的骨架能力由 Java 返回 mock 标注）。"""
 from __future__ import annotations
 
 import json
@@ -153,56 +153,108 @@ def query_logs(service: str = "", keywords: str = "", start: str = "", end: str 
     return _call_gateway("query_logs", payload, summarize=_summarize_logs)
 
 
+def _summarize_service_states(data: dict[str, Any]) -> dict[str, Any]:
+    states = data.get("serviceStates") or []
+    items = []
+    for s in states[:10]:
+        if not isinstance(s, dict):
+            continue
+        items.append({
+            "service": s.get("service"),
+            "status": s.get("status"),
+            "restartCount": s.get("restartCount"),
+            "cpuPercent": s.get("cpuPercent"),
+            "memoryMb": s.get("memoryMb"),
+            "mock": s.get("mock"),
+        })
+    out: dict[str, Any] = {
+        "tool": data.get("tool"),
+        "source": data.get("source"),
+        "mock": data.get("mock"),
+        "stateCount": len(states),
+        "serviceStates": items,
+    }
+    if data.get("error"):
+        out["error"] = data["error"]
+    return out
+
+
+def _summarize_traces(data: dict[str, Any]) -> dict[str, Any]:
+    traces = data.get("traces") or []
+    items = []
+    for t in traces[:10]:
+        if not isinstance(t, dict):
+            continue
+        items.append({
+            "traceId": t.get("traceId"),
+            "service": t.get("service"),
+            "spanCount": t.get("spanCount"),
+            "durationMs": t.get("durationMs"),
+            "hasError": t.get("hasError"),
+        })
+    out: dict[str, Any] = {
+        "tool": data.get("tool"),
+        "source": data.get("source"),
+        "mock": data.get("mock"),
+        "traceCount": len(traces),
+        "traces": items,
+    }
+    if data.get("error"):
+        out["error"] = data["error"]
+    return out
+
+
+def _summarize_deployments(data: dict[str, Any]) -> dict[str, Any]:
+    deployments = data.get("deployments") or []
+    items = []
+    for d in deployments[:10]:
+        if not isinstance(d, dict):
+            continue
+        items.append({
+            "service": d.get("service"),
+            "version": d.get("version"),
+            "changedAt": d.get("changedAt"),
+            "summary": str(d.get("summary") or "")[:300],
+        })
+    out: dict[str, Any] = {
+        "tool": data.get("tool"),
+        "source": data.get("source"),
+        "mock": data.get("mock"),
+        "deploymentCount": len(deployments),
+        "deployments": items,
+    }
+    if data.get("error"):
+        out["error"] = data["error"]
+    return out
+
+
 @tool(
     "get_service_state",
-    "查询服务状态（健康、重启次数、CPU/内存）。当前为 Mock 骨架，返回 mock=true。",
+    "查询服务状态（健康、重启次数、CPU/内存）。经 Java 工具网关获取；"
+    "数据源未接入时返回 mock=true 的占位结构。",
     _optional_params(service="服务名"),
 )
 def get_service_state(service: str = "") -> str:
-    data = {
-        "mock": True,
-        "source": "service-state-skeleton",
-        "service": service or "unknown",
-        "status": "UNKNOWN",
-        "restartCount": 0,
-        "cpuPercent": None,
-        "memoryMb": None,
-        "note": "服务状态采集尚未接入真实源（M2 骨架），结果仅作结构占位",
-    }
-    return json.dumps(data, ensure_ascii=False)
+    payload = {"service": service or None}
+    return _call_gateway("get_service_state", payload, summarize=_summarize_service_states)
 
 
 @tool(
     "get_trace",
-    "按 traceId 或服务查询调用链（边、span 耗时、错误）。当前为 Mock 骨架，返回 mock=true。",
+    "按 traceId 或服务查询调用链条目（span 数、耗时、是否含错误）。"
+    "经 Java 工具网关获取；未接入实时源时返回 mock=true 的占位结构。",
     _optional_params(traceId="trace 标识，可留空", service="服务名，可留空"),
 )
 def get_trace(traceId: str = "", service: str = "") -> str:
-    data = {
-        "mock": True,
-        "source": "trace-skeleton",
-        "traceId": traceId or "mock-trace-1",
-        "service": service or "unknown",
-        "spans": [
-            {"service": service or "unknown", "name": "mock-span",
-             "durationMs": 0, "hasError": False},
-        ],
-        "note": "调用链工具尚未接入实时重建（M3 保持骨架），结果仅作结构占位",
-    }
-    return json.dumps(data, ensure_ascii=False)
+    payload = {"traceId": traceId or None, "service": service or None}
+    return _call_gateway("get_trace", payload, summarize=_summarize_traces)
 
 
 @tool(
     "get_deploy_history",
-    "查询服务最近的部署/配置变更。当前为 Mock 骨架，返回 mock=true。",
+    "查询服务最近的部署/配置变更。经 Java 工具网关获取；未接入真实源时返回 mock=true 的占位结构。",
     _optional_params(service="服务名"),
 )
 def get_deploy_history(service: str = "") -> str:
-    data = {
-        "mock": True,
-        "source": "deploy-history-skeleton",
-        "service": service or "unknown",
-        "changes": [],
-        "note": "部署历史 v1 为 Mock，不对接真实 git/配置",
-    }
-    return json.dumps(data, ensure_ascii=False)
+    payload = {"service": service or None}
+    return _call_gateway("get_deploy_history", payload, summarize=_summarize_deployments)

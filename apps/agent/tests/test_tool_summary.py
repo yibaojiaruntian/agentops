@@ -56,3 +56,70 @@ def test_logs_observation_is_compact(monkeypatch):
     data = json.loads(out)
     assert data['matchCount'] == 50
     assert len(data['samples']) <= 3
+
+def test_service_state_observation_is_compact(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    _use_gateway(monkeypatch, {'tool': 'get_service_state', 'mock': True,
+                               'source': 'service-state',
+                               'serviceStates': [{'service': 'payment-service', 'status': 'UNKNOWN',
+                                                  'restartCount': 0, 'cpuPercent': None,
+                                                  'memoryMb': None, 'mock': True}] * 30}, recorded)
+    out = tools_mod.get_service_state('payment-service')
+    data = json.loads(out)
+    assert data['mock'] is True
+    assert data['stateCount'] == 30
+    assert len(data['serviceStates']) == 10
+    assert data['serviceStates'][0]['mock'] is True
+
+
+def test_trace_observation_is_compact(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    traces = [{'traceId': 't-' + str(i), 'service': 'payment-service',
+               'spanCount': 4, 'durationMs': 100 + i, 'hasError': False} for i in range(25)]
+    _use_gateway(monkeypatch, {'tool': 'get_trace', 'mock': False,
+                               'source': 'trace', 'traces': traces}, recorded)
+    out = tools_mod.get_trace(service='payment-service')
+    data = json.loads(out)
+    assert data['mock'] is False
+    assert data['traceCount'] == 25
+    assert len(data['traces']) == 10
+    assert data['traces'][0]['traceId'] == 't-0'
+
+
+def test_deploy_observation_is_compact(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    deployments = [{'service': 'payment-service', 'version': 'v' + str(i),
+                    'changedAt': '2026-12-16T13:00:00', 'summary': 'x' * 500} for i in range(15)]
+    _use_gateway(monkeypatch, {'tool': 'get_deploy_history', 'mock': True,
+                               'source': 'deploy-history', 'deployments': deployments}, recorded)
+    out = tools_mod.get_deploy_history('payment-service')
+    data = json.loads(out)
+    assert data['mock'] is True
+    assert data['deploymentCount'] == 15
+    assert len(data['deployments']) == 10
+    assert len(data['deployments'][0]['summary']) == 300
+
+
+def test_gateway_error_is_preserved_in_summary(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    _use_gateway(monkeypatch, {'tool': 'get_trace', 'mock': True,
+                               'source': 'trace', 'traces': [], 'error': '上游超时'}, recorded)
+    out = tools_mod.get_trace(service='payment-service')
+    data = json.loads(out)
+    assert data['error'] == '上游超时'

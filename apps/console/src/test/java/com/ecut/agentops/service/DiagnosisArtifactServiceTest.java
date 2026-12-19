@@ -83,6 +83,64 @@ class DiagnosisArtifactServiceTest {
         assertEquals(3, steps.size());
         assertEquals(1, steps.get(0).round());
         assertEquals(3, steps.get(2).round());
+        assertEquals("reconstructed", steps.get(0).origin());
+    }
+
+    @Test
+    void reviewAcceptedStoresDecisionAndDefaultsReviewer() {
+        var updated = new com.ecut.agentops.model.Incident();
+        updated.setId(9002L);
+        updated.setReviewStatus("accepted");
+        Mockito.when(reportMapper.selectLatestByIncident(9002L)).thenReturn(report());
+        Mockito.when(incidentService.updateReview(Mockito.eq(9002L), Mockito.eq("accepted"),
+                Mockito.isNull(), Mockito.eq("console"), Mockito.any(LocalDateTime.class))).thenReturn(updated);
+
+        var result = service().review(9002L, "ACCEPTED", "  ", null);
+
+        assertEquals("accepted", result.getReviewStatus());
+        Mockito.verify(incidentService).updateReview(Mockito.eq(9002L), Mockito.eq("accepted"),
+                Mockito.isNull(), Mockito.eq("console"), Mockito.any(LocalDateTime.class));
+    }
+
+    @Test
+    void reviewDeviatedStoresTrimmedNoteAndReviewer() {
+        var updated = new com.ecut.agentops.model.Incident();
+        updated.setId(9002L);
+        updated.setReviewStatus("deviated");
+        Mockito.when(reportMapper.selectLatestByIncident(9002L)).thenReturn(report());
+        Mockito.when(incidentService.updateReview(Mockito.eq(9002L), Mockito.eq("deviated"),
+                Mockito.eq("根因应为 order-service"), Mockito.eq("张三"),
+                Mockito.any(LocalDateTime.class))).thenReturn(updated);
+
+        var result = service().review(9002L, "deviated", "  根因应为 order-service  ", " 张三 ");
+
+        assertEquals("deviated", result.getReviewStatus());
+        Mockito.verify(incidentService).updateReview(Mockito.eq(9002L), Mockito.eq("deviated"),
+                Mockito.eq("根因应为 order-service"), Mockito.eq("张三"),
+                Mockito.any(LocalDateTime.class));
+    }
+
+    @Test
+    void reviewRejectsInvalidDecision() {
+        assertThrows(IllegalArgumentException.class, () -> service().review(9002L, "bogus", null, null));
+        Mockito.verify(incidentService, Mockito.never()).updateReview(Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void reviewRejectsWhenNoReportExists() {
+        Mockito.when(reportMapper.selectLatestByIncident(9002L)).thenReturn(null);
+        assertThrows(IllegalArgumentException.class, () -> service().review(9002L, "accepted", null, null));
+        Mockito.verify(incidentService, Mockito.never()).updateReview(Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void reviewRejectsDeviatedWithoutNote() {
+        Mockito.when(reportMapper.selectLatestByIncident(9002L)).thenReturn(report());
+        assertThrows(IllegalArgumentException.class, () -> service().review(9002L, "deviated", "   ", null));
+        Mockito.verify(incidentService, Mockito.never()).updateReview(Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.any(), Mockito.any());
     }
 
     @Test
@@ -152,6 +210,7 @@ class DiagnosisArtifactServiceTest {
         s.setTitle(title);
         s.setTool("tool-" + round);
         s.setSummary("summary-" + round);
+        s.setOrigin("reconstructed");
         s.setCreatedAt(LocalDateTime.of(2026, 12, 16, 13, 21, 17));
         return s;
     }

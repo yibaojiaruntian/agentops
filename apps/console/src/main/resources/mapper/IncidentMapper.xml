@@ -112,4 +112,14 @@
     SELECT COUNT(*) FROM incident
   </select>
 
+  <update id="updateReview">
+    UPDATE incident
+    SET review_status = #{reviewStatus},
+        review_note = #{reviewNote},
+        reviewer = #{reviewer},
+        reviewed_at = #{reviewedAt},
+        updated_at = #{updatedAt}
+    WHERE id = #{id}
+  </update>
+
 </mapper>

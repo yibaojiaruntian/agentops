@@ -32,6 +32,17 @@ class SkeletonConnectorAdapterTest {
     }
 
     @Test
+    void deployHistoryAdapterReturnsMockMarkedEmptyList() {
+        SkeletonConnectorAdapter adapter = new SkeletonConnectorAdapter(
+                "deploy-history", "DeployHistory", "Code", "部署历史", "部署历史骨架",
+                Set.of(Query.CAP_DEPLOY_HISTORY));
+        assertTrue(adapter.mock());
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("order-service", null));
+        assertTrue(r.mock());
+        assertTrue(r.deployments().isEmpty());
+    }
+
+    @Test
     void probeOfMockAdapterAlwaysSucceeds() {
         SkeletonConnectorAdapter adapter = new SkeletonConnectorAdapter();
         assertTrue(adapter.probe().available());

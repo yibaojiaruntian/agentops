@@ -52,8 +52,76 @@ def test_execute_non_dict_args_rejected():
     assert 'Error' in out
 
 
-def test_mock_tools_declare_mock_flag():
+class _GatewayResp:
+    def __init__(self, data):
+        self.status_code = 200
+        self._data = data
+        self.text = '{}'
+
+    def json(self):
+        return {'code': 0, 'message': 'ok', 'data': self._data}
+
+
+def _stub_gateway(monkeypatch, recorded, data):
+    import agentops_agent.tools as tools_mod
+
+    gw = tools_mod.ConsoleGateway('http://x')
+
+    def fake_post(url, json=None, timeout=None):
+        recorded.append((url, json))
+        return _GatewayResp(data)
+
+    monkeypatch.setattr('httpx.post', fake_post)
+    tools_mod.set_gateway(gw)
+    return tools_mod
+
+
+def test_skeleton_tools_go_through_gateway_and_keep_mock_flag(monkeypatch):
+    cases = [
+        ('get_service_state', {'service': 'product-service'},
+         {'tool': 'get_service_state', 'source': 'service-state', 'mock': True,
+          'serviceStates': [{'service': 'product-service', 'status': 'UNKNOWN',
+                             'restartCount': 0, 'cpuPercent': None, 'memoryMb': None,
+                             'mock': True}]}),
+        ('get_trace', {'traceId': 't-1', 'service': 'product-service'},
+         {'tool': 'get_trace', 'source': 'trace', 'mock': True,
+          'traces': [{'traceId': 't-1', 'service': 'product-service',
+                      'spanCount': 4, 'durationMs': 128, 'hasError': False}]}),
+        ('get_deploy_history', {'service': 'product-service'},
+         {'tool': 'get_deploy_history', 'source': 'deploy-history', 'mock': True,
+          'deployments': []}),
+    ]
+    for name, args, data in cases:
+        recorded = []
+        tools_mod = _stub_gateway(monkeypatch, recorded, data)
+        try:
+            out = execute(name, args)
+            payload = json.loads(out)
+            assert payload.get('mock') is True, (name, payload)
+            assert payload.get('tool') == name
+            assert len(recorded) == 1
+            url, body = recorded[0]
+            assert url.endswith('/api/agent/tools/' + name)
+            assert body.get('service') == 'product-service'
+        finally:
+            tools_mod.set_gateway(None)
+
+    # get_trace 的 traceId 必须透传给网关，不能被静默丢弃
+    recorded = []
+    tools_mod = _stub_gateway(monkeypatch, recorded, cases[1][2])
+    try:
+        get_trace_out = execute('get_trace', {'traceId': 't-9', 'service': 'x'})
+        assert json.loads(get_trace_out)['traceCount'] == 1
+        assert recorded[0][1].get('traceId') == 't-9'
+    finally:
+        tools_mod.set_gateway(None)
+
+
+def test_skeleton_tools_require_gateway_when_unset(monkeypatch):
+    import agentops_agent.tools as tools_mod
+
+    tools_mod.set_gateway(None)
     for name in ('get_service_state', 'get_trace', 'get_deploy_history'):
         out = execute(name, {'service': 'product-service'})
-        payload = json.loads(out)
-        assert payload.get('mock') is True, (name, payload)
+        assert out.startswith('Error'), (name, out)
+        assert '网关' in out

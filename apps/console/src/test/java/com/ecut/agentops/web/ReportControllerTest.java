@@ -14,7 +14,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.http.MediaType;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -127,6 +130,36 @@ class ReportControllerTest {
         mvc.perform(get("/api/incidents/404/topology"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(40401));
+    }
+
+    @Test
+    void reviewReturnsUpdatedIncidentView() throws Exception {
+        Incident reviewed = incident(9002L);
+        reviewed.setReviewStatus("accepted");
+        reviewed.setReviewer("console");
+        reviewed.setReviewedAt(LocalDateTime.of(2026, 12, 19, 18, 30));
+        Mockito.when(artifactService.review(9002L, "accepted", null, null)).thenReturn(reviewed);
+
+        mvc.perform(post("/api/incidents/9002/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"accepted\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.incident.reviewStatus").value("accepted"))
+                .andExpect(jsonPath("$.data.incident.reviewer").value("console"))
+                .andExpect(jsonPath("$.data.incident.reviewedAt").value("2026-12-19 18:30:00"));
+    }
+
+    @Test
+    void reviewInvalidDecisionReturns40001() throws Exception {
+        Mockito.when(artifactService.review(9002L, "bogus", null, null))
+                .thenThrow(new IllegalArgumentException("非法复核结论（仅支持 accepted / deviated）: bogus"));
+
+        mvc.perform(post("/api/incidents/9002/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"bogus\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
     }
 
     private Incident incident(long id) {

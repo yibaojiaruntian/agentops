@@ -6,6 +6,7 @@ import { useForensicsStoreSafe } from '@/stores/forensics'
 
 /** 诊断报告；未传 props 时回退到全局取证 store。 */
 const props = defineProps<{ report?: DiagnosisReport | null }>()
+const emit = defineEmits<{ (e: 'select-evidence', id: string): void }>()
 
 const store = useForensicsStoreSafe()
 
@@ -53,20 +54,109 @@ const durationText = computed(() => {
 
 const rootCauseService = computed(() => report.value?.rootCauseService || '')
 
-/** 把根因服务名在正文里高亮出来（不使用 v-html，避免注入风险）。 */
-const explanationParts = computed(() => {
-  const text = report.value?.explanation || ''
-  const svc = rootCauseService.value
-  if (!text) return []
-  if (!svc || !text.includes(svc)) return [{ text, hit: false }]
-  const segments = text.split(svc)
-  const parts: Array<{ text: string; hit: boolean }> = []
-  segments.forEach((seg, i) => {
-    if (seg) parts.push({ text: seg, hit: false })
-    if (i < segments.length - 1) parts.push({ text: svc, hit: true })
-  })
-  return parts
+interface PreviewChip {
+  id: string
+  kind: 'support' | 'rule_out' | 'not_obtained'
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/**
+ * 证据编号胶囊：编号规则与证据账本一致——
+ * 优先用证据接口数据，缺失时由诊断报告回退补号（E01 / X1 / N1）。
+ */
+const evidenceChips = computed<PreviewChip[]>(() => {
+  const list = store?.evidence ?? []
+  if (list.length) {
+    return list.map((item) => ({
+      id: item.id,
+      kind:
+        item.supports === 'rule_out'
+          ? 'rule_out'
+          : item.supports === 'not_obtained'
+            ? 'not_obtained'
+            : 'support'
+    }))
+  }
+  const rep = report.value
+  if (!rep) return []
+  const out: PreviewChip[] = []
+  rep.evidence.forEach((_item, i) => out.push({ id: 'E' + pad2(i + 1), kind: 'support' }))
+  rep.ruledOut.forEach((_item, i) => out.push({ id: 'X' + (i + 1), kind: 'rule_out' }))
+  rep.notObtained.forEach((_item, i) => out.push({ id: 'N' + (i + 1), kind: 'not_obtained' }))
+  return out
 })
+
+type HighlightKind = 'svc' | 'term'
+interface TextPart {
+  text: string
+  hit: boolean
+  kind: HighlightKind | null
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * 把正文按术语切分为普通段与高亮段（不使用 v-html）。
+ * 术语按长度倒序去重，正则一次匹配，不会产生嵌套或重复匹配。
+ */
+function buildParts(text: string, terms: Array<{ term: string; kind: HighlightKind }>): TextPart[] {
+  if (!text) return []
+  const unique: Array<{ term: string; kind: HighlightKind }> = []
+  const seen = new Set<string>()
+  const sorted = [...terms].filter((t) => !!t.term && t.term.length > 0).sort((a, b) => b.term.length - a.term.length)
+  for (const t of sorted) {
+    if (seen.has(t.term)) continue
+    seen.add(t.term)
+    unique.push(t)
+  }
+  if (!unique.length) return [{ text, hit: false, kind: null }]
+
+  const pattern = new RegExp('(' + unique.map((t) => escapeRegExp(t.term)).join('|') + ')', 'g')
+  const kindByTerm = new Map(unique.map((t) => [t.term, t.kind]))
+  const parts: TextPart[] = []
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ text: text.slice(lastIndex, match.index), hit: false, kind: null })
+    }
+    const matched = match[0]
+    parts.push({ text: matched, hit: true, kind: kindByTerm.get(matched) ?? 'term' })
+    lastIndex = match.index + matched.length
+    if (!matched.length) pattern.lastIndex += 1
+  }
+  if (lastIndex < text.length) {
+    parts.push({ text: text.slice(lastIndex), hit: false, kind: null })
+  }
+  return parts.length ? parts : [{ text, hit: false, kind: null }]
+}
+
+/** 需要高亮的术语：根因服务名 + 故障类型中文名/原值。 */
+const highlightTerms = computed<Array<{ term: string; kind: HighlightKind }>>(() => {
+  const rep = report.value
+  if (!rep) return []
+  const terms: Array<{ term: string; kind: HighlightKind }> = []
+  if (rep.rootCauseService) terms.push({ term: rep.rootCauseService, kind: 'svc' })
+  if (rep.faultType) {
+    const label = faultTypeLabel(rep.faultType)
+    if (label && label !== '—') terms.push({ term: label, kind: 'term' })
+    terms.push({ term: rep.faultType, kind: 'term' })
+  }
+  return terms
+})
+
+const explanationParts = computed(() =>
+  buildParts(report.value?.explanation || '', highlightTerms.value)
+)
+
+const nextStepsParts = computed(() =>
+  buildParts(report.value?.nextSteps || '', highlightTerms.value)
+)
 </script>
 
 <template>
@@ -107,11 +197,26 @@ const explanationParts = computed(() => {
           <span>证据 <b>{{ report.evidence.length }}</b> · 排除 <b>{{ report.ruledOut.length }}</b></span>
         </div>
 
+        <div v-if="evidenceChips.length" class="report-ev-refs">
+          <span class="report-ev-refs-label">证据编号</span>
+          <button
+            v-for="chip in evidenceChips"
+            :key="chip.id"
+            type="button"
+            class="ev-ref mono"
+            :class="'ev-ref-' + chip.kind"
+            :data-evidence-ref="chip.id"
+            @click="emit('select-evidence', chip.id)"
+          >
+            {{ chip.id }}
+          </button>
+        </div>
+
         <div class="report-block">
           <div class="report-block-title">Incident Summary <span class="sub">· 事故摘要</span></div>
           <p class="report-explain">
             <template v-for="(part, i) in explanationParts" :key="i">
-              <strong v-if="part.hit" class="hl-svc">{{ part.text }}</strong>
+              <strong v-if="part.hit" :class="part.kind === 'svc' ? 'hl-svc' : 'hl-term'">{{ part.text }}</strong>
               <template v-else>{{ part.text }}</template>
             </template>
           </p>
@@ -128,7 +233,13 @@ const explanationParts = computed(() => {
 
         <div class="report-block">
           <div class="report-block-title">Suggested Next Steps <span class="sub">· 处置建议</span></div>
-          <p class="report-explain">{{ report.nextSteps || '原始诊断产物未包含处置建议字段。' }}</p>
+          <p v-if="report.nextSteps" class="report-explain">
+            <template v-for="(part, i) in nextStepsParts" :key="i">
+              <strong v-if="part.hit" :class="part.kind === 'svc' ? 'hl-svc' : 'hl-term'">{{ part.text }}</strong>
+              <template v-else>{{ part.text }}</template>
+            </template>
+          </p>
+          <p v-else class="report-explain">原始诊断产物未包含处置建议字段。</p>
         </div>
 
         <div class="report-note">

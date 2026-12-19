@@ -7,13 +7,18 @@ import com.ecut.agentops.service.AlertFunnelService;
 import com.ecut.agentops.service.DiagnosisArtifactService;
 import com.ecut.agentops.service.IncidentService;
 import com.ecut.agentops.service.TopologyService;
+import com.ecut.agentops.web.dto.Dto;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -67,6 +72,23 @@ public class ReportController {
             }
         }
         return ApiResponse.ok(topologyService.of(incident, alerted));
+    }
+
+    /** 人工复核请求体。 */
+    public record ReviewRequest(String decision, String note, String reviewer) {
+    }
+
+    /** 提交人工复核（采纳 accepted / 有偏差 deviated + 备注），返回更新后的事故。 */
+    @PostMapping("/incidents/{id}/review")
+    public ApiResponse<Map<String, Object>> review(@PathVariable Long id,
+                                                   @RequestBody(required = false) ReviewRequest req) {
+        Incident updated = artifactService.review(id,
+                req == null ? null : req.decision(),
+                req == null ? null : req.note(),
+                req == null ? null : req.reviewer());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("incident", Dto.IncidentView.of(updated));
+        return ApiResponse.ok(data);
     }
 
     /** 告警漏斗（同簇告警的次生剥离与候选归并）。 */
