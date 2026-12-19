@@ -1,0 +1,113 @@
+package com.ecut.agentops.web;
+
+import com.ecut.agentops.connector.ConnectorService;
+import com.ecut.agentops.connector.Query;
+import com.ecut.agentops.model.DiagnosisStep;
+import com.ecut.agentops.service.DiagnosisRunService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.Map;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** 工具网关与内部回调的接口层测试。 */
+class AgentToolAndInternalControllerTest {
+
+    private final ConnectorService connectorService = Mockito.mock(ConnectorService.class);
+    private final DiagnosisRunService runService = Mockito.mock(DiagnosisRunService.class);
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders
+                .standaloneSetup(new AgentToolController(connectorService),
+                        new InternalRunController(runService))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    void queryMetricsMapsToConnectorCapabilityAndKeepsMockFlag() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_METRICS), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofSeries("prometheus", java.util.List.of(), false));
+
+        mvc.perform(post("/api/agent/tools/query_metrics")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\",\"metric\":\"process_cpu_usage\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.tool").value("query_metrics"))
+                .andExpect(jsonPath("$.data.capability").value(Query.CAP_METRICS))
+                .andExpect(jsonPath("$.data.mock").value(false));
+    }
+
+    @Test
+    void getTraceReturnsMockFlagFromConnector() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofTraces("trace", java.util.List.of(), true));
+
+        mvc.perform(post("/api/agent/tools/get_trace")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mock").value(true));
+    }
+
+    @Test
+    void unknownToolIsRejectedWith40001() throws Exception {
+        mvc.perform(post("/api/agent/tools/no_such_tool")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test
+    void stepCallbackRequiresToken() throws Exception {
+        Mockito.doThrow(new BusinessException(ErrorCode.AUTH_UNAUTHORIZED, "内部令牌校验失败"))
+                .when(runService).recordStep(Mockito.eq(1L), Mockito.isNull(), Mockito.any());
+
+        mvc.perform(post("/api/internal/runs/1/steps")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"round\":1,\"title\":\"t\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    void stepCallbackWithTokenReturnsStepId() throws Exception {
+        DiagnosisStep saved = new DiagnosisStep();
+        saved.setId(77L);
+        saved.setRound(1);
+        Mockito.when(runService.recordStep(Mockito.eq(1L), Mockito.eq("tok"), Mockito.any()))
+                .thenReturn(saved);
+
+        mvc.perform(post("/api/internal/runs/1/steps")
+                        .header("X-Internal-Token", "tok")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"round\":1,\"title\":\"t\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.stepId").value(77))
+                .andExpect(jsonPath("$.data.round").value(1));
+    }
+
+    @Test
+    void completeCallbackReturnsResult() throws Exception {
+        Mockito.when(runService.complete(Mockito.eq(1L), Mockito.eq("tok"), Mockito.any()))
+                .thenReturn(Map.of("taskId", 1, "status", "COMPLETED"));
+
+        mvc.perform(post("/api/internal/runs/1/complete")
+                        .header("X-Internal-Token", "tok")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+    }
+}

@@ -36,8 +36,9 @@ def default_config_dir() -> Path:
         p = Path(env)
         return p.parent if p.is_file() else p
     src = Path(__file__).resolve()
-    # apps/agent/src/agentops_agent/config.py -> repo root
-    return src.parents[3] / "config"
+    # apps/agent/src/agentops_agent/config.py -> parents[4] = 仓库根（agentops/）
+    # parents: [0]=agentops_agent [1]=src [2]=agent [3]=apps [4]=agentops
+    return src.parents[4] / "config"
 
 
 class Config:
@@ -64,5 +65,12 @@ class Config:
         return cur if isinstance(cur, int) else default
 
     def llm_configured(self) -> bool:
-        key = self.text("llm.apiKey", "")
-        return bool(key) and PLACEHOLDER_MARK not in key
+        """LLM 是否可用：配置了 llm.apiKey，或在环境变量 / .env 里能找到密钥。"""
+        key = self.text("llm.apiKey", "").strip()
+        if key and PLACEHOLDER_MARK not in key and key != "***":
+            return True
+        from agentops_agent.llm_client import read_api_key
+
+        env_name = self.text("llm.apiKeyEnv", "DEEPSEEK_API_KEY")
+        env_file = self.text("llm.envFile", "D:/item/ops-agent/.env")
+        return bool(read_api_key(env_file, env_name))

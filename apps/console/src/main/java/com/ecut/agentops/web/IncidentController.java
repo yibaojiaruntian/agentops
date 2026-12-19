@@ -6,6 +6,7 @@ import com.ecut.agentops.model.IncidentSource;
 import com.ecut.agentops.model.IncidentStatus;
 import com.ecut.agentops.model.Severity;
 import com.ecut.agentops.service.AlertFingerprint;
+import com.ecut.agentops.service.DiagnosisRunService;
 import com.ecut.agentops.service.IncidentService;
 import com.ecut.agentops.web.dto.Dto;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,9 +27,12 @@ import java.util.Map;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final DiagnosisRunService diagnosisRunService;
 
-    public IncidentController(IncidentService incidentService) {
+    public IncidentController(IncidentService incidentService,
+                              DiagnosisRunService diagnosisRunService) {
         this.incidentService = incidentService;
+        this.diagnosisRunService = diagnosisRunService;
     }
 
     /** 手动录入请求体。 */
@@ -117,14 +121,20 @@ public class IncidentController {
         return ApiResponse.ok(Dto.IncidentView.of(incident));
     }
 
-    /** 建诊断任务（调用 Python 属 M3）。 */
+    /**
+     * 提交诊断：建任务并派发到 Python 诊断引擎（M3）。
+     *
+     * <p>Python 不可达时任务与事故置 FAILED 并记录错误；此时返回带 error 的任务视图，
+     * 由调用方根据 status=FAILED 判断失败。
+     */
     @PostMapping("/incidents/{id}/diagnoses")
     public ApiResponse<Dto.TaskView> createTask(@PathVariable Long id, @RequestBody(required = false) CreateTaskRequest req) {
-        String method = req == null || req.method() == null ? "llm" : req.method();
+        String method = req == null || req.method() == null ? "agent" : req.method();
         if (!DiagnosisMethod.isValid(method)) {
             throw new IllegalArgumentException("非法诊断方法: " + method);
         }
-        return ApiResponse.ok(Dto.TaskView.of(
-                incidentService.createTask(id, DiagnosisMethod.parse(method.toLowerCase()))));
+        DiagnosisRunService.DispatchOutcome outcome = diagnosisRunService.submit(
+                id, DiagnosisMethod.parse(method.toLowerCase()));
+        return ApiResponse.ok(Dto.TaskView.of(outcome.task()));
     }
 }

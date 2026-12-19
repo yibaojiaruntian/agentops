@@ -194,6 +194,72 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 导入后应得到：`incident` 4 条、`alert` 4 条、`diagnosis_report` 1 条、`evidence` 8 条、`diagnosis_step` 5 条。
 
 > **诚实性约定（硬约束）**：种子数据只写真实产物里存在的字段。真实报告产物只有 `verdict` / `confidence` / `root_cause_service` / `fault_type` / `evidence` / `ruled_out` / `not_obtained` / `explanation` 八个字段，**没有 `next_steps`**，因此种子的 `next_steps` 为 NULL，前端如实显示「原始诊断产物未包含处置建议字段」。同理，真实告警负载没有 `severity` 字段，事故严重级别按系统自身默认（`medium`）填充，`urgency` / `priority` 留空。绝不手工补写内容让历史报告看起来比真实产物更完整。
+
+## 诊断链路（M3 Agent 工具调用闭环）
+
+一次诊断由 Java 控制台编排、Python 诊断引擎执行、以工具调用循环取证，全链路不依赖 MQ/Redis：
+
+```
+POST /api/incidents/{id}/diagnoses
+        │  Java: 建 diagnosis_task(PENDING) → 事故 INVESTIGATING → 调 Python
+        ▼
+Python POST /diagnose  (后台线程执行)
+        │  messages 数组 + tools 循环：决策 → 执行工具 → 观察入账 → 再决策 → JSON 结论
+        │  工具 → Java 工具网关 POST /api/agent/tools/{tool} → ConnectorService.query(capability)
+        ▼
+回调 Java  POST /api/internal/runs/{taskId}/steps      每轮一条步骤（origin=agent）
+            POST /api/internal/runs/{taskId}/complete   报告 + 证据 + 事故摘要/状态收敛
+```
+
+### 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/incidents/{id}/diagnoses` | 提交诊断（`{"method":"agent"}`），建任务并派发到 Python；Python 不可达时任务与事故置 FAILED 并记录错误 |
+| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` → 连接器能力查询，保留 `mock` 标注 |
+| POST | `/api/internal/runs/{taskId}/steps` | 内部回调：写一步调查步骤（需头 `X-Internal-Token`） |
+| POST | `/api/internal/runs/{taskId}/complete` | 内部回调：落库报告/证据、更新事故摘要与状态、任务 COMPLETED/FAILED（重复回调幂等） |
+| POST | `/api/agent` 的 `GET /diagnose/{taskId}`（Python 8000） | 查询 Python 侧任务状态（`taskId` 或提交返回的 `traceId`） |
+
+### 内部令牌与密钥
+
+- **一次性内部令牌**：Java 每次派发时生成随机令牌，随请求下发 Python；Python 回调在 `X-Internal-Token` 头原样带回，Java 校验令牌与任务匹配，不匹配/缺失返回 40101。令牌存在内存映射（任务 id → 令牌），服务重启后丢失，未完成任务的回调会被拒绝。
+- **LLM 密钥**：读取顺序为 配置 `llm.apiKey` → 环境变量 `llm.apiKeyEnv`（默认 `DEEPSEEK_API_KEY`）→ `.env` 文件 `llm.envFile`（默认 `D:/item/ops-agent/.env`）。密钥不写入代码、日志、数据库或接口返回。
+- **预算**：`llm.maxBudgetYuanPerRun`（默认 0.08 元）为单任务累计费用上限，按 DeepSeek 官方价目表（空闲/高峰双档）估算；调用后越线也立即停止并降级 `abstain`。`agent.maxRounds`（默认 5）限制工具调用轮数。
+
+### 工具集
+
+| 工具 | 数据源 | 说明 |
+| --- | --- | --- |
+| `query_metrics` | Prometheus（经 Java 工具网关） | 返回**摘要化**时序：first/last/min/max/mean + 首尾点（不返回完整序列） |
+| `query_logs` | 日志文件（经 Java 工具网关） | 返回 matchCount + 前 3 条样本 |
+| `get_service_state` / `get_trace` / `get_deploy_history` | 无（骨架） | 返回 Mock 结构并标 `mock: true` |
+
+### 输出契约
+
+`verdict ∈ {likely, possible, unlikely, abstain}`；`confidence ∈ {strong, moderate, weak}`；
+`fault_type ∈ {cpu, memory, network, mq, slow_sql, disk, exception}`（旧口径 `oomkilled/net_loss/net_delay/mem/mq_block` 归一化到上面集合）。
+非法 JSON 或非法枚举降级 `abstain` 并在报告 explanation 说明原因。
+
+### 标签隔离
+
+上下文只由事故字段、原始告警与工具观察拼装；发起第一次模型调用前对**外部上下文**（不含我们自己的 system 提示词）做泄漏词自检（`label.json` / `root_cause_type` / 注入参数等），命中即拒绝发起模型调用。
+
+### 手动触发与观察
+
+```powershell
+# 触发一次诊断（三端需已启动：Java 8088、Python 8000）
+$res = Invoke-WebRequest -Uri 'http://127.0.0.1:8088/api/incidents/9003/diagnoses' `
+  -Method Post -ContentType 'application/json' -Body '{"method":"agent"}' -UseBasicParsing
+$res.Content
+# 等待完成后查看报告 / 步骤 / 证据
+(Invoke-WebRequest 'http://127.0.0.1:8088/api/incidents/9003/report' -UseBasicParsing).Content
+(Invoke-WebRequest 'http://127.0.0.1:8088/api/incidents/9003/steps' -UseBasicParsing).Content
+(Invoke-WebRequest 'http://127.0.0.1:8088/api/incidents/9003/evidence' -UseBasicParsing).Content
+```
+
+> **注意**：JDK `HttpClient` 默认会尝试 h2c 升级，Python uvicorn 的 h11 解析器会拒收（表现为 400 空 body）；`AgentClient` 已显式固定 HTTP/1.1，改动时勿去掉。
+
 ## 质量门禁
 
 在 `agentops/` 下执行：
@@ -233,4 +299,5 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`m0-foundation`（M0 脚手架与约定，规格已发布到 `openspec/specs/`）。
 已完成：`m1-incident-domain`（M1 事故域 + 告警接入）、`m2-connector-layer`（M2 连接器抽象 + 数据源接入，规格已发布为 `connector-registry` 与 `datasource-query`）。
 已完成：`m2-5-forensics-view`（M2.5 诊断产物底座 + 取证视图，规格已发布为 `diagnosis-artifacts` 与 `incident-forensics`）。
-当前 change：无（下一步 M3：Agent 工具调用闭环）。
+已完成：`m3-agent-loop`（M3 Agent 工具调用闭环 + 诊断编排，规格 `agent-tool-loop` 与 `diagnosis-orchestration`）。
+当前 change：无（下一步 M4：RCA 时间线 + 报告生成 + 前端对接）。

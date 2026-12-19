@@ -21,8 +21,14 @@
   "llm": {
     "baseUrl": "https://api.deepseek.com",
     "model": "deepseek-chat",
+    "agentModel": "deepseek-chat",
     "apiKey": "",
+    "apiKeyEnv": "DEEPSEEK_API_KEY",
+    "envFile": "D:/item/ops-agent/.env",
     "maxBudgetYuanPerRun": 0.08
+  },
+  "agent": {
+    "maxRounds": 5
   },
   "datasources": {
     "prometheus": {

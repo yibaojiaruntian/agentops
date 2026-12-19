@@ -37,9 +37,13 @@ def test_config_deep_merge(tmp_path):
     assert cfg.llm_configured() is True
 
 
-def test_placeholder_api_key_not_configured(tmp_path):
+def test_placeholder_api_key_not_configured(tmp_path, monkeypatch):
+    # 隔离：不读开发机真实的 .env 与进程环境变量
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     (tmp_path / "project.template.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "user.project.json").write_text(
-        '{"llm":{"apiKey":"在这里填你的 key"}}', encoding="utf-8"
-    )
+    import json
+
+    (tmp_path / "user.project.json").write_text(json.dumps({
+        "llm": {"apiKey": "在这里填你的 key", "envFile": str(tmp_path / "nope.env")},
+    }, ensure_ascii=False), encoding="utf-8")
     assert Config(tmp_path).llm_configured() is False

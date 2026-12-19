@@ -20,5 +20,11 @@ public interface DiagnosisTaskMapper {
                      @Param("status") DiagnosisTaskStatus status,
                      @Param("updatedAt") java.time.LocalDateTime updatedAt);
 
+    /** 更新任务的外部引用与错误信息（派发/失败时写）。 */
+    int updateExternalRef(@Param("id") Long id,
+                          @Param("externalRef") String externalRef,
+                          @Param("error") String error,
+                          @Param("updatedAt") java.time.LocalDateTime updatedAt);
+
     long count();
 }

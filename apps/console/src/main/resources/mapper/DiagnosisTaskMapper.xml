@@ -38,6 +38,12 @@
     UPDATE diagnosis_task SET status = #{status}, updated_at = #{updatedAt} WHERE id = #{id}
   </update>
 
+  <update id="updateExternalRef">
+    UPDATE diagnosis_task
+    SET external_ref = #{externalRef}, error = #{error}, updated_at = #{updatedAt}
+    WHERE id = #{id}
+  </update>
+
   <select id="count" resultType="long">
     SELECT COUNT(*) FROM diagnosis_task
   </select>
