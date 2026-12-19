@@ -284,9 +284,14 @@ $res.Content
 ### 通知（告警 → 飞书卡片 → 通知记录）
 
 - **触发点**：告警接入创建**新事故**且告警为 firing 时触发一次通知；同指纹/同服务合并到已有事故、resolved 告警均不重复通知。
-- **已配置飞书 Webhook**（`notify.feishuWebhook` 非空）：真实 POST 飞书交互卡片，标题 `Investigation Started`，正文含告警标题、来源、严重度、服务、开始时间、状态，附「查看事故」按钮（`server.frontendBaseUrl` + `/incidents/{id}`）。HTTP 2xx 且飞书返回码为 0 记 `channel=feishu, status=sent`，否则 `status=failed`（发送异常吞掉并 warn，不影响告警入库）。
-- **未配置 Webhook（诚实降级）**：不发起任何网络请求，记录 `channel=mock, receiver=mock, status=mock`，不伪装为已发送。
-- **密钥边界**：Webhook 地址只从配置读取，不写入数据库、日志、响应或测试夹具；通知记录中的 `receiver` 在真实发送时为 `feishu-webhook`，不存 URL。
+- **渠道优先级**：飞书自建应用（appId + appSecret + chatId 齐全）→ 飞书自定义机器人 Webhook → mock；一次通知只走一个渠道，自建应用失败不会回退 Webhook。
+- **飞书自建应用（推荐，群聊 + @ 负责人）**：配置环境变量 `FEISHU_APP_ID` / `FEISHU_APP_SECRET` / `FEISHU_CHAT_ID`，或 `config/user.project.json`（gitignore）中的 `notify.feishu.appId` / `appSecret` / `chatId`（环境变量优先；空值与含「在这里填」的占位符视为未配置）。发送流程：POST `/auth/v3/tenant_access_token/internal` 换票并缓存（按 `expire` 提前 300 秒刷新）→ POST `/im/v1/messages?receive_id_type=chat_id`，body 为 `{receive_id, msg_type:"interactive", content:"<卡片 JSON 字符串>"}`。自建应用需开启机器人能力、被拉入目标群并具备以应用身份发消息权限（如 `im:message:send_as_bot`）。`chat_id` 可在飞书开放平台或 nami-study 的 `list_chats` 获取。
+- **群聊 @ 负责人**：`notify.feishu.owners` 按服务名映射 open_id 数组，未命中或为空时回退 `notify.feishu.oncallOpenIds`；卡片 lark_md 正文前追加 `<at id=ou_xxx></at> 请关注本次告警`，未配置任何 open_id 时不 @ 任何人。open_id 可在飞书开放平台/群成员接口或机器人事件日志中获取。
+- **配置示例（`config/user.project.json`，勿提交密钥）**：`notify.feishu` 支持 `appId` / `appSecret` / `chatId` / `oncallOpenIds` / `owners`，例如 `owners: {"product-service": ["ou_xxx"]}`、`oncallOpenIds: ["ou_xxx"]`。模板只保留空占位，密钥建议放环境变量。
+- **飞书 Webhook（兼容保留）**：`notify.feishuWebhook` 非空且未启用完整自建应用时，真实 POST 飞书交互卡片，标题 `Investigation Started`，正文含告警标题、来源、严重度、服务、开始时间、状态，附「查看事故」按钮（`server.frontendBaseUrl` + `/incidents/{id}`）。
+- **状态落库**：发送成功记 `channel=feishu, status=sent`；HTTP 失败、飞书返回码非 0、换票失败或异常记 `status=failed`（异常吞掉并 warn，不影响告警入库）。自建应用接收方记 `feishu-chat:{chatId}`，Webhook 记 `feishu-webhook`。
+- **未配置任何渠道（诚实降级）**：不发起任何网络请求，记录 `channel=mock, receiver=mock, status=mock`，不伪装为已发送。
+- **密钥边界**：Webhook 地址、应用密钥与 `tenant_access_token` 只从配置/环境变量读取，不写入数据库、日志、接口响应或测试夹具。
 - **查询与页面**：`GET /api/notifications?incidentId=` 返回统一信封 `{notifications}`；前端「通知记录」页展示状态/渠道标签、标题、事故跳转、接收方与尝试时间，mock 记录显式提示「未真实发送」与顶部 Mock 横幅，覆盖加载态、空态、错误态。
 
 ### 评测框架（`agentops_agent.eval`）

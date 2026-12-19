@@ -40,7 +40,14 @@
     }
   },
   "notify": {
-    "feishuWebhook": ""
+    "feishuWebhook": "",
+    "feishu": {
+      "appId": "",
+      "appSecret": "",
+      "chatId": "",
+      "oncallOpenIds": [],
+      "owners": {}
+    }
   },
   "samples": {
     "evalRoots": [

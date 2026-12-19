@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * 项目配置：读取 config/project.template.json，再以 config/user.project.json 递归深合并。
@@ -24,10 +25,11 @@ public class ProjectConfig {
     private final JsonNode merged;
     private final Path templatePath;
     private final Path userPath;
+    private final Function<String, String> envLookup;
 
     @Autowired
     public ProjectConfig(@Value("${agentops.config:}") String configuredPath) {
-        this(resolveConfigDir(configuredPath));
+        this(resolveConfigDir(configuredPath), System::getenv);
     }
 
     /** 解析配置目录：参数可以是 user.project.json 文件路径，也可以是 config 目录。 */
@@ -51,8 +53,13 @@ public class ProjectConfig {
     }
 
     public ProjectConfig(Path configDir) {
+        this(configDir, System::getenv);
+    }
+
+    ProjectConfig(Path configDir, Function<String, String> envLookup) {
         this.templatePath = configDir.resolve("project.template.json");
         this.userPath = configDir.resolve("user.project.json");
+        this.envLookup = envLookup == null ? name -> null : envLookup;
         ObjectMapper mapper = new ObjectMapper();
         JsonNode base = readJson(mapper, templatePath);
         JsonNode user = readJson(mapper, userPath);
@@ -117,13 +124,77 @@ public class ProjectConfig {
     public String consoleBaseUrl() { return text("server.consoleBaseUrl", "http://localhost:8088"); }
     public String frontendBaseUrl() { return text("server.frontendBaseUrl", "http://localhost:5173"); }
 
-    /** 飞书 Webhook：空值或占位符视为未配置（返回 null），不落库不打印。 */
-    public String feishuWebhook() {
-        String v = text("notify.feishuWebhook", "");
+    /** 空值、空白或模板占位符视为未配置，返回 null。 */
+    private static String clean(String v) {
         if (v == null) return null;
         v = v.trim();
         if (v.isEmpty() || v.contains("在这里填")) return null;
         return v;
+    }
+
+    private String envOrConfig(String envName, String path) {
+        String fromEnv = clean(envLookup.apply(envName));
+        if (fromEnv != null) return fromEnv;
+        return clean(text(path, ""));
+    }
+
+    /** 飞书 Webhook：空值或占位符视为未配置（返回 null），不落库不打印。 */
+    public String feishuWebhook() {
+        return clean(text("notify.feishuWebhook", ""));
+    }
+
+    /** 飞书自建应用凭证：优先环境变量 FEISHU_APP_ID / FEISHU_APP_SECRET，再回退配置项。 */
+    public String feishuAppId() {
+        return envOrConfig("FEISHU_APP_ID", "notify.feishu.appId");
+    }
+
+    public String feishuAppSecret() {
+        return envOrConfig("FEISHU_APP_SECRET", "notify.feishu.appSecret");
+    }
+
+    /** 目标群 chatId（oc_...）：优先环境变量 FEISHU_CHAT_ID，再回退 notify.feishu.chatId。 */
+    public String feishuChatId() {
+        return envOrConfig("FEISHU_CHAT_ID", "notify.feishu.chatId");
+    }
+
+    /**
+     * 按事故服务选择要 @ 的负责人 open_id：优先 notify.feishu.owners[service]，
+     * 未命中或为空时回退 notify.feishu.oncallOpenIds。只保留安全字符并去重。
+     */
+    public List<String> feishuMentionOpenIds(String serviceName) {
+        List<String> owners = new ArrayList<>();
+        JsonNode ownersNode = at("notify.feishu.owners");
+        if (serviceName != null && !serviceName.isBlank()
+                && ownersNode.isObject() && ownersNode.has(serviceName)) {
+            addOpenIds(ownersNode.get(serviceName), owners);
+        }
+        List<String> out = sanitizeOpenIds(owners);
+        if (out.isEmpty()) {
+            List<String> oncall = new ArrayList<>();
+            addOpenIds(at("notify.feishu.oncallOpenIds"), oncall);
+            out = sanitizeOpenIds(oncall);
+        }
+        return out;
+    }
+
+    private static List<String> sanitizeOpenIds(List<String> raw) {
+        return raw.stream()
+                .filter(v -> v != null)
+                .map(String::trim)
+                .filter(v -> v.matches("[A-Za-z0-9_-]{1,128}"))
+                .distinct()
+                .toList();
+    }
+
+    private static void addOpenIds(JsonNode node, List<String> out) {
+        if (node == null) return;
+        if (node.isArray()) {
+            for (JsonNode item : node) {
+                if (item.isTextual()) out.add(item.asText());
+            }
+        } else if (node.isTextual()) {
+            out.add(node.asText());
+        }
     }
 
     /** 读取字符串数组配置；不存在或非数组返回空列表。 */

@@ -90,7 +90,7 @@ describe('NotificationsPage 通知记录', () => {
     expect(text).toContain('feishu-webhook')
     expect(text).toContain('2026-12-19T10:00:00')
     expect(text).toContain('存在 Mock 通知')
-    expect(text).toContain('未配置飞书 Webhook')
+    expect(text).toContain('未配置飞书通知渠道')
 
     // 三条记录各有一行事故跳转按钮
     const buttons = wrapper.findAll('button').map((b) => b.text())

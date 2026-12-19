@@ -48,7 +48,7 @@ public class BuiltinConnectors {
                         "仓库与配置变更历史（v1 为 Mock，不对接真实账号）", "{}"),
                 new Definition("通知渠道", Connector.CATEGORY_COMMUNICATION, "Feishu",
                         Connector.STATUS_MOCK, "feishu",
-                        "飞书 Webhook 通知：配置 notify.feishuWebhook 后真实推送卡片，未配置时通知记录为 mock", "{}")
+                        "飞书通知：配置自建应用凭证与群 chatId（FEISHU_APP_ID/FEISHU_APP_SECRET/FEISHU_CHAT_ID 或 notify.feishu.*）后向群聊推送卡片并 @ 负责人；未配置自建应用时可回退 notify.feishuWebhook；都未配置时通知记录为 mock", "{}")
         );
     }
 }

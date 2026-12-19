@@ -7,9 +7,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectConfigTest {
@@ -58,5 +61,65 @@ class ProjectConfigTest {
                 "{\"mysql\":{\"password\":\"在这里填你本机 MySQL8 的 root 密码\"}}");
         ProjectConfig cfg = new ProjectConfig(tmp);
         assertFalse(cfg.isMysqlPasswordConfigured());
+    }
+
+    @Test
+    void readsFeishuAppConfigAndMentionMapping() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {
+                  "notify": {
+                    "feishuWebhook": " 在这里填 Webhook ",
+                    "feishu": {
+                      "appId": "cli_app",
+                      "appSecret": "app_secret_value",
+                      "chatId": "oc_group_1",
+                      "oncallOpenIds": ["ou_oncall", "bad id"],
+                      "owners": {
+                        "order-service": ["ou_order", "ou_order", "<bad>"],
+                        "payment-service": ["bad id"]
+                      }
+                    }
+                  }
+                }
+                """);
+        ProjectConfig cfg = new ProjectConfig(tmp, name -> null);
+        assertEquals("cli_app", cfg.feishuAppId());
+        assertEquals("app_secret_value", cfg.feishuAppSecret());
+        assertEquals("oc_group_1", cfg.feishuChatId());
+        assertNull(cfg.feishuWebhook());
+        assertEquals(List.of("ou_order"), cfg.feishuMentionOpenIds("order-service"));
+        // 服务映射全部非法时回退 oncallOpenIds，并过滤非法值
+        assertEquals(List.of("ou_oncall"), cfg.feishuMentionOpenIds("payment-service"));
+        assertEquals(List.of("ou_oncall"), cfg.feishuMentionOpenIds("unknown-service"));
+    }
+
+    @Test
+    void envOverridesFeishuConfig() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {"notify":{"feishu":{"appId":"cfg-app","appSecret":"cfg-secret","chatId":"oc_cfg"}}}
+                """);
+        Map<String, String> env = Map.of(
+                "FEISHU_APP_ID", "env-app",
+                "FEISHU_APP_SECRET", "env-secret",
+                "FEISHU_CHAT_ID", "oc_env");
+        ProjectConfig cfg = new ProjectConfig(tmp, env::get);
+        assertEquals("env-app", cfg.feishuAppId());
+        assertEquals("env-secret", cfg.feishuAppSecret());
+        assertEquals("oc_env", cfg.feishuChatId());
+    }
+
+    @Test
+    void blankOrPlaceholderFeishuConfigCountsAsUnconfigured() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {"notify":{"feishu":{"appId":"在这里填 App ID","appSecret":"","chatId":"   ","oncallOpenIds":[]}}}
+                """);
+        ProjectConfig cfg = new ProjectConfig(tmp, name -> "");
+        assertNull(cfg.feishuAppId());
+        assertNull(cfg.feishuAppSecret());
+        assertNull(cfg.feishuChatId());
+        assertTrue(cfg.feishuMentionOpenIds("order-service").isEmpty());
     }
 }

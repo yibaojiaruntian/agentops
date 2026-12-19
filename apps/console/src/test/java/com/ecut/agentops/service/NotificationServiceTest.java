@@ -22,12 +22,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 通知服务单元测试：未配置 mock、发送成功、发送失败、异常与不外泄 Webhook。 */
+/** 通知服务单元测试：mock、自建应用、Webhook、发送失败与凭证不外泄。 */
 class NotificationServiceTest {
 
     private NotificationMapper mapper;
     private ProjectConfig config;
     private FeishuCardSender sender;
+    private FeishuAppCardSender appSender;
     private NotificationService service;
 
     private Incident incident() {
@@ -56,8 +57,9 @@ class NotificationServiceTest {
         mapper = Mockito.mock(NotificationMapper.class);
         config = Mockito.mock(ProjectConfig.class);
         sender = Mockito.mock(FeishuCardSender.class);
+        appSender = Mockito.mock(FeishuAppCardSender.class);
         Mockito.when(config.frontendBaseUrl()).thenReturn("http://localhost:5173/");
-        service = new NotificationService(mapper, config, sender);
+        service = new NotificationService(mapper, config, sender, appSender);
     }
 
     private Notification captured() {
@@ -82,7 +84,7 @@ class NotificationServiceTest {
         assertTrue(n.getContent().contains("HighCPU"));
         assertTrue(n.getContent().contains("alertmanager"));
         assertTrue(n.getContent().contains("product-service"));
-        Mockito.verifyNoInteractions(sender);
+        Mockito.verifyNoInteractions(sender, appSender);
     }
 
     @Test
@@ -102,6 +104,7 @@ class NotificationServiceTest {
         // Webhook 地址不得出现在落库字段中
         assertFalse(n.getContent().contains("secret-token"));
         assertFalse(n.getReceiver().contains("secret-token"));
+        Mockito.verifyNoInteractions(appSender);
 
         ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
         Mockito.verify(sender).send(Mockito.eq(webhook), payloadCaptor.capture());
@@ -116,6 +119,89 @@ class NotificationServiceTest {
         Map<String, Object> action = elements.get(1);
         List<Map<String, Object>> actions = (List<Map<String, Object>>) action.get("actions");
         assertEquals("http://localhost:5173/incidents/42", actions.get(0).get("url"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void configuredAppSendsCardToChatWithMentionsAndIgnoresWebhook() {
+        Mockito.when(config.feishuAppId()).thenReturn("cli_app");
+        Mockito.when(config.feishuAppSecret()).thenReturn("app-secret-value");
+        Mockito.when(config.feishuChatId()).thenReturn("oc_group_123");
+        Mockito.when(config.feishuWebhook()).thenReturn("https://open.feishu.cn/open-apis/bot/v2/hook/secret-token-xyz");
+        Mockito.when(config.feishuMentionOpenIds("product-service")).thenReturn(List.of("ou_owner_1"));
+        Mockito.when(appSender.sendCard(Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.anyMap()))
+                .thenReturn(new FeishuAppCardSender.SendResult(true, "HTTP 200 code=0"));
+
+        service.notifyIncidentStarted(incident(), alert());
+
+        Notification n = captured();
+        assertEquals("feishu", n.getChannel());
+        assertEquals("feishu-chat:oc_group_123", n.getReceiver());
+        assertEquals("sent", n.getStatus());
+        assertFalse(n.getContent().contains("<at"));
+        assertFalse(n.getContent().contains("app-secret-value"));
+        assertFalse(n.getReceiver().contains("app-secret-value"));
+        Mockito.verifyNoInteractions(sender);
+
+        ArgumentCaptor<Map<String, Object>> cardCaptor = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(appSender).sendCard(
+                Mockito.eq("cli_app"), Mockito.eq("app-secret-value"), Mockito.eq("oc_group_123"), cardCaptor.capture());
+        String cardJson = String.valueOf(cardCaptor.getValue());
+        assertTrue(cardJson.contains("<at id=ou_owner_1></at>"));
+        assertTrue(cardJson.contains("http://localhost:5173/incidents/42"));
+        assertFalse(cardJson.contains("app-secret-value"));
+    }
+
+    @Test
+    void appFailureMarksFailedWithoutFallbackToWebhook() {
+        Mockito.when(config.feishuAppId()).thenReturn("cli_app");
+        Mockito.when(config.feishuAppSecret()).thenReturn("app-secret-value");
+        Mockito.when(config.feishuChatId()).thenReturn("oc_group_123");
+        Mockito.when(config.feishuWebhook()).thenReturn("https://open.feishu.cn/open-apis/bot/v2/hook/t");
+        Mockito.when(appSender.sendCard(Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.anyMap()))
+                .thenReturn(new FeishuAppCardSender.SendResult(false, "HTTP 200 code=230002"));
+
+        service.notifyIncidentStarted(incident(), alert());
+
+        Notification n = captured();
+        assertEquals("feishu", n.getChannel());
+        assertEquals("feishu-chat:oc_group_123", n.getReceiver());
+        assertEquals("failed", n.getStatus());
+        Mockito.verifyNoInteractions(sender);
+    }
+
+    @Test
+    void appSenderExceptionIsSwallowedAndMarkedFailed() {
+        Mockito.when(config.feishuAppId()).thenReturn("cli_app");
+        Mockito.when(config.feishuAppSecret()).thenReturn("app-secret-value");
+        Mockito.when(config.feishuChatId()).thenReturn("oc_group_123");
+        Mockito.when(appSender.sendCard(Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.anyMap()))
+                .thenThrow(new RuntimeException("boom"));
+
+        service.notifyIncidentStarted(incident(), alert());
+
+        Notification n = captured();
+        assertEquals("feishu-chat:oc_group_123", n.getReceiver());
+        assertEquals("failed", n.getStatus());
+    }
+
+    @Test
+    void incompleteAppConfigFallsBackToWebhook() {
+        String webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/t";
+        Mockito.when(config.feishuAppId()).thenReturn("cli_app");
+        Mockito.when(config.feishuAppSecret()).thenReturn(null);
+        Mockito.when(config.feishuChatId()).thenReturn("oc_group_123");
+        Mockito.when(config.feishuWebhook()).thenReturn(webhook);
+        Mockito.when(sender.send(Mockito.eq(webhook), Mockito.anyMap()))
+                .thenReturn(new FeishuCardSender.SendResult(true, "HTTP 200 code=0"));
+
+        service.notifyIncidentStarted(incident(), alert());
+
+        Notification n = captured();
+        assertEquals("feishu", n.getChannel());
+        assertEquals("feishu-webhook", n.getReceiver());
+        assertEquals("sent", n.getStatus());
+        Mockito.verifyNoInteractions(appSender);
     }
 
     @Test
@@ -152,5 +238,15 @@ class NotificationServiceTest {
             assertTrue(card.text().contains(expected), "missing " + expected + " in " + card.text());
         }
         assertTrue(String.valueOf(card.payload()).contains("http://localhost:5173/incidents/42"));
+        assertFalse(String.valueOf(card.payload()).contains("<at "));
+    }
+
+    @Test
+    void cardWithMentionsAddsAtTagButKeepsPlainText() {
+        FeishuCardBuilder.Card card = FeishuCardBuilder.build(
+                incident(), alert(), "http://localhost:5173", List.of("ou_owner_1"));
+        assertTrue(String.valueOf(card.card()).contains("<at id=ou_owner_1></at>"));
+        assertTrue(String.valueOf(card.payload()).contains("<at id=ou_owner_1></at>"));
+        assertFalse(card.text().contains("<at"));
     }
 }

@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 飞书通知卡片构造（规格 11.6）：Investigation Started 标题 + 告警标题 / 来源 / 严重度 / 服务 /
@@ -20,11 +22,15 @@ public final class FeishuCardBuilder {
     private FeishuCardBuilder() {
     }
 
-    /** title 为卡片标题，text 为纯文本内容（落库展示），payload 为飞书交互卡片请求体。 */
-    public record Card(String title, String text, Map<String, Object> payload) {
+    /** title 为卡片标题，text 为纯文本内容（落库展示），payload 为 Webhook 请求体，card 为卡片本体。 */
+    public record Card(String title, String text, Map<String, Object> payload, Map<String, Object> card) {
     }
 
     public static Card build(Incident incident, Alert alert, String frontendBaseUrl) {
+        return build(incident, alert, frontendBaseUrl, List.of());
+    }
+
+    public static Card build(Incident incident, Alert alert, String frontendBaseUrl, List<String> mentionOpenIds) {
         LocalDateTime startedAt = incident.getStartedAt() != null
                 ? incident.getStartedAt()
                 : (alert == null ? null : alert.getReceivedAt());
@@ -52,7 +58,7 @@ public final class FeishuCardBuilder {
 
         Map<String, Object> divText = new LinkedHashMap<>();
         divText.put("tag", "lark_md");
-        divText.put("content", text);
+        divText.put("content", withMentions(text, mentionOpenIds));
 
         Map<String, Object> div = new LinkedHashMap<>();
         div.put("tag", "div");
@@ -84,7 +90,27 @@ public final class FeishuCardBuilder {
         payload.put("msg_type", "interactive");
         payload.put("card", card);
 
-        return new Card(TITLE, text, payload);
+        return new Card(TITLE, text, payload, card);
+    }
+
+    /** 在卡片正文前追加负责人 @ 提醒；Card.text 仍保持纯文本，不写入 @ 标记。 */
+    private static String withMentions(String text, List<String> mentionOpenIds) {
+        if (mentionOpenIds == null || mentionOpenIds.isEmpty()) {
+            return text;
+        }
+        List<String> ids = mentionOpenIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> id.matches("[A-Za-z0-9_-]{1,128}"))
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return text;
+        }
+        String at = ids.stream()
+                .map(id -> "<at id=" + id + "></at>")
+                .collect(Collectors.joining(" "));
+        return at + " 请关注本次告警\n" + text;
     }
 
     private static String headerColor(Incident incident) {

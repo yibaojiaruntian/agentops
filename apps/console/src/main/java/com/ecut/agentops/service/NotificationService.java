@@ -16,8 +16,9 @@ import java.util.List;
 
 /**
  * 通知服务：新事故触发 Investigation Started 通知卡片。
- * 已配置飞书 Webhook → 真实 POST（成功 sent / 失败 failed）；未配置 → 不发起请求，诚实落 mock。
- * Webhook 地址只在发送时从配置读取，不写入数据库、日志或响应。
+ * 渠道优先级：飞书自建应用（凭证 + chatId 齐全）→ 飞书 Webhook → mock。
+ * 成功记 sent、失败记 failed；未配置任何渠道时不发起请求，诚实落 mock。
+ * Webhook 地址、应用密钥与 tenant_access_token 只在发送时使用，不写入数据库、日志或响应。
  */
 @Service
 public class NotificationService {
@@ -33,20 +34,31 @@ public class NotificationService {
     private final NotificationMapper notificationMapper;
     private final ProjectConfig projectConfig;
     private final FeishuCardSender cardSender;
+    private final FeishuAppCardSender appCardSender;
 
     public NotificationService(NotificationMapper notificationMapper,
                                ProjectConfig projectConfig,
-                               FeishuCardSender cardSender) {
+                               FeishuCardSender cardSender,
+                               FeishuAppCardSender appCardSender) {
         this.notificationMapper = notificationMapper;
         this.projectConfig = projectConfig;
         this.cardSender = cardSender;
+        this.appCardSender = appCardSender;
     }
 
     /** 新事故（firing 告警）触发一次通知并落库；任何发送异常都不外抛。 */
     @Transactional
     public Notification notifyIncidentStarted(Incident incident, Alert alert) {
+        String appId = projectConfig.feishuAppId();
+        String appSecret = projectConfig.feishuAppSecret();
+        String chatId = projectConfig.feishuChatId();
+        boolean appConfigured = notBlank(appId) && notBlank(appSecret) && notBlank(chatId);
+
+        java.util.List<String> mentions = appConfigured
+                ? projectConfig.feishuMentionOpenIds(incident.getServiceName())
+                : java.util.List.of();
         FeishuCardBuilder.Card card = FeishuCardBuilder.build(
-                incident, alert, projectConfig.frontendBaseUrl());
+                incident, alert, projectConfig.frontendBaseUrl(), mentions);
         Notification n = new Notification();
         n.setIncidentId(incident.getId());
         n.setTitle(card.title());
@@ -54,11 +66,22 @@ public class NotificationService {
         n.setSentAt(LocalDateTime.now());
 
         String webhook = projectConfig.feishuWebhook();
-        if (webhook == null || webhook.isBlank()) {
-            n.setChannel(CHANNEL_MOCK);
-            n.setReceiver(CHANNEL_MOCK);
-            n.setStatus(STATUS_MOCK);
-        } else {
+        if (appConfigured) {
+            n.setChannel(CHANNEL_FEISHU);
+            n.setReceiver("feishu-chat:" + chatId);
+            try {
+                FeishuAppCardSender.SendResult result =
+                        appCardSender.sendCard(appId, appSecret, chatId, card.card());
+                n.setStatus(result.ok() ? STATUS_SENT : STATUS_FAILED);
+                if (!result.ok()) {
+                    log.warn("飞书自建应用通知发送失败: incidentId={}, detail={}", incident.getId(), result.detail());
+                }
+            } catch (Exception e) {
+                n.setStatus(STATUS_FAILED);
+                log.warn("飞书自建应用通知发送异常: incidentId={}, error={}",
+                        incident.getId(), e.getClass().getSimpleName());
+            }
+        } else if (notBlank(webhook)) {
             n.setChannel(CHANNEL_FEISHU);
             n.setReceiver("feishu-webhook");
             try {
@@ -71,9 +94,17 @@ public class NotificationService {
                 n.setStatus(STATUS_FAILED);
                 log.warn("飞书通知发送异常: incidentId={}, error={}", incident.getId(), e.getClass().getSimpleName());
             }
+        } else {
+            n.setChannel(CHANNEL_MOCK);
+            n.setReceiver(CHANNEL_MOCK);
+            n.setStatus(STATUS_MOCK);
         }
         notificationMapper.insert(n);
         return n;
+    }
+
+    private static boolean notBlank(String v) {
+        return v != null && !v.isBlank();
     }
 
     @Transactional(readOnly = true)

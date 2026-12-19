@@ -1,4 +1,4 @@
-/** 通知记录：与后端 notification 表 / NotificationView 字段一致，不包含 Webhook 地址。 */
+/** 通知记录：与后端 notification 表 / NotificationView 字段一致，不包含 Webhook 地址或应用密钥。 */
 
 export const NOTIFICATION_CHANNELS = ['feishu', 'mock'] as const
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number]

@@ -48,7 +48,7 @@ onMounted(load)
       <div class="head-text">
         <h2 class="head-title">通知记录</h2>
         <p class="head-desc">
-          告警创建新事故时触发的通知尝试记录。未配置飞书 Webhook 时不会发起真实推送，记录渠道与状态均为
+          告警创建新事故时触发的通知尝试记录。未配置飞书通知渠道（自建应用或 Webhook）时不会发起真实推送，记录渠道与状态均为
           mock，并明确标注未真实发送。
         </p>
       </div>
@@ -77,7 +77,7 @@ onMounted(load)
       type="warning"
       show-icon
       :closable="false"
-      title="存在 Mock 通知：未配置飞书 Webhook，这些记录未真实发送"
+      title="存在 Mock 通知：未配置飞书通知渠道，这些记录未真实发送"
     />
 
     <el-skeleton v-if="loading" :rows="6" animated />
