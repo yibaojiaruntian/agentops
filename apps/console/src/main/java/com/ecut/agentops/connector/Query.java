@@ -33,20 +33,27 @@ public final class Query {
             LocalDateTime start,
             LocalDateTime end,
             Integer limit,
-            String traceId
+            String traceId,
+            Long incidentId
     ) {
         public QueryRequest {
             keywords = keywords == null ? List.of() : List.copyOf(keywords);
         }
 
-        /** 兼容旧调用点：不带 traceId 的六参构造。 */
+        /** 兼容旧调用点：不带事故上下文的七参构造。 */
+        public QueryRequest(String service, String metric, List<String> keywords,
+                            LocalDateTime start, LocalDateTime end, Integer limit, String traceId) {
+            this(service, metric, keywords, start, end, limit, traceId, null);
+        }
+
+        /** 兼容旧调用点：不带 traceId 与事故上下文的六参构造。 */
         public QueryRequest(String service, String metric, List<String> keywords,
                             LocalDateTime start, LocalDateTime end, Integer limit) {
-            this(service, metric, keywords, start, end, limit, null);
+            this(service, metric, keywords, start, end, limit, null, null);
         }
 
         public static QueryRequest of(String service, String metric) {
-            return new QueryRequest(service, metric, List.of(), null, null, null, null);
+            return new QueryRequest(service, metric, List.of(), null, null, null, null, null);
         }
 
         public int effectiveLimit(int defaultLimit) {
@@ -66,16 +73,16 @@ public final class Query {
     public record LogHit(String service, String file, long lineNumber, String timestamp, String message) {
     }
 
-    /** 调用链条目（骨架 Mock）。 */
+    /** 调用链条目。 */
     public record TraceEntry(String traceId, String service, int spanCount, long durationMs, boolean hasError) {
     }
 
-    /** 服务状态（骨架 Mock）。 */
+    /** 服务状态。 */
     public record ServiceState(String service, String status, Integer restartCount, Double cpuPercent,
                                Double memoryMb, boolean mock) {
     }
 
-    /** 部署/配置变更条目（骨架 Mock）。 */
+    /** 部署/配置变更条目。 */
     public record Deployment(String service, String version, String changedAt, String summary) {
     }
 

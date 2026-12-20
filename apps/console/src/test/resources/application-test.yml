@@ -1,5 +1,6 @@
 agentops:
-  # 测试使用独立空配置，避免读取本地含密钥的 user.project.json
+  samples:
+    root: src/test/resources/no-samples
   config: src/test/resources/test-config/project.template.json
 
 spring:

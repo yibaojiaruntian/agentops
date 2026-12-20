@@ -36,7 +36,21 @@
       "baseUrl": "http://127.0.0.1:19093"
     },
     "logs": {
-      "rootDir": "D:/graduation thesis/cascade-fault-lab/logs"
+      "rootDir": "D:/graduation thesis/cascade-fault-lab/logs",
+      "sshTarget": "root@118.31.108.178",
+      "remoteRoot": "/opt/cascade-fault-lab/logs"
+    },
+    "docker": {
+      "sshTarget": "root@118.31.108.178"
+    }
+  },
+  "connectors": {
+    "routes": {
+      "metrics.query": "prometheus",
+      "logs.search": "ssh-log",
+      "trace.query": "log-trace",
+      "service.state": "docker-state",
+      "deploy.history": "docker-deploy"
     }
   },
   "notify": {
@@ -52,7 +66,7 @@
   "topology": {
     "discovery": {
       "enabled": true,
-      "sshTarget": "root@218.244.141.27",
+      "sshTarget": "root@118.31.108.178",
       "remoteCommand": "docker ps --format '{{.Names}}'",
       "excludeNames": [
         "mysql",

@@ -10,18 +10,22 @@ from agentops_agent.tool_registry import _optional_params, _params, tool
 class ConsoleGateway:
     """Java 工具网关客户端：POST {consoleBaseUrl}/api/agent/tools/{tool}。"""
 
-    def __init__(self, base_url: str, timeout: float = 15.0) -> None:
+    def __init__(self, base_url: str, timeout: float = 15.0,
+                 incident_id: int | None = None) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.incident_id = incident_id
 
     def call(self, tool_name: str, payload: dict[str, Any]) -> str:
         import httpx
 
+        kwargs: dict[str, Any] = {"json": payload, "timeout": self.timeout}
+        if self.incident_id is not None:
+            kwargs["headers"] = {"X-Incident-Id": str(self.incident_id)}
         try:
             resp = httpx.post(
                 f"{self.base_url}/api/agent/tools/{tool_name}",
-                json=payload,
-                timeout=self.timeout,
+                **kwargs,
             )
         except Exception as e:  # noqa: BLE001 —— 工具层必须兜住网络异常
             return "Error: 工具网关不可达: " + type(e).__name__ + ": " + str(e)
@@ -242,11 +246,13 @@ def get_service_state(service: str = "") -> str:
 @tool(
     "get_trace",
     "按 traceId 或服务查询调用链条目（span 数、耗时、是否含错误）。"
-    "经 Java 工具网关获取；未接入实时源时返回 mock=true 的占位结构。",
-    _optional_params(traceId="trace 标识，可留空", service="服务名，可留空"),
+    "经 Java 工具网关获取；优先按当前事故样本查询真实调用链。",
+    _optional_params(traceId="trace 标识，可留空", service="服务名，可留空",
+                     start="开始时间 ISO，可留空", end="结束时间 ISO，可留空"),
 )
-def get_trace(traceId: str = "", service: str = "") -> str:
-    payload = {"traceId": traceId or None, "service": service or None}
+def get_trace(traceId: str = "", service: str = "", start: str = "", end: str = "") -> str:
+    payload = {"traceId": traceId or None, "service": service or None,
+               "start": start or None, "end": end or None}
     return _call_gateway("get_trace", payload, summarize=_summarize_traces)
 
 

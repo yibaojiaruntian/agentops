@@ -1,5 +1,6 @@
 package com.ecut.agentops.web;
 
+import com.ecut.agentops.connector.ConnectorRoutingService;
 import com.ecut.agentops.connector.ConnectorService;
 import com.ecut.agentops.connector.Query;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -65,6 +66,23 @@ public class ConnectorController {
         return ApiResponse.ok(connectorService.disconnect(id));
     }
 
+    /** 当前数据源路由与可选适配器。 */
+    @GetMapping("/routes")
+    public ApiResponse<ConnectorRoutingService.RoutesView> routes() {
+        return ApiResponse.ok(connectorService.routing().view());
+    }
+
+    /** 运行时切换数据源路由（适配器类型或 auto）；非法输入 40001。 */
+    @PutMapping("/routes")
+    public ApiResponse<ConnectorRoutingService.RoutesView> updateRoutes(
+            @RequestBody Map<String, String> routes) {
+        try {
+            return ApiResponse.ok(connectorService.routing().update(routes));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
+    }
+
     /** 指标查询。 */
     @PostMapping("/metrics/query")
     public ApiResponse<Map<String, Object>> queryMetrics(@RequestBody DataQueryRequest req) {
@@ -111,6 +129,7 @@ public class ConnectorController {
         m.put("logs", r.logs());
         m.put("traces", r.traces());
         m.put("serviceStates", r.serviceStates());
+        m.put("deployments", r.deployments());
         m.put("matchCount", r.matchCount());
         m.put("truncated", r.truncated());
         if (r.error() != null) {

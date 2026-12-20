@@ -57,6 +57,9 @@ public class SkeletonConnectorAdapter implements ConnectorAdapter {
     public boolean mock() { return true; }
 
     @Override
+    public int priority() { return 900; }
+
+    @Override
     public ProbeResult probe() {
         return ProbeResult.ok(0);
     }

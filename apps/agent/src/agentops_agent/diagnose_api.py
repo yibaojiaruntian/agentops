@@ -71,13 +71,13 @@ def _cfg_mapping(cfg) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _ensure_gateway(cfg_data: dict) -> None:
+def _ensure_gateway(cfg_data: dict, incident_id: int | None = None) -> None:
     """为本次任务接入工具网关（工具 → Java 工具网关 → 连接器）。"""
     from agentops_agent.tools import ConsoleGateway, set_gateway
 
     server = cfg_data.get("server") or {}
     base_url = server.get("consoleBaseUrl") or "http://localhost:8088"
-    set_gateway(ConsoleGateway(base_url))
+    set_gateway(ConsoleGateway(base_url, incident_id=incident_id))
 
 
 def _run_task(task_id: str, req: DiagnoseRequest) -> None:
@@ -88,7 +88,7 @@ def _run_task(task_id: str, req: DiagnoseRequest) -> None:
     started = __import__("time").time()
     try:
         cfg = Config()
-        _ensure_gateway(_cfg_mapping(cfg))
+        _ensure_gateway(_cfg_mapping(cfg), req.incidentId)
         client = make_client(cfg)
         if client is None:
             raise RuntimeError("LLM 未配置：缺少 apiKey / DEEPSEEK_API_KEY")

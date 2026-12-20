@@ -1,0 +1,65 @@
+# datasource-query Specification
+
+## MODIFIED Requirements
+
+### Requirement: 调用链与服务状态查询
+系统 SHALL 提供调用链与服务状态的查询入口；存在真实适配器时 MUST 返回真实数据并标注 `mock=false` 与数据源来源；无真实数据或适配器不可达时 MUST 返回可读错误或明确空结果，MUST NOT 用 Mock 数据冒充真实数据；仅当能力不存在任何真实适配器时才允许返回 `mock=true` 的占位结构。
+
+#### Scenario: 调用链查询
+- **WHEN** 按服务或 `traceId` 查询调用链且存在包含 `traces.json` 的事故样本
+- **THEN** 返回从日志重建的调用链条目，含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError`，且 `mock=false`
+
+#### Scenario: 无样本时不伪造调用链
+- **WHEN** 查询调用链但找不到与事故时间匹配的样本或样本缺少 `traces.json`
+- **THEN** 返回失败错误说明原因，不返回 Mock 调用链
+
+#### Scenario: 服务状态查询
+- **WHEN** 查询某服务的运行状态且服务器 SSH 与 Prometheus 可用
+- **THEN** 返回容器状态、重启次数、OOM 标记及窗口内 CPU/内存，且 `mock=false`
+
+#### Scenario: SSH 不可达时服务状态返回错误
+- **WHEN** 查询服务状态但服务器 SSH 命令失败或超时
+- **THEN** 返回可读错误，不用 Mock 占位替代真实状态
+
+### Requirement: 调用链、服务状态与部署历史的能力查询
+系统 SHALL 在工具网关中支持调用链（`trace.query`）、服务状态（`service.state`）与部署历史（`deploy.history`）三类能力查询：调用链请求 MUST 支持按 `traceId` 或 `service` 查询并返回含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError` 的条目；服务状态查询 MUST 返回含 `service`、`status`、`restartCount`、`cpuPercent`、`memoryMb` 的条目；部署历史查询 MUST 返回含 `service`、`version`、`changedAt`、`summary` 的部署条目列表。三类查询的真实适配器可用时 MUST 返回真实数据并标注 `mock=false`；仅当能力无真实适配器时 MUST 返回占位条目并显式标注 `mock=true`，MUST NOT 返回伪造的真实数据。
+
+#### Scenario: 服务状态查询返回 Mock 占位
+- **WHEN** 通过网关请求服务状态查询且仅有骨架适配器（无真实适配器）
+- **THEN** 返回含 `mock: true` 的服务状态条目
+
+#### Scenario: 调用链查询携带 traceId
+- **WHEN** 通过网关请求调用链查询并传入 `traceId`
+- **THEN** 返回匹配的调用链条目列表与 `mock=false` 标注；无匹配时返回空列表或可读错误说明
+
+#### Scenario: 部署历史查询返回列表
+- **WHEN** 通过网关请求部署历史查询且真实适配器可用
+- **THEN** 返回含镜像版本、变更时间与摘要的 `deployments` 列表，且 `mock=false`
+
+## ADDED Requirements
+
+### Requirement: 事故上下文透传
+系统 SHALL 在工具请求中透传事故标识以定位该事故的取证样本：Java 工具网关 MUST 接受请求头 `X-Incident-Id` 并写入查询请求；Python 诊断任务调用工具网关时 MUST 携带当前事故 ID；事故标识非法时 MUST 返回参数校验错误。调用链查询 MUST 优先按事故标识定位事故样本，事故找不到匹配样本时 MUST 返回原因而不是回退到其他样本。
+
+#### Scenario: 诊断任务携带事故 ID 调用工具
+- **WHEN** Python 诊断任务为事故 12 调用工具网关
+- **THEN** 请求包含 `X-Incident-Id: 12`，Java 查询请求携带 `incidentId=12`
+
+#### Scenario: 事故样本缺失时明确返回原因
+- **WHEN** 事故 12 没有时间匹配的取证样本
+- **THEN** 调用链查询返回未找到样本的原因，不读取其他事故样本冒充
+
+### Requirement: 实时远程日志检索
+系统 SHALL 提供通过只读 SSH 直接检索服务器日志的日志适配器：按服务、关键字与时间窗口检索，MUST 对服务名与关键字做安全校验与转义，MUST 限制单次返回行数并在结果中标注命中总数与是否截断；SSH 目标未配置、命令失败或超时 MUST 返回可读错误，MUST NOT 回退到过期本地日志或伪造日志行。系统 SHALL 同时保留本地日志文件适配器用于离线回放与评测，并允许按能力路由在两者间切换。
+
+#### Scenario: 实时事故读取服务器当前日志
+- **WHEN** 日志能力路由到 `ssh-log` 并以某服务与关键字检索最近日志
+- **THEN** 系统在诊断请求时通过 SSH 读取服务器日志目录，返回时间窗内的真实命中与 `source=ssh-log`
+
+#### Scenario: 日志查询按时间窗过滤
+- **WHEN** 远程日志返回的结果既有窗口内也有窗口外行
+- **THEN** 仅返回时间窗内的日志行，并如实标注命中总数与截断标记
+
+#### Scenario: 切换本地日志适配器
+- **WHEN** 将日志能力路由切换为 `logfile`
+- **THEN** 使用本地日志目录检索并返回同一结构的结果

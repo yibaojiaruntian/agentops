@@ -113,6 +113,35 @@ class AgentToolAndInternalControllerTest {
     }
 
     @Test
+    void getTracePassesIncidentIdHeaderToQueryRequest() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofTraces("log-trace",
+                        java.util.List.of(new Query.TraceEntry("t-1", "order-service", 2, 90, false)), false));
+
+        mvc.perform(post("/api/agent/tools/get_trace")
+                        .header("X-Incident-Id", "42")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"order-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.source").value("log-trace"))
+                .andExpect(jsonPath("$.data.mock").value(false));
+
+        ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture());
+        assertEquals(42L, captor.getValue().incidentId());
+    }
+
+    @Test
+    void invalidIncidentIdHeaderIsRejected() throws Exception {
+        mvc.perform(post("/api/agent/tools/query_logs")
+                        .header("X-Incident-Id", "abc")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"order-service\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test
     void unknownToolIsRejectedWith40001() throws Exception {
         mvc.perform(post("/api/agent/tools/no_such_tool")
                         .contentType(MediaType.APPLICATION_JSON)

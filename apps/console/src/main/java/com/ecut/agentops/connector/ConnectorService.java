@@ -35,16 +35,19 @@ public class ConnectorService {
     private final ConnectorRegistry registry;
     private final BuiltinConnectors builtinConnectors;
     private final ProjectConfig projectConfig;
+    private final ConnectorRoutingService routingService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public ConnectorService(ConnectorMapper connectorMapper,
                             ConnectorRegistry registry,
                             BuiltinConnectors builtinConnectors,
-                            ProjectConfig projectConfig) {
+                            ProjectConfig projectConfig,
+                            ConnectorRoutingService routingService) {
         this.connectorMapper = connectorMapper;
         this.registry = registry;
         this.builtinConnectors = builtinConnectors;
         this.projectConfig = projectConfig;
+        this.routingService = routingService;
     }
 
     /** 启动时把内置清单同步到数据库（代码为准）。 */
@@ -69,7 +72,12 @@ public class ConnectorService {
                 c.setName(def.name());
                 c.setCategory(def.category());
                 c.setProvider(def.provider());
-                c.setStatus(existing.getStatus() == null ? def.status() : existing.getStatus());
+                // 适配器由骨架升级为真实源时，清掉历史 mock 状态，等待重新探测连接
+                String oldStatus = existing.getStatus();
+                if (Connector.STATUS_MOCK.equals(oldStatus) && !Connector.STATUS_MOCK.equals(def.status())) {
+                    oldStatus = def.status();
+                }
+                c.setStatus(oldStatus == null ? def.status() : oldStatus);
                 c.setConfig(existing.getConfig() == null ? def.configJson() : existing.getConfig());
                 c.setCreatedAt(existing.getCreatedAt());
                 c.setUpdatedAt(now);
@@ -85,6 +93,16 @@ public class ConnectorService {
         }
         if ("logfile".equals(def.adapterType())) {
             return "{\"rootDir\":\"" + projectConfig.logsRootDir() + "\"}";
+        }
+        if ("ssh-log".equals(def.adapterType())) {
+            Map<String, Object> cfg = new LinkedHashMap<>();
+            cfg.put("sshTarget", projectConfig.logsSshTarget() == null ? "" : projectConfig.logsSshTarget());
+            cfg.put("remoteRoot", projectConfig.logsRemoteRoot());
+            try {
+                return objectMapper.writeValueAsString(cfg);
+            } catch (Exception e) {
+                return def.configJson();
+            }
         }
         return def.configJson();
     }
@@ -171,31 +189,55 @@ public class ConnectorService {
         }
     }
 
-    /** 按能力分发查询：优先返回真实数据源；全部为 Mock 时返回 Mock 结果并显式标注。 */
+    /**
+     * 按能力分发查询：按路由选择适配器。
+     * 显式路由只调用指定适配器且失败不回退；auto 优先真实适配器，失败返回真实错误，
+     * 仅当能力没有任何真实适配器时才使用 Mock。
+     */
     @Transactional(readOnly = true)
     public Query.QueryResult query(String capability, Query.QueryRequest request) {
         List<ConnectorAdapter> adapters = registry.findByCapability(capability);
         if (adapters.isEmpty()) {
             throw new NotFoundException("没有支持该能力的连接器: " + capability);
         }
-        Query.QueryResult lastError = null;
-        for (ConnectorAdapter adapter : adapters) {
-            if (!adapter.mock()) {
+        String route = routingService.route(capability);
+        if (route != null && !route.isBlank() && !"auto".equalsIgnoreCase(route)) {
+            ConnectorAdapter chosen = adapters.stream()
+                    .filter(a -> a.type().equalsIgnoreCase(route))
+                    .findFirst().orElse(null);
+            if (chosen == null) {
+                return Query.QueryResult.failure(capability, false,
+                        "路由的适配器不存在或不支持该能力: " + route);
+            }
+            return chosen.execute(request);
+        }
+        List<ConnectorAdapter> real = adapters.stream()
+                .filter(a -> !a.mock())
+                .sorted(java.util.Comparator.comparingInt(ConnectorAdapter::priority)
+                        .thenComparing(ConnectorAdapter::type))
+                .toList();
+        if (!real.isEmpty()) {
+            Query.QueryResult lastError = null;
+            for (ConnectorAdapter adapter : real) {
                 Query.QueryResult result = adapter.execute(request);
                 if (result.error() == null) {
                     return result;
                 }
                 lastError = result;
             }
+            return lastError;
         }
         for (ConnectorAdapter adapter : adapters) {
             if (adapter.mock()) {
                 return adapter.execute(request);
             }
         }
-        return lastError == null
-                ? Query.QueryResult.failure(capability, false, "没有可用的数据源")
-                : lastError;
+        return Query.QueryResult.failure(capability, false, "没有可用的数据源");
+    }
+
+    /** 暴露路由服务给控制器做运行时切换演示。 */
+    public ConnectorRoutingService routing() {
+        return routingService;
     }
 
     /** 适配器类型：从内置清单里按连接器名反查。 */

@@ -7,9 +7,10 @@ def test_gateway_is_set_for_task_run():
     import agentops_agent.tools as tools_mod
 
     try:
-        diagnose_api._ensure_gateway({'server': {'consoleBaseUrl': 'http://127.0.0.1:8088'}})
+        diagnose_api._ensure_gateway({'server': {'consoleBaseUrl': 'http://127.0.0.1:8088'}}, 42)
         assert tools_mod._gateway is not None
         assert isinstance(tools_mod._gateway, ConsoleGateway)
+        assert tools_mod._gateway.incident_id == 42
     finally:
         set_gateway(None)
 

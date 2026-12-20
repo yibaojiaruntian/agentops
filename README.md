@@ -102,30 +102,67 @@ npm run dev
 | 适配器 | 提供方 | 能力 | 真实性 |
 | --- | --- | --- | --- |
 | `prometheus` | Prometheus | `metrics.query` | 真实（需 Prometheus 可达） |
-| `logfile` | LogFile | `logs.search` | 真实（读本机实验床日志） |
-| `trace` | LogTrace | `trace.query` | Mock（骨架适配器，未接实时源） |
-| `service-state` | ServiceState | `service.state` | Mock（骨架适配器，未接实时源） |
-| `deploy-history` | DeployHistory | `deploy.history` | Mock（骨架适配器，未接实时源） |
+| `logfile` | LogFile | `logs.search` | 真实（读本机日志/样本，用于离线回放与评测） |
+| `ssh-log` | SshLog | `logs.search` | 真实（只读 SSH 实时检索服务器日志，默认日志源） |
+| `log-trace` | LogTrace | `trace.query` | 真实（读取事故样本中由服务日志重建的 `traces.json`） |
+| `docker-state` | Docker | `service.state` | 真实（只读 SSH `docker inspect` + Prometheus 窗口指标） |
+| `docker-deploy` | Docker | `deploy.history` | 真实（只读 SSH `docker inspect` 容器创建/启动事实） |
+| `trace` / `service-state` / `deploy-history` | Skeleton | 对应能力 | Mock（仅显式路由或该能力没有真实适配器时兜底） |
 | `pagerduty` / `orchestrator` / `github` / `feishu` | 各自 | — | Mock（v1 不对接真实账号） |
 
 **内置连接器清单**由代码定义（`connector/BuiltinConnectors.java`），启动时自动同步到 `connector` 表；用户在界面改的是状态与配置，清单本身不可增删。
 
-数据源地址在 `config/project.template.json` 的 `datasources` 段配置：
+数据源与路由在 `config/project.template.json` 配置（`config/user.project.json` 会递归深合并，只覆盖同名叶子字段）：
 
 ```json
 "datasources": {
-  "prometheus": { "baseUrl": "http://127.0.0.1:19090" },
-  "logs": { "rootDir": "D:/graduation thesis/cascade-fault-lab/logs" }
+  "prometheus": { "baseUrl": "http://127.0.0.1:19093" },
+  "logs": {
+    "rootDir": "D:/graduation thesis/cascade-fault-lab/logs",
+    "sshTarget": "root@118.31.108.178",
+    "remoteRoot": "/opt/cascade-fault-lab/logs"
+  },
+  "docker": { "sshTarget": "root@118.31.108.178" }
+},
+"connectors": {
+  "routes": {
+    "metrics.query": "prometheus",
+    "logs.search": "ssh-log",
+    "trace.query": "log-trace",
+    "service.state": "docker-state",
+    "deploy.history": "docker-deploy"
+  }
 }
 ```
 
 - Prometheus 有两条可达路径，**都经 SSH 隧道只读服务器 TSDB，服务器侧零改动**：
-  - `http://127.0.0.1:19090` —— SSH 端口转发直连服务器 Prometheus（`ssh -N -L 127.0.0.1:19090:127.0.0.1:9090 root@<服务器IP>`）。**当前默认走这条**，不依赖任何本机 Docker 组件。
+  - `http://127.0.0.1:19090` —— SSH 端口转发直连服务器 Prometheus（`ssh -N -L 127.0.0.1:19090:127.0.0.1:9090 root@<服务器IP>`）。本机 `user.project.json` 当前覆盖为这条，不依赖任何本机 Docker 组件。
   - `http://127.0.0.1:19093` —— 本地控制面 Prometheus（`ops-monitoring/`）经 `remote_read` 读同一份 TSDB，需要 Docker Desktop 在跑。
-- 日志直接读本机 `cascade-fault-lab/logs/<service>/app*.log`（JSON 行格式，时间戳在 `timestamp` 字段）。
+- 日志默认由 `ssh-log` 在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
 
-> **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `218.244.141.27`（2026-12-19 确认可达）。地址变更后需要同步更新 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
+### 数据源路由与适配器切换（业务无感知）
+
+- 调用方只按**能力**查询（`logs.search` / `trace.query` / `service.state` / `deploy.history` / `metrics.query`），不感知具体适配器；新增数据源只需实现 `ConnectorAdapter` 并注册，再改路由。
+- 路由语义：
+  - 显式路由（如 `ssh-log`、`logfile`、`log-trace`）只调用指定适配器；失败返回可读 `error`，**不静默换源、不回退 Mock**。
+  - `auto` 按 `priority()` 优先尝试真实适配器，全部失败返回真实错误；只有该能力**没有任何真实适配器**时才使用 Mock 并标 `mock=true`。
+- 运行时切换接口：`GET /api/connectors/routes` 查看当前路由与可选适配器；`PUT /api/connectors/routes` 传 `{"logs.search":"logfile"}` 切换。覆盖保存在内存，重启后回到 `connectors.routes` 默认值。
+- 可复现演示（控制台与隧道已启动时）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/demo-adapter-switch.ps1'
+```
+
+  脚本依次以默认 `ssh-log` 查询、切到 `logfile` 用同一请求查询、再在 `finally` 中恢复 `ssh-log`；两侧返回结构一致（`source/mock/logs/matchCount/truncated`），只有 `source` 与日志时间不同。
+
+### 实时日志缺口与边界
+
+- **旧缺口**：取证采集只落 `metrics.csv / traces.json / docker_stats.csv / experiment.log`，原始日志留在服务器；本地 `logfile` 读到的可能是旧样本，实时事故会“案发现场不是最新”。
+- **当前填法**：新增 `ssh-log` 作为默认日志源，诊断内 `query_logs` 时按需只读 SSH 取服务器当前日志，不向数据面新增任何常驻组件；服务器 IP 或路径变更只需改配置与路由。
+- **真实边界**：依赖 SSH 可达（命令失败/超时 15 秒返回可读错误，不静默回退旧本地日志）；无集中索引，单次只查当前目录 `.log` 且最多 2000/3000 行尾部；调用链仍以事故取证样本的 `traces.json` 为准，若事故尚未取证则返回未找到样本，不借用其他事故样本。生产环境可在同一路由机制下新增 Loki/ELK 适配器并切换，无需改诊断工具与业务代码。
+
+> **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `118.31.108.178`（2026-12-20 确认可达）。地址变更后需要同步更新 `config/project.template.json`（本机 `user.project.json` 可覆盖）与 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
 
 ## 接口清单（M1–M2）
 
@@ -148,6 +185,8 @@ npm run dev
 | PUT | `/api/connectors/{id}/config` | 保存连接器配置（非法 JSON 返回 40001） |
 | POST | `/api/connectors/{id}/connect` | 连接（触发真实连通性探测并回写状态） |
 | POST | `/api/connectors/{id}/disconnect` | 断开 |
+| GET | `/api/connectors/routes` | 当前能力路由与可选适配器 |
+| PUT | `/api/connectors/routes` | 运行时切换能力路由（适配器类型或 auto；非法返回 40001） |
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |
 | POST | `/api/connectors/logs/search` | 日志关键字检索 |
 | GET | `/api/incidents/{id}/report` | 最新诊断报告（含证据、排除项、未获取项、来源标注） |
@@ -225,7 +264,7 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 "topology": {
   "discovery": {
     "enabled": true,
-    "sshTarget": "root@218.244.141.27",
+    "sshTarget": "root@118.31.108.178",
     "remoteCommand": "docker ps --format '{{.Names}}'",
     "excludeNames": ["mysql", "redis", "rabbitmq", "prometheus"]
   }
@@ -273,7 +312,7 @@ Python POST /diagnose  (后台线程执行)
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/incidents/{id}/diagnoses` | 提交诊断（`{"method":"agent"}`），建任务并派发到 Python；Python 不可达时任务与事故置 FAILED 并记录错误 |
-| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` → 连接器能力查询，保留 `mock` 标注 |
+| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` → 连接器能力查询，保留 `mock` 标注；请求头 `X-Incident-Id` 透传事故上下文 |
 | POST | `/api/internal/runs/{taskId}/steps` | 内部回调：写一步调查步骤（需头 `X-Internal-Token`） |
 | POST | `/api/internal/runs/{taskId}/complete` | 内部回调：落库报告/证据、更新事故摘要与状态、任务 COMPLETED/FAILED（重复回调幂等） |
 | POST | `/api/agent` 的 `GET /diagnose/{taskId}`（Python 8000） | 查询 Python 侧任务状态（`taskId` 或提交返回的 `traceId`） |

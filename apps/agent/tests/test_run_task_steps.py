@@ -3,12 +3,15 @@ from agentops_agent import diagnose_api
 
 def test_run_task_posts_steps_callback(monkeypatch):
     posted = []
+    seen = {}
 
     class FakeLoopResult:
         pass
 
     def fake_run_loop(client, messages, service, max_rounds=5, max_budget=0.08,
                       base_url=None):
+        import agentops_agent.tools as tools_mod
+        seen['incident_id'] = getattr(tools_mod._gateway, 'incident_id', None)
         return {
             'report': {'verdict': 'likely', 'confidence': 'moderate',
                        'root_cause_service': 'payment-service', 'fault_type': 'cpu',
@@ -39,3 +42,6 @@ def test_run_task_posts_steps_callback(monkeypatch):
     assert steps[0]['tool'] == 'query_metrics'
     callbacks = [p for p in posted if 'status' in p]
     assert callbacks and callbacks[0]['status'] == 'COMPLETED'
+    assert seen['incident_id'] == 9003
+    from agentops_agent.tools import set_gateway
+    set_gateway(None)

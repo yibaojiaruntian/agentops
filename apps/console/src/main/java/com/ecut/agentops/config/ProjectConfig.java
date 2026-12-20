@@ -223,6 +223,38 @@ public class ProjectConfig {
     public List<String> topologyExcludeNames() { return list("topology.discovery.excludeNames"); }
     public String prometheusBaseUrl() { return text("datasources.prometheus.baseUrl", "http://127.0.0.1:19093"); }
     public String logsRootDir() { return text("datasources.logs.rootDir", "D:/graduation thesis/cascade-fault-lab/logs"); }
+
+    /** 远程日志检索的 SSH 目标；未单配时回退到部署发现的 SSH 目标。 */
+    public String logsSshTarget() {
+        String explicit = clean(text("datasources.logs.sshTarget", ""));
+        return explicit != null ? explicit : topologySshTarget();
+    }
+
+    /** 远程日志根目录（服务器路径）。 */
+    public String logsRemoteRoot() {
+        String v = clean(text("datasources.logs.remoteRoot", ""));
+        return v == null ? "/opt/cascade-fault-lab/logs" : v;
+    }
+
+    /** 容器状态/部署历史使用的 SSH 目标；未单配时回退到部署发现目标。 */
+    public String dockerSshTarget() {
+        String explicit = clean(text("datasources.docker.sshTarget", ""));
+        return explicit != null ? explicit : topologySshTarget();
+    }
+
+    /** 连接器路由表：能力 → 适配器类型或 auto。键名含点，直接按 JSON 字段读取。 */
+    public java.util.Map<String, String> connectorRoutes() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        JsonNode node = at("connectors.routes");
+        if (node != null && node.isObject()) {
+            node.fields().forEachRemaining(e -> {
+                if (e.getValue().isTextual() && !e.getValue().asText().isBlank()) {
+                    out.put(e.getKey(), e.getValue().asText().trim());
+                }
+            });
+        }
+        return out;
+    }
     public Path templatePath() { return templatePath; }
     public Path userPath() { return userPath; }
 }

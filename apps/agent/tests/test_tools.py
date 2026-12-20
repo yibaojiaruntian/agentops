@@ -106,15 +106,43 @@ def test_skeleton_tools_go_through_gateway_and_keep_mock_flag(monkeypatch):
         finally:
             tools_mod.set_gateway(None)
 
-    # get_trace 的 traceId 必须透传给网关，不能被静默丢弃
+    # get_trace 的 traceId / start / end 必须透传给网关，不能被静默丢弃
     recorded = []
     tools_mod = _stub_gateway(monkeypatch, recorded, cases[1][2])
     try:
-        get_trace_out = execute('get_trace', {'traceId': 't-9', 'service': 'x'})
+        get_trace_out = execute('get_trace', {
+            'traceId': 't-9', 'service': 'x',
+            'start': '2026-12-20T15:00:00', 'end': '2026-12-20T16:00:00',
+        })
         assert json.loads(get_trace_out)['traceCount'] == 1
-        assert recorded[0][1].get('traceId') == 't-9'
+        body = recorded[0][1]
+        assert body.get('traceId') == 't-9'
+        assert body.get('start') == '2026-12-20T15:00:00'
+        assert body.get('end') == '2026-12-20T16:00:00'
     finally:
         tools_mod.set_gateway(None)
+
+
+def test_gateway_sends_incident_header_only_when_present(monkeypatch):
+    import agentops_agent.tools as tools_mod
+
+    calls = []
+
+    class Resp:
+        status_code = 200
+        text = '{}'
+
+        def json(self):
+            return {'code': 0, 'message': 'ok', 'data': {'tool': 'get_trace', 'mock': False}}
+
+    def fake_post(url, json=None, timeout=None, headers=None):
+        calls.append(headers)
+        return Resp()
+
+    monkeypatch.setattr('httpx.post', fake_post)
+    tools_mod.ConsoleGateway('http://x', incident_id=42).call('get_trace', {})
+    tools_mod.ConsoleGateway('http://x').call('get_trace', {})
+    assert calls == [{'X-Incident-Id': '42'}, None]
 
 
 def test_skeleton_tools_require_gateway_when_unset(monkeypatch):

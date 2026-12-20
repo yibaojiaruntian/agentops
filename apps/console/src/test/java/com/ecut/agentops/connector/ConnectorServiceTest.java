@@ -32,6 +32,8 @@ class ConnectorServiceTest {
     private ConnectorRegistry registry;
     @Autowired
     private BuiltinConnectors builtinConnectors;
+    @Autowired
+    private ConnectorRoutingService routingService;
 
     @BeforeEach
     void sync() {
@@ -109,7 +111,18 @@ class ConnectorServiceTest {
                 .filter(c -> "调用链重建".equals(c.getName()))
                 .findFirst().orElseThrow();
         ConnectorService.ConnectorView after = connectorService.connect(target.getId());
-        assertEquals(Connector.STATUS_MOCK, after.getStatus());
+        // 测试环境没有样本目录，真实适配器探测失败后应回写 disconnected 并带错误原因
+        assertEquals(Connector.STATUS_DISCONNECTED, after.getStatus());
+        assertNotNull(after.getProbeError());
+    }
+
+    @Test
+    void builtinsExposeRealAdaptersForTraceStateAndDeploy() {
+        connectorService.syncBuiltins();
+        assertTrue(registry.findByCapability(Query.CAP_TRACE).stream().anyMatch(a -> !a.mock()));
+        assertTrue(registry.findByCapability(Query.CAP_SERVICE_STATE).stream().anyMatch(a -> !a.mock()));
+        assertTrue(registry.findByCapability(Query.CAP_DEPLOY_HISTORY).stream().anyMatch(a -> !a.mock()));
+        assertTrue(registry.findByCapability(Query.CAP_LOGS).stream().anyMatch(a -> "ssh-log".equals(a.type())));
     }
 
     @Test
@@ -123,10 +136,16 @@ class ConnectorServiceTest {
     @Test
     void queryOnMockCapabilityIsMarkedMock() {
         connectorService.syncBuiltins();
-        Query.QueryResult r = connectorService.query(Query.CAP_TRACE,
-                Query.QueryRequest.of("order-service", null));
-        assertNotNull(r);
-        assertTrue(r.mock(), "未接真实源的调用链查询必须标注 mock");
+        // 显式把调用链路由到骨架适配器，验证 Mock 标注与显式路由契约
+        routingService.update(Map.of(Query.CAP_TRACE, "trace"));
+        try {
+            Query.QueryResult r = connectorService.query(Query.CAP_TRACE,
+                    Query.QueryRequest.of("order-service", null));
+            assertNotNull(r);
+            assertTrue(r.mock(), "显式路由到骨架适配器时必须标注 mock");
+        } finally {
+            routingService.update(Map.of(Query.CAP_TRACE, "log-trace"));
+        }
     }
 
 

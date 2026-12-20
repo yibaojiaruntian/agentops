@@ -1,1 +1,31 @@
-{}
+{
+  "datasources": {
+    "prometheus": {
+      "baseUrl": "http://127.0.0.1:1"
+    },
+    "logs": {
+      "rootDir": "src/test/resources/no-logs",
+      "sshTarget": "root@invalid",
+      "remoteRoot": "/nonexistent"
+    },
+    "docker": {
+      "sshTarget": "root@invalid"
+    }
+  },
+  "topology": {
+    "discovery": {
+      "enabled": false,
+      "sshTarget": "root@invalid",
+      "remoteCommand": "false"
+    }
+  },
+  "connectors": {
+    "routes": {
+      "metrics.query": "prometheus",
+      "logs.search": "logfile",
+      "trace.query": "log-trace",
+      "service.state": "docker-state",
+      "deploy.history": "docker-deploy"
+    }
+  }
+}

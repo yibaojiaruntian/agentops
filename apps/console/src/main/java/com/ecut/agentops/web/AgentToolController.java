@@ -5,6 +5,7 @@ import com.ecut.agentops.connector.Query;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,7 +46,9 @@ public class AgentToolController {
 
     @PostMapping("/{tool}")
     public ApiResponse<Map<String, Object>> call(@PathVariable String tool,
-                                                  @RequestBody(required = false) ToolRequest req) {
+                                                  @RequestBody(required = false) ToolRequest req,
+                                                  @RequestHeader(value = "X-Incident-Id", required = false)
+                                                  String incidentIdRaw) {
         String capability = TOOL_CAPABILITY.get(tool);
         if (capability == null) {
             throw new IllegalArgumentException("未知工具: " + tool);
@@ -57,7 +60,8 @@ public class AgentToolController {
                 parseTime(req == null ? null : req.start(), "start"),
                 parseTime(req == null ? null : req.end(), "end"),
                 req == null ? null : req.limit(),
-                req == null ? null : req.traceId());
+                req == null ? null : req.traceId(),
+                parseIncidentId(incidentIdRaw));
         Query.QueryResult result = connectorService.query(capability, request);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tool", tool);
@@ -75,6 +79,21 @@ public class AgentToolController {
             m.put("error", result.error());
         }
         return ApiResponse.ok(m);
+    }
+
+    private Long parseIncidentId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            long id = Long.parseLong(raw.trim());
+            if (id <= 0) {
+                throw new NumberFormatException("non-positive");
+            }
+            return id;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("非法事故标识: X-Incident-Id=" + raw);
+        }
     }
 
     private LocalDateTime parseTime(String raw, String field) {

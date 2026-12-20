@@ -28,6 +28,9 @@ public interface ConnectorAdapter {
     /** 该适配器返回的数据是否为 Mock。 */
     boolean mock();
 
+    /** auto 路由下的优先级：数值越小越优先，默认 100；Mock 适配器应大于真实适配器。 */
+    default int priority() { return 100; }
+
     /** 连通性探测。 */
     ProbeResult probe();
 

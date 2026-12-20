@@ -1,18 +1,13 @@
 package com.ecut.agentops.service;
 
 import com.ecut.agentops.config.ProjectConfig;
+import com.ecut.agentops.connector.SshCommandExecutor;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -22,14 +17,14 @@ import java.util.regex.Pattern;
 @Component
 public class SshDockerDeploymentDiscovery implements DeploymentDiscovery {
 
-    private static final Duration TIMEOUT = Duration.ofSeconds(15);
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]*");
-    private static final String WINDOWS_SSH = "C:/Windows/System32/OpenSSH/ssh.exe";
 
     private final ProjectConfig config;
+    private final SshCommandExecutor ssh;
 
-    public SshDockerDeploymentDiscovery(ProjectConfig config) {
+    public SshDockerDeploymentDiscovery(ProjectConfig config, SshCommandExecutor ssh) {
         this.config = config;
+        this.ssh = ssh;
     }
 
     @Override
@@ -42,41 +37,8 @@ public class SshDockerDeploymentDiscovery implements DeploymentDiscovery {
         if (remoteCommand == null || remoteCommand.isBlank()) {
             throw new IllegalStateException("未配置 topology.discovery.remoteCommand");
         }
-        Path tmp = null;
-        try {
-            tmp = Files.createTempFile("agentops-topology-", ".txt");
-            ProcessBuilder pb = new ProcessBuilder(
-                    sshExecutable(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
-                    "-o", "LogLevel=ERROR", target, remoteCommand);
-            pb.redirectErrorStream(true);
-            pb.redirectOutput(tmp.toFile());
-            Process process = pb.start();
-            boolean finished = process.waitFor(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                throw new IllegalStateException("SSH 发现命令超时（" + TIMEOUT.toSeconds() + " 秒）");
-            }
-            String output = Files.readString(tmp, StandardCharsets.UTF_8);
-            if (process.exitValue() != 0) {
-                String detail = output.replaceAll("\\s+", " ").trim();
-                throw new IllegalStateException("SSH 发现命令失败（退出码 " + process.exitValue() + "）"
-                        + (detail.isEmpty() ? "" : ": " + truncate(detail, 200)));
-            }
-            return parseNames(output);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("SSH 发现命令被中断");
-        } catch (IOException e) {
-            throw new IllegalStateException("SSH 发现命令无法执行: " + e.getMessage());
-        } finally {
-            if (tmp != null) {
-                try {
-                    Files.deleteIfExists(tmp);
-                } catch (IOException ignored) {
-                    // 临时文件清理失败不影响同步结果
-                }
-            }
-        }
+        String output = ssh.execute(target, remoteCommand);
+        return parseNames(output);
     }
 
     static List<String> parseNames(String output) {
@@ -93,17 +55,5 @@ public class SshDockerDeploymentDiscovery implements DeploymentDiscovery {
             throw new IllegalStateException("SSH 发现命令未返回任何容器名称");
         }
         return new ArrayList<>(names);
-    }
-
-    private static String sshExecutable() {
-        String os = System.getProperty("os.name", "");
-        if (os.toLowerCase().contains("win") && Files.exists(Path.of(WINDOWS_SSH))) {
-            return WINDOWS_SSH;
-        }
-        return "ssh";
-    }
-
-    private static String truncate(String raw, int max) {
-        return raw.length() <= max ? raw : raw.substring(0, max);
     }
 }
