@@ -25,12 +25,13 @@ class AgentToolAndInternalControllerTest {
 
     private final ConnectorService connectorService = Mockito.mock(ConnectorService.class);
     private final DiagnosisRunService runService = Mockito.mock(DiagnosisRunService.class);
+    private final com.ecut.agentops.service.IncidentService incidentService = Mockito.mock(com.ecut.agentops.service.IncidentService.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders
-                .standaloneSetup(new AgentToolController(connectorService),
+                .standaloneSetup(new AgentToolController(connectorService, incidentService),
                         new InternalRunController(runService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -38,7 +39,7 @@ class AgentToolAndInternalControllerTest {
 
     @Test
     void queryMetricsMapsToConnectorCapabilityAndKeepsMockFlag() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_METRICS), Mockito.any()))
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_METRICS), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofSeries("prometheus", java.util.List.of(), false));
 
         mvc.perform(post("/api/agent/tools/query_metrics")
@@ -53,7 +54,7 @@ class AgentToolAndInternalControllerTest {
 
     @Test
     void getTraceReturnsMockFlagFromConnector() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any()))
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofTraces("trace", java.util.List.of(), true));
 
         mvc.perform(post("/api/agent/tools/get_trace")
@@ -65,7 +66,7 @@ class AgentToolAndInternalControllerTest {
 
     @Test
     void getServiceStateMapsToCapabilityAndKeepsMockFlag() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_SERVICE_STATE), Mockito.any()))
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_SERVICE_STATE), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofServiceStates("service-state",
                         java.util.List.of(new Query.ServiceState("product-service", "UNKNOWN",
                                 0, null, null, true)), true));
@@ -82,7 +83,7 @@ class AgentToolAndInternalControllerTest {
 
     @Test
     void getDeployHistoryMapsToCapabilityAndReturnsDeployments() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_DEPLOY_HISTORY), Mockito.any()))
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_DEPLOY_HISTORY), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofDeployments("deploy-history", java.util.List.of(), true));
 
         mvc.perform(post("/api/agent/tools/get_deploy_history")
@@ -97,7 +98,7 @@ class AgentToolAndInternalControllerTest {
 
     @Test
     void getTracePassesTraceIdToConnector() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any()))
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofTraces("trace", java.util.List.of(), true));
 
         mvc.perform(post("/api/agent/tools/get_trace")
@@ -107,14 +108,14 @@ class AgentToolAndInternalControllerTest {
                 .andExpect(jsonPath("$.data.capability").value(Query.CAP_TRACE));
 
         ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
-        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture());
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture(), Mockito.anyLong());
         assertEquals("t-9", captor.getValue().traceId());
         assertEquals("product-service", captor.getValue().service());
     }
 
     @Test
     void getTracePassesIncidentIdHeaderToQueryRequest() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any()))
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofTraces("log-trace",
                         java.util.List.of(new Query.TraceEntry("t-1", "order-service", 2, 90, false)), false));
 
@@ -127,7 +128,7 @@ class AgentToolAndInternalControllerTest {
                 .andExpect(jsonPath("$.data.mock").value(false));
 
         ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
-        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture());
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture(), Mockito.anyLong());
         assertEquals(42L, captor.getValue().incidentId());
     }
 

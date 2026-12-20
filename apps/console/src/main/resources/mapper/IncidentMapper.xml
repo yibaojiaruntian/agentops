@@ -10,6 +10,7 @@
     <result column="urgency" property="urgency"/>
     <result column="priority" property="priority"/>
     <result column="service_name" property="serviceName"/>
+    <result column="org_id" property="orgId"/>
     <result column="status" property="status"/>
     <result column="source" property="source"/>
     <result column="fingerprint" property="fingerprint"/>
@@ -28,7 +29,7 @@
   </resultMap>
 
   <sql id="columns">
-    id, title, severity, urgency, priority, service_name, status, source, fingerprint,
+    id, title, severity, urgency, priority, service_name, org_id, status, source, fingerprint,
     summary, root_cause, next_steps, runbook_link, started_at, resolved_at,
     review_status, review_note, reviewer, reviewed_at, created_at, updated_at
   </sql>
@@ -36,11 +37,11 @@
   <insert id="insert" parameterType="com.ecut.agentops.model.Incident"
           useGeneratedKeys="true" keyProperty="id">
     INSERT INTO incident
-      (title, severity, urgency, priority, service_name, status, source, fingerprint,
+      (title, severity, urgency, priority, service_name, org_id, status, source, fingerprint,
        summary, root_cause, next_steps, runbook_link, started_at, resolved_at,
        review_status, review_note, reviewer, reviewed_at, created_at, updated_at)
     VALUES
-      (#{title}, #{severity}, #{urgency}, #{priority}, #{serviceName}, #{status}, #{source}, #{fingerprint},
+      (#{title}, #{severity}, #{urgency}, #{priority}, #{serviceName}, #{orgId}, #{status}, #{source}, #{fingerprint},
        #{summary}, #{rootCause}, #{nextSteps}, #{runbookLink}, #{startedAt}, #{resolvedAt},
        #{reviewStatus}, #{reviewNote}, #{reviewer}, #{reviewedAt}, #{createdAt}, #{updatedAt})
   </insert>
@@ -49,9 +50,13 @@
     SELECT <include refid="columns"/> FROM incident WHERE id = #{id}
   </select>
 
+  <select id="selectByIdAndOrg" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident WHERE id = #{id} AND org_id = #{orgId}
+  </select>
+
   <select id="selectByFingerprint" resultMap="IncidentMap">
     SELECT <include refid="columns"/> FROM incident
-    WHERE fingerprint = #{fingerprint}
+    WHERE fingerprint = #{fingerprint} AND org_id = #{orgId}
       AND resolved_at IS NULL
       AND status NOT IN ('COMPLETED', 'FAILED')
     ORDER BY id DESC
@@ -59,7 +64,7 @@
 
   <select id="selectByServiceName" resultMap="IncidentMap">
     SELECT <include refid="columns"/> FROM incident
-    WHERE service_name = #{serviceName}
+    WHERE service_name = #{serviceName} AND org_id = #{orgId}
       AND resolved_at IS NULL
       AND status NOT IN ('COMPLETED', 'FAILED')
     ORDER BY id DESC
@@ -68,6 +73,7 @@
   <select id="selectByConditions" resultMap="IncidentMap">
     SELECT <include refid="columns"/> FROM incident
     <where>
+      AND org_id = #{orgId}
       <if test="status != null">AND status = #{status}</if>
       <if test="serviceName != null and serviceName != ''">AND service_name = #{serviceName}</if>
     </where>
@@ -110,6 +116,10 @@
 
   <select id="count" resultType="long">
     SELECT COUNT(*) FROM incident
+  </select>
+
+  <select id="countByOrg" resultType="long">
+    SELECT COUNT(*) FROM incident WHERE org_id = #{orgId}
   </select>
 
   <update id="updateReview">

@@ -457,4 +457,15 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`frontend-diagnosis-entry`（前端补全事故详情页「开始诊断」入口、诊断中轮询与失败反馈；规格 `diagnosis-orchestration` 增补前端要求）。
 已完成：`feishu-app-notification`（飞书自建应用群聊卡片与负责人 @ 提醒，规格 `notification-delivery` 更新）。
 已完成：`managed-service-topology`（受管服务拓扑版本/节点/边/部署同步与管理页，规格发布 `service-topology` 并更新 `incident-forensics`）。
+已完成：`real-datasource-adapters`（调用链/服务状态/部署历史/实时日志真实适配器 + 数据源路由切换，规格更新 `connector-registry` / `datasource-query` / `agent-tool-loop`）。
+已完成：`organization-auth`（用户注册登录、组织与成员、admin/editor/viewer 三级角色、组织隔离与基础配额，规格 `organization-auth`）。
 当前 change：无（下一步 M6）。
+
+## 认证与组织（organization-auth）
+
+- **注册/登录**：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`。密码 BCrypt 哈希；登录签发可撤销的不透明 Bearer token（库中只存 SHA-256，7 天滑动过期，每用户最多 5 个有效会话，登录失败 5 分钟 10 次限流）。
+- **组织**：首个注册用户进入默认组织（id=1）并成为 admin，以承接历史数据；后续用户注册自动创建个人组织并成为 admin。`GET/POST /api/orgs`、`GET/POST /api/orgs/{orgId}/members`、`PATCH/DELETE /api/orgs/{orgId}/members/{userId}`；最后一个 admin 不可降级或移除。
+- **角色**：`admin`（成员/组织/连接器配置/拓扑回滚 + 全部写）、`editor`（事故/诊断/复核/拓扑编辑/数据查询）、`viewer`（只读）。写接口通过 `@RequireRole` 校验；未认证 40101、越权 40301、超限 42901。
+- **隔离**：事故、连接器、拓扑版本按 `org_id` 隔离；告警 webhook 归默认组织；Agent 工具网关按 `X-Incident-Id` 对应事故的组织查询连接器。前端请求统一携带 `Authorization: Bearer` 与 `X-Org-Id`。
+- **配额**：`config/project.template.json` 的 `quota.maxConcurrentDiagnosis`（默认 2）与 `quota.dailyBudgetYuan`（默认 5.0）。
+- **数据库迁移**：已有库执行 `infra/db/migrate-auth.sql`（幂等）；新库直接使用 `infra/db/init.sql`。

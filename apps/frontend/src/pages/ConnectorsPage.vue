@@ -87,7 +87,7 @@
                   size="small"
                   type="primary"
                   :loading="store.busyId === c.id"
-                  :disabled="c.status === 'connected'"
+                  :disabled="c.status === 'connected' || !auth.isAdmin"
                   @click="onConnect(c)"
                 >
                   连接
@@ -97,12 +97,12 @@
                   type="warning"
                   plain
                   :loading="store.busyId === c.id"
-                  :disabled="c.status === 'disconnected'"
+                  :disabled="c.status === 'disconnected' || !auth.isAdmin"
                   @click="onDisconnect(c)"
                 >
                   断开
                 </el-button>
-                <el-button size="small" @click="openConfig(c)">配置</el-button>
+                <el-button size="small" :disabled="!auth.isAdmin" @click="openConfig(c)">配置</el-button>
               </div>
             </el-card>
           </div>
@@ -256,6 +256,7 @@
 </template>
 
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -268,6 +269,7 @@ import {
   type ConnectorStatus
 } from '@/types/connector'
 
+const auth = useAuthStore()
 const store = useConnectorsStore()
 
 /* ---------- 连接器卡片 ---------- */

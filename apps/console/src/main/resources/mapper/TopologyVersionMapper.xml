@@ -5,6 +5,7 @@
 
   <resultMap id="TopologyVersionMap" type="com.ecut.agentops.model.TopologyVersion">
     <id column="id" property="id"/>
+    <result column="org_id" property="orgId"/>
     <result column="version_no" property="versionNo"/>
     <result column="effective_from" property="effectiveFrom"/>
     <result column="source" property="source"/>
@@ -13,42 +14,49 @@
   </resultMap>
 
   <sql id="columns">
-    id, version_no, effective_from, source, note, created_at
+    id, org_id, version_no, effective_from, source, note, created_at
   </sql>
 
   <insert id="insert" parameterType="com.ecut.agentops.model.TopologyVersion"
           useGeneratedKeys="true" keyProperty="id">
-    INSERT INTO topology_version (version_no, effective_from, source, note, created_at)
-    VALUES (#{versionNo}, #{effectiveFrom}, #{source}, #{note}, #{createdAt})
+    INSERT INTO topology_version (org_id, version_no, effective_from, source, note, created_at)
+    VALUES (#{orgId}, #{versionNo}, #{effectiveFrom}, #{source}, #{note}, #{createdAt})
   </insert>
 
   <select id="selectById" resultMap="TopologyVersionMap">
     SELECT <include refid="columns"/> FROM topology_version WHERE id = #{id}
   </select>
 
+  <select id="selectByIdAndOrg" resultMap="TopologyVersionMap">
+    SELECT <include refid="columns"/> FROM topology_version WHERE id = #{id} AND org_id = #{orgId}
+  </select>
+
   <select id="selectLatest" resultMap="TopologyVersionMap">
     SELECT <include refid="columns"/> FROM topology_version
+    WHERE org_id = #{orgId}
     ORDER BY version_no DESC, id DESC LIMIT 1
   </select>
 
   <select id="selectEffectiveAt" resultMap="TopologyVersionMap">
     SELECT <include refid="columns"/> FROM topology_version
-    WHERE effective_from &lt;= #{at}
+    WHERE org_id = #{orgId} AND effective_from &lt;= #{at}
     ORDER BY effective_from DESC, version_no DESC LIMIT 1
   </select>
 
   <select id="selectEarliest" resultMap="TopologyVersionMap">
     SELECT <include refid="columns"/> FROM topology_version
+    WHERE org_id = #{orgId}
     ORDER BY effective_from ASC, version_no ASC LIMIT 1
   </select>
 
   <select id="selectAll" resultMap="TopologyVersionMap">
     SELECT <include refid="columns"/> FROM topology_version
+    WHERE org_id = #{orgId}
     ORDER BY version_no DESC, id DESC
   </select>
 
   <select id="count" resultType="long">
-    SELECT COUNT(*) FROM topology_version
+    SELECT COUNT(*) FROM topology_version WHERE org_id = #{orgId}
   </select>
 
 </mapper>

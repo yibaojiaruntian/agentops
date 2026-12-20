@@ -57,6 +57,7 @@ public class DiagnosisRunService {
     private final AlertMapper alertMapper;
     private final AgentClient agentClient;
     private final ProjectConfig config;
+    private final QuotaService quotaService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DiagnosisRunService(IncidentService incidentService,
@@ -66,7 +67,8 @@ public class DiagnosisRunService {
                                EvidenceMapper evidenceMapper,
                                AlertMapper alertMapper,
                                AgentClient agentClient,
-                               ProjectConfig config) {
+                               ProjectConfig config,
+                               QuotaService quotaService) {
         this.incidentService = incidentService;
         this.taskMapper = taskMapper;
         this.reportMapper = reportMapper;
@@ -75,6 +77,7 @@ public class DiagnosisRunService {
         this.alertMapper = alertMapper;
         this.agentClient = agentClient;
         this.config = config;
+        this.quotaService = quotaService;
     }
 
     /** 派发结果：任务 + Python 侧 traceId 或失败原因。 */
@@ -93,6 +96,8 @@ public class DiagnosisRunService {
     @Transactional
     public DispatchOutcome submit(Long incidentId, DiagnosisMethod method) {
         Incident incident = incidentService.require(incidentId);
+        Long orgId = incident.getOrgId() == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId();
+        quotaService.checkDiagnosisQuota(orgId);
         DiagnosisTask task = incidentService.createTask(incidentId, method);
         // 事故进入诊断中（NEW/TRIAGED → INVESTIGATING；已在 INVESTIGATING 则跳过）
         if (incident.getStatus() != IncidentStatus.INVESTIGATING) {

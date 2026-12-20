@@ -22,7 +22,7 @@ public class TopologyBootstrap implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        ManagedTopologyService.TopologySnapshot snapshot = managedTopologyService.ensureSeed();
+        ManagedTopologyService.TopologySnapshot snapshot = managedTopologyService.ensureSeed(com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID);
         log.info("受管拓扑就绪: 版本 v{} (source={})，节点 {} 个，边 {} 条",
                 snapshot.version().getVersionNo(), snapshot.version().getSource(),
                 snapshot.nodes().size(), snapshot.edges().size());

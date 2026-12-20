@@ -9,19 +9,37 @@
     <result column="password_hash" property="passwordHash"/>
     <result column="display_name" property="displayName"/>
     <result column="email" property="email"/>
+    <result column="enabled" property="enabled"/>
     <result column="created_at" property="createdAt"/>
   </resultMap>
 
+  <sql id="columns">id, username, password_hash, display_name, email, enabled, created_at</sql>
+
   <insert id="insert" parameterType="com.ecut.agentops.model.User"
           useGeneratedKeys="true" keyProperty="id">
-    INSERT INTO user (username, password_hash, display_name, email, created_at)
-    VALUES (#{username}, #{passwordHash}, #{displayName}, #{email}, #{createdAt})
+    INSERT INTO user (username, password_hash, display_name, email, enabled, created_at)
+    VALUES (#{username}, #{passwordHash}, #{displayName}, #{email}, #{enabled}, #{createdAt})
   </insert>
 
   <select id="selectByUsername" resultMap="UserMap">
-    SELECT id, username, password_hash, display_name, email, created_at
-    FROM user WHERE username = #{username}
+    SELECT <include refid="columns"/> FROM user WHERE username = #{username}
   </select>
+
+  <select id="selectById" resultMap="UserMap">
+    SELECT <include refid="columns"/> FROM user WHERE id = #{id}
+  </select>
+
+  <select id="selectAll" resultMap="UserMap">
+    SELECT <include refid="columns"/> FROM user ORDER BY id
+  </select>
+
+  <update id="updateEnabled">
+    UPDATE user SET enabled = #{enabled} WHERE id = #{id}
+  </update>
+
+  <update id="updatePasswordHash">
+    UPDATE user SET password_hash = #{passwordHash} WHERE id = #{id}
+  </update>
 
   <select id="count" resultType="long">
     SELECT COUNT(*) FROM user

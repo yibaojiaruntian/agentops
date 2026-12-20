@@ -52,11 +52,12 @@ public class AlertService {
         String fingerprint = AlertFingerprint.of(normalized.source(), normalized.alertName(),
                 normalized.serviceName());
 
-        List<Incident> sameFingerprint = incidentMapper.selectByFingerprint(fingerprint);
+        Long orgId = com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID;
+        List<Incident> sameFingerprint = incidentMapper.selectByFingerprint(fingerprint, orgId);
         Incident incident = sameFingerprint.isEmpty() ? null : sameFingerprint.get(0);
         boolean merged = true;
         if (incident == null) {
-            List<Incident> sameService = incidentMapper.selectByServiceName(normalized.serviceName());
+            List<Incident> sameService = incidentMapper.selectByServiceName(normalized.serviceName(), orgId);
             if (!sameService.isEmpty()) {
                 incident = sameService.get(0);
             }
@@ -64,6 +65,7 @@ public class AlertService {
         if (incident == null) {
             merged = false;
             incident = incidentService.createOrReuse(
+                    orgId,
                     normalized.alertName(),
                     parseSeverity(normalized.severity()),
                     null,

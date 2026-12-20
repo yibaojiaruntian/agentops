@@ -3,7 +3,7 @@ package com.ecut.agentops.model;
 import java.time.LocalDateTime;
 
 /**
- * 用户（规格 6.1）。MyBatis POJO。M1 只建表，认证接口属后续里程碑。
+ * 用户（规格 6.1）。全局身份；组织角色存放在 org_member。
  */
 public class User {
 
@@ -12,6 +12,7 @@ public class User {
     private String passwordHash;
     private String displayName;
     private String email;
+    private boolean enabled = true;
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }
@@ -24,6 +25,8 @@ public class User {
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

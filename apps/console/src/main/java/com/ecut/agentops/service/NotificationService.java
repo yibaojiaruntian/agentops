@@ -109,9 +109,10 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public List<Dto.NotificationView> list(Long incidentId) {
+        Long orgId = com.ecut.agentops.auth.AuthContext.orgId();
         List<Notification> rows = incidentId == null
-                ? notificationMapper.selectAll()
-                : notificationMapper.selectByIncidentId(incidentId);
+                ? notificationMapper.selectAllByOrg(orgId)
+                : notificationMapper.selectByIncidentIdAndOrg(incidentId, orgId);
         return rows.stream().map(Dto.NotificationView::of).toList();
     }
 }

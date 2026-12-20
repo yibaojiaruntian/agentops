@@ -43,6 +43,7 @@ class DiagnosisRunServiceTest {
     private final EvidenceMapper evidenceMapper = Mockito.mock(EvidenceMapper.class);
     private final AlertMapper alertMapper = Mockito.mock(AlertMapper.class);
     private final AgentClient agentClient = Mockito.mock(AgentClient.class);
+    private final QuotaService quotaService = Mockito.mock(QuotaService.class);
     private ProjectConfig config;
     private DiagnosisRunService service;
 
@@ -55,7 +56,7 @@ class DiagnosisRunServiceTest {
                         + "\"agent\":{\"maxRounds\":5}}");
         config = new ProjectConfig(dir);
         service = new DiagnosisRunService(incidentService, taskMapper, reportMapper, stepMapper,
-                evidenceMapper, alertMapper, agentClient, config);
+                evidenceMapper, alertMapper, agentClient, config, quotaService);
         Mockito.when(alertMapper.selectByIncidentId(Mockito.anyLong())).thenReturn(List.of());
     }
 
@@ -148,7 +149,7 @@ class DiagnosisRunServiceTest {
                 .thenReturn(new AgentClient.DispatchResult("trace-4", "QUEUED"));
 
         DiagnosisRunService fresh = new DiagnosisRunService(incidentService, taskMapper,
-                reportMapper, stepMapper, evidenceMapper, alertMapper, agentClient, config);
+                reportMapper, stepMapper, evidenceMapper, alertMapper, agentClient, config, quotaService);
         fresh.submit(9002L, DiagnosisMethod.agent);
         assertNotNull(tokenHolder[0]);
 

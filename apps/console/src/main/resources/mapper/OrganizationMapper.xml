@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.OrganizationMapper">
+
+  <resultMap id="OrgMap" type="com.ecut.agentops.model.Organization">
+    <id column="id" property="id"/>
+    <result column="name" property="name"/>
+    <result column="slug" property="slug"/>
+    <result column="owner_user_id" property="ownerUserId"/>
+    <result column="created_at" property="createdAt"/>
+    <result column="updated_at" property="updatedAt"/>
+  </resultMap>
+
+  <sql id="columns">id, name, slug, owner_user_id, created_at, updated_at</sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.Organization"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO organization (name, slug, owner_user_id, created_at, updated_at)
+    VALUES (#{name}, #{slug}, #{ownerUserId}, #{createdAt}, #{updatedAt})
+  </insert>
+
+  <select id="selectById" resultMap="OrgMap">
+    SELECT <include refid="columns"/> FROM organization WHERE id = #{id}
+  </select>
+
+  <select id="selectBySlug" resultMap="OrgMap">
+    SELECT <include refid="columns"/> FROM organization WHERE slug = #{slug}
+  </select>
+
+  <select id="selectAll" resultMap="OrgMap">
+    SELECT <include refid="columns"/> FROM organization ORDER BY id
+  </select>
+
+  <update id="updateName">
+    UPDATE organization SET name = #{name}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+  </update>
+
+  <update id="updateOwner">
+    UPDATE organization SET owner_user_id = #{ownerUserId}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+  </update>
+
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM organization
+  </select>
+
+</mapper>

@@ -5,6 +5,7 @@
 
   <resultMap id="ConnectorMap" type="com.ecut.agentops.model.Connector">
     <id column="id" property="id"/>
+    <result column="org_id" property="orgId"/>
     <result column="name" property="name"/>
     <result column="category" property="category"/>
     <result column="provider" property="provider"/>
@@ -15,18 +16,18 @@
   </resultMap>
 
   <sql id="columns">
-    id, name, category, provider, status, config, created_at, updated_at
+    id, org_id, name, category, provider, status, config, created_at, updated_at
   </sql>
 
   <insert id="insert" parameterType="com.ecut.agentops.model.Connector"
           useGeneratedKeys="true" keyProperty="id">
-    INSERT INTO connector (name, category, provider, status, config, created_at, updated_at)
-    VALUES (#{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
+    INSERT INTO connector (org_id, name, category, provider, status, config, created_at, updated_at)
+    VALUES (#{orgId}, #{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
   </insert>
 
   <insert id="upsert" parameterType="com.ecut.agentops.model.Connector">
-    INSERT INTO connector (name, category, provider, status, config, created_at, updated_at)
-    VALUES (#{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
+    INSERT INTO connector (org_id, name, category, provider, status, config, created_at, updated_at)
+    VALUES (#{orgId}, #{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
     ON DUPLICATE KEY UPDATE
       category = VALUES(category),
       provider = VALUES(provider),
@@ -38,12 +39,16 @@
     SELECT <include refid="columns"/> FROM connector WHERE id = #{id}
   </select>
 
+  <select id="selectByIdAndOrg" resultMap="ConnectorMap">
+    SELECT <include refid="columns"/> FROM connector WHERE id = #{id} AND org_id = #{orgId}
+  </select>
+
   <select id="selectByName" resultMap="ConnectorMap">
-    SELECT <include refid="columns"/> FROM connector WHERE name = #{name}
+    SELECT <include refid="columns"/> FROM connector WHERE org_id = #{orgId} AND name = #{name}
   </select>
 
   <select id="selectAll" resultMap="ConnectorMap">
-    SELECT <include refid="columns"/> FROM connector ORDER BY category, id
+    SELECT <include refid="columns"/> FROM connector WHERE org_id = #{orgId} ORDER BY category, id
   </select>
 
   <update id="updateStatus">

@@ -1,5 +1,6 @@
 package com.ecut.agentops.service;
 
+import com.ecut.agentops.auth.AuthContext;
 import com.ecut.agentops.mapper.TopologyEdgeMapper;
 import com.ecut.agentops.mapper.TopologyNodeMapper;
 import com.ecut.agentops.mapper.TopologyVersionMapper;
@@ -94,10 +95,16 @@ public class ManagedTopologyService {
         }
     }
 
-    /** 无拓扑版本时写入实验床 6 个业务服务与已知依赖边（版本 1）。 */
+    /** 为当前组织确保种子版本存在。 */
     @Transactional
     public TopologySnapshot ensureSeed() {
-        TopologyVersion latest = versionMapper.selectLatest();
+        return ensureSeed(AuthContext.orgId());
+    }
+
+    /** 为指定组织确保种子版本存在（无版本时写入实验床 6 个业务服务与已知依赖边，版本 1）。 */
+    @Transactional
+    public TopologySnapshot ensureSeed(Long orgId) {
+        TopologyVersion latest = versionMapper.selectLatest(orgId);
         if (latest != null) {
             return load(latest);
         }
@@ -131,15 +138,16 @@ public class ManagedTopologyService {
             e.setLocked(false);
             edges.add(e);
         }
-        return writeVersion(SOURCE_SEED, "初始实验床拓扑", now, nodes, edges);
+        return writeVersion(orgId, SOURCE_SEED, "初始实验床拓扑", now, nodes, edges);
     }
 
-    /** 当前最新拓扑（无版本时自动初始化种子）。 */
+    /** 当前组织最新拓扑（无版本时自动初始化种子）。 */
     @Transactional
     public TopologySnapshot current() {
-        TopologyVersion latest = versionMapper.selectLatest();
+        Long orgId = AuthContext.orgId();
+        TopologyVersion latest = versionMapper.selectLatest(orgId);
         if (latest == null) {
-            return ensureSeed();
+            return ensureSeed(orgId);
         }
         return load(latest);
     }
@@ -153,13 +161,14 @@ public class ManagedTopologyService {
     /** 按事故开始时间取生效版本；早于所有版本时取最早版本。 */
     @Transactional(readOnly = true)
     public TopologySnapshot resolveForIncident(Incident incident) {
+        Long orgId = incident == null || incident.getOrgId() == null ? AuthContext.orgId() : incident.getOrgId();
         TopologyVersion version;
         if (incident == null || incident.getStartedAt() == null) {
-            version = versionMapper.selectLatest();
+            version = versionMapper.selectLatest(orgId);
         } else {
-            version = versionMapper.selectEffectiveAt(incident.getStartedAt());
+            version = versionMapper.selectEffectiveAt(orgId, incident.getStartedAt());
             if (version == null) {
-                version = versionMapper.selectEarliest();
+                version = versionMapper.selectEarliest(orgId);
             }
         }
         return version == null ? null : load(version);
@@ -169,7 +178,7 @@ public class ManagedTopologyService {
     @Transactional(readOnly = true)
     public List<VersionView> listVersions() {
         List<VersionView> out = new ArrayList<>();
-        for (TopologyVersion v : versionMapper.selectAll()) {
+        for (TopologyVersion v : versionMapper.selectAll(AuthContext.orgId())) {
             out.add(VersionView.of(load(v)));
         }
         return out;
@@ -181,8 +190,8 @@ public class ManagedTopologyService {
         if (cmd == null || cmd.nodes() == null || cmd.nodes().isEmpty()) {
             throw new IllegalArgumentException("拓扑至少需要一个服务节点");
         }
-        if (versionMapper.count() == 0) {
-            ensureSeed();
+        if (versionMapper.count(AuthContext.orgId()) == 0) {
+            ensureSeed(AuthContext.orgId());
         }
         TopologySnapshot base = current();
         Map<String, TopologyNode> oldNodes = new LinkedHashMap<>();
@@ -252,19 +261,20 @@ public class ManagedTopologyService {
         }
         String note = trimToNull(cmd.note());
         LocalDateTime effectiveFrom = cmd.effectiveFrom() == null ? now : cmd.effectiveFrom();
-        return writeVersion(SOURCE_MANUAL, note == null ? "人工编辑拓扑" : note, effectiveFrom, nodes, edges);
+        return writeVersion(AuthContext.orgId(), SOURCE_MANUAL, note == null ? "人工编辑拓扑" : note, effectiveFrom, nodes, edges);
     }
 
     /** 回滚：复制目标版本内容生成新版本。 */
     @Transactional
     public TopologySnapshot rollback(Long versionId) {
-        TopologyVersion target = versionMapper.selectById(versionId);
+        Long orgId = AuthContext.orgId();
+        TopologyVersion target = versionMapper.selectByIdAndOrg(versionId, orgId);
         if (target == null) {
             throw new NotFoundException("拓扑版本不存在: " + versionId);
         }
         TopologySnapshot snapshot = load(target);
         LocalDateTime now = LocalDateTime.now();
-        return writeVersion(SOURCE_ROLLBACK, "回滚到版本 v" + target.getVersionNo(), now,
+        return writeVersion(orgId, SOURCE_ROLLBACK, "回滚到版本 v" + target.getVersionNo(), now,
                 snapshot.nodes(), snapshot.edges());
     }
 
@@ -272,7 +282,7 @@ public class ManagedTopologyService {
     @Transactional
     public TopologySnapshot saveSyncVersion(List<TopologyNode> nodes, List<TopologyEdge> edges,
                                             String note, LocalDateTime effectiveFrom) {
-        return writeVersion(SOURCE_DEPLOY_SYNC, note, effectiveFrom, nodes, edges);
+        return writeVersion(AuthContext.orgId(), SOURCE_DEPLOY_SYNC, note, effectiveFrom, nodes, edges);
     }
 
     /** 生效版本中的 active 节点名集合。 */
@@ -304,12 +314,14 @@ public class ManagedTopologyService {
                 edgeMapper.selectByVersionId(version.getId()));
     }
 
-    private TopologySnapshot writeVersion(String source, String note, LocalDateTime effectiveFrom,
+    private TopologySnapshot writeVersion(Long orgId, String source, String note, LocalDateTime effectiveFrom,
                                           List<TopologyNode> nodes, List<TopologyEdge> edges) {
-        TopologyVersion latest = versionMapper.selectLatest();
+        long org = orgId == null ? AuthContext.DEFAULT_ORG_ID : orgId;
+        TopologyVersion latest = versionMapper.selectLatest(org);
         int nextNo = latest == null || latest.getVersionNo() == null ? 1 : latest.getVersionNo() + 1;
         LocalDateTime now = LocalDateTime.now();
         TopologyVersion v = new TopologyVersion();
+        v.setOrgId(org);
         v.setVersionNo(nextNo);
         v.setEffectiveFrom(effectiveFrom == null ? now : effectiveFrom);
         v.setSource(source);

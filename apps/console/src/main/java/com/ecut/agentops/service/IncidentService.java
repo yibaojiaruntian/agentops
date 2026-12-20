@@ -44,17 +44,28 @@ public class IncidentService {
         this.taskMapper = taskMapper;
     }
 
-    /** 创建事故：同指纹已有活动事故时复用，不新建。 */
+    /** 创建事故：同指纹已有活动事故时复用，不新建（当前组织）。 */
     @Transactional
     public Incident createOrReuse(String title, Severity severity, String urgency, String priority,
                                   String serviceName, IncidentSource source, String fingerprint,
                                   LocalDateTime startedAt) {
-        List<Incident> existing = incidentMapper.selectByFingerprint(fingerprint);
+        return createOrReuse(com.ecut.agentops.auth.AuthContext.orgId(), title, severity, urgency, priority,
+                serviceName, source, fingerprint, startedAt);
+    }
+
+    /** 按指定组织创建或复用事故（告警 webhook 归默认组织）。 */
+    @Transactional
+    public Incident createOrReuse(Long orgId, String title, Severity severity, String urgency, String priority,
+                                  String serviceName, IncidentSource source, String fingerprint,
+                                  LocalDateTime startedAt) {
+        long org = orgId == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : orgId;
+        List<Incident> existing = incidentMapper.selectByFingerprint(fingerprint, org);
         if (!existing.isEmpty()) {
             return existing.get(0);
         }
         LocalDateTime now = LocalDateTime.now();
         Incident incident = new Incident();
+        incident.setOrgId(org);
         incident.setTitle(title);
         incident.setSeverity(severity);
         incident.setUrgency(urgency);
@@ -74,7 +85,8 @@ public class IncidentService {
     @Transactional(readOnly = true)
     public List<Incident> list(IncidentStatus status, String serviceName) {
         return incidentMapper.selectByConditions(status,
-                serviceName == null || serviceName.isBlank() ? null : serviceName.trim());
+                serviceName == null || serviceName.isBlank() ? null : serviceName.trim(),
+                com.ecut.agentops.auth.AuthContext.orgId());
     }
 
     /** 按状态分组（顺序固定，便于前端渲染）。 */
@@ -95,13 +107,20 @@ public class IncidentService {
         return new Dto.IncidentListView(all.size(), groups);
     }
 
+    /** 当前组织内要求事故存在，跨组织按不存在处理。 */
     @Transactional(readOnly = true)
     public Incident require(Long id) {
-        Incident incident = incidentMapper.selectById(id);
+        Incident incident = incidentMapper.selectByIdAndOrg(id, com.ecut.agentops.auth.AuthContext.orgId());
         if (incident == null) {
             throw new NotFoundException("事故不存在: " + id);
         }
         return incident;
+    }
+
+    /** 跨组织查找事故（仅内部工具网关按事故解析组织时使用）。 */
+    @Transactional(readOnly = true)
+    public Incident findAnyById(Long id) {
+        return incidentMapper.selectById(id);
     }
 
     @Transactional(readOnly = true)
@@ -196,7 +215,13 @@ public class IncidentService {
     }
 
     Optional<Incident> findActiveByFingerprint(String fingerprint) {
-        List<Incident> list = incidentMapper.selectByFingerprint(fingerprint);
+        List<Incident> list = incidentMapper.selectByFingerprint(fingerprint,
+                com.ecut.agentops.auth.AuthContext.orgId());
         return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
+    }
+
+    /** 按组织统计事故数（配额/测试用）。 */
+    long countByOrg(Long orgId) {
+        return incidentMapper.countByOrg(orgId);
     }
 }

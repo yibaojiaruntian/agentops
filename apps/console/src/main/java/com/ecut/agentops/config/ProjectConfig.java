@@ -255,6 +255,15 @@ public class ProjectConfig {
         }
         return out;
     }
+    /** 组织同时进行中的诊断任务上限。 */
+    public int quotaMaxConcurrentDiagnosis() { return integer("quota.maxConcurrentDiagnosis", 2); }
+
+    /** 组织每日 LLM 费用上限（元）。 */
+    public double quotaDailyBudgetYuan() {
+        JsonNode n = at("quota.dailyBudgetYuan");
+        return n.isNumber() ? n.asDouble() : 5.0;
+    }
+
     public Path templatePath() { return templatePath; }
     public Path userPath() { return userPath; }
 }

@@ -15,12 +15,15 @@ public interface IncidentMapper {
 
     Incident selectById(@Param("id") Long id);
 
-    List<Incident> selectByFingerprint(@Param("fingerprint") String fingerprint);
+    Incident selectByIdAndOrg(@Param("id") Long id, @Param("orgId") Long orgId);
 
-    List<Incident> selectByServiceName(@Param("serviceName") String serviceName);
+    List<Incident> selectByFingerprint(@Param("fingerprint") String fingerprint, @Param("orgId") Long orgId);
+
+    List<Incident> selectByServiceName(@Param("serviceName") String serviceName, @Param("orgId") Long orgId);
 
     List<Incident> selectByConditions(@Param("status") IncidentStatus status,
-                                      @Param("serviceName") String serviceName);
+                                      @Param("serviceName") String serviceName,
+                                      @Param("orgId") Long orgId);
 
     int update(Incident incident);
 
@@ -37,4 +40,6 @@ public interface IncidentMapper {
                      @Param("updatedAt") LocalDateTime updatedAt);
 
     long count();
+
+    long countByOrg(@Param("orgId") Long orgId);
 }

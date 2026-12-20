@@ -35,9 +35,12 @@ public class AgentToolController {
     );
 
     private final ConnectorService connectorService;
+    private final com.ecut.agentops.service.IncidentService incidentService;
 
-    public AgentToolController(ConnectorService connectorService) {
+    public AgentToolController(ConnectorService connectorService,
+                               com.ecut.agentops.service.IncidentService incidentService) {
         this.connectorService = connectorService;
+        this.incidentService = incidentService;
     }
 
     public record ToolRequest(String service, String metric, List<String> keywords,
@@ -62,7 +65,8 @@ public class AgentToolController {
                 req == null ? null : req.limit(),
                 req == null ? null : req.traceId(),
                 parseIncidentId(incidentIdRaw));
-        Query.QueryResult result = connectorService.query(capability, request);
+        Long orgId = resolveOrgId(request.incidentId());
+        Query.QueryResult result = connectorService.query(capability, request, orgId);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tool", tool);
         m.put("capability", capability);
@@ -79,6 +83,16 @@ public class AgentToolController {
             m.put("error", result.error());
         }
         return ApiResponse.ok(m);
+    }
+
+    /** 事故所属组织；无事故标识或事故不存在时回退默认组织。 */
+    private Long resolveOrgId(Long incidentId) {
+        if (incidentId == null) {
+            return com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID;
+        }
+        com.ecut.agentops.model.Incident incident = incidentService.findAnyById(incidentId);
+        return incident == null || incident.getOrgId() == null
+                ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId();
     }
 
     private Long parseIncidentId(String raw) {

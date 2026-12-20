@@ -1,6 +1,7 @@
 package com.ecut.agentops.web;
 
 import com.ecut.agentops.model.DiagnosisMethod;
+import com.ecut.agentops.auth.RequireRole;
 import com.ecut.agentops.model.Incident;
 import com.ecut.agentops.model.IncidentSource;
 import com.ecut.agentops.model.IncidentStatus;
@@ -75,6 +76,7 @@ public class IncidentController {
     }
 
     /** 手动录入告警 / 事故（原型 09 表单）。 */
+    @RequireRole({"admin", "editor"})
     @PostMapping("/incidents")
     public ApiResponse<Dto.IncidentView> create(@RequestBody CreateIncidentRequest req) {
         if (req == null || req.title() == null || req.title().isBlank()) {
@@ -103,6 +105,7 @@ public class IncidentController {
         return ApiResponse.ok(Dto.IncidentView.of(incident));
     }
 
+    @RequireRole({"admin", "editor"})
     @PatchMapping("/incidents/{id}/status")
     public ApiResponse<Dto.IncidentView> updateStatus(@PathVariable Long id, @RequestBody StatusRequest req) {
         if (req == null || req.status() == null || !IncidentStatus.isValid(req.status())) {
@@ -112,6 +115,7 @@ public class IncidentController {
         return ApiResponse.ok(Dto.IncidentView.of(incident));
     }
 
+    @RequireRole({"admin", "editor"})
     @PatchMapping("/incidents/{id}/summary")
     public ApiResponse<Dto.IncidentView> updateSummary(@PathVariable Long id, @RequestBody SummaryRequest req) {
         if (req == null) {
@@ -127,6 +131,7 @@ public class IncidentController {
      * <p>Python 不可达时任务与事故置 FAILED 并记录错误；此时返回带 error 的任务视图，
      * 由调用方根据 status=FAILED 判断失败。
      */
+    @RequireRole({"admin", "editor"})
     @PostMapping("/incidents/{id}/diagnoses")
     public ApiResponse<Dto.TaskView> createTask(@PathVariable Long id, @RequestBody(required = false) CreateTaskRequest req) {
         String method = req == null || req.method() == null ? "agent" : req.method();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { computed, onMounted, ref } from 'vue'
 import { api, toMessage } from '@/api/client'
 import {
@@ -34,6 +35,7 @@ interface EditableEdge {
 
 let keySeq = 0
 
+const auth = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
 const syncing = ref(false)
@@ -242,7 +244,7 @@ onMounted(() => {
         </p>
       </div>
       <div class="head-actions">
-        <el-button type="primary" :loading="syncing" @click="syncDeployment">同步服务器部署</el-button>
+        <el-button type="primary" :loading="syncing" :disabled="!auth.canWrite" @click="syncDeployment">同步服务器部署</el-button>
         <el-button :loading="loading" @click="load({ resetDraft: true })">刷新</el-button>
       </div>
     </div>
@@ -341,9 +343,9 @@ onMounted(() => {
         <div class="panel-head">
           <h3 class="panel-title">编辑草稿 <span class="sub">· 保存后生成人工维护新版本</span></h3>
           <div class="editor-actions">
-            <el-button size="small" @click="addNode">新增节点</el-button>
-            <el-button size="small" @click="addEdge">新增依赖边</el-button>
-            <el-button size="small" type="primary" :loading="saving" @click="save">保存为新版本</el-button>
+            <el-button size="small" :disabled="!auth.canWrite" @click="addNode">新增节点</el-button>
+            <el-button size="small" :disabled="!auth.canWrite" @click="addEdge">新增依赖边</el-button>
+            <el-button size="small" type="primary" :loading="saving" :disabled="!auth.canWrite" @click="save">保存为新版本</el-button>
           </div>
         </div>
         <div class="panel-body">
@@ -397,7 +399,7 @@ onMounted(() => {
               </el-table-column>
               <el-table-column label="操作" width="80" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="danger" size="small" @click="removeNode(row)">删除</el-button>
+                  <el-button link type="danger" size="small" :disabled="!auth.canWrite" @click="removeNode(row)">删除</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -429,7 +431,7 @@ onMounted(() => {
               </el-table-column>
               <el-table-column label="操作" width="80" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="danger" size="small" @click="removeEdge(row)">删除</el-button>
+                  <el-button link type="danger" size="small" :disabled="!auth.canWrite" @click="removeEdge(row)">删除</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -476,7 +478,7 @@ onMounted(() => {
                     link
                     type="primary"
                     :loading="rollingId === row.id"
-                    :disabled="rollingId !== null && rollingId !== row.id"
+                    :disabled="(rollingId !== null && rollingId !== row.id) || !auth.isAdmin"
                     @click="rollback(row)"
                   >
                     恢复此版本

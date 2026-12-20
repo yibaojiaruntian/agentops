@@ -50,14 +50,21 @@ public class ConnectorService {
         this.routingService = routingService;
     }
 
-    /** 启动时把内置清单同步到数据库（代码为准）。 */
+    /** 启动时把内置清单同步到当前组织（代码为准）。 */
     @Transactional
     public void syncBuiltins() {
+        syncBuiltins(com.ecut.agentops.auth.AuthContext.orgId());
+    }
+
+    /** 按组织同步内置连接器清单。 */
+    @Transactional
+    public void syncBuiltins(Long orgId) {
         LocalDateTime now = LocalDateTime.now();
         for (BuiltinConnectors.Definition def : builtinConnectors.definitions()) {
-            Connector existing = connectorMapper.selectByName(def.name());
+            Connector existing = connectorMapper.selectByName(orgId, def.name());
             if (existing == null) {
                 Connector c = new Connector();
+                c.setOrgId(orgId);
                 c.setName(def.name());
                 c.setCategory(def.category());
                 c.setProvider(def.provider());
@@ -69,6 +76,7 @@ public class ConnectorService {
             } else {
                 Connector c = new Connector();
                 c.setId(existing.getId());
+                c.setOrgId(orgId);
                 c.setName(def.name());
                 c.setCategory(def.category());
                 c.setProvider(def.provider());
@@ -110,8 +118,14 @@ public class ConnectorService {
     /** 连接器卡片列表。 */
     @Transactional(readOnly = true)
     public List<ConnectorView> list() {
+        return list(com.ecut.agentops.auth.AuthContext.orgId());
+    }
+
+    /** 按组织列出连接器卡片。 */
+    @Transactional(readOnly = true)
+    public List<ConnectorView> list(Long orgId) {
         List<ConnectorView> out = new ArrayList<>();
-        for (Connector c : connectorMapper.selectAll()) {
+        for (Connector c : connectorMapper.selectAll(orgId)) {
             out.add(toView(c));
         }
         return out;
@@ -119,7 +133,13 @@ public class ConnectorService {
 
     @Transactional(readOnly = true)
     public Connector require(Long id) {
-        Connector c = connectorMapper.selectById(id);
+        return require(id, com.ecut.agentops.auth.AuthContext.orgId());
+    }
+
+    /** 按组织要求连接器存在，跨组织按不存在处理。 */
+    @Transactional(readOnly = true)
+    public Connector require(Long id, Long orgId) {
+        Connector c = connectorMapper.selectByIdAndOrg(id, orgId);
         if (c == null) {
             throw new NotFoundException("连接器不存在: " + id);
         }
@@ -196,6 +216,12 @@ public class ConnectorService {
      */
     @Transactional(readOnly = true)
     public Query.QueryResult query(String capability, Query.QueryRequest request) {
+        return query(capability, request, com.ecut.agentops.auth.AuthContext.orgId());
+    }
+
+    /** 按组织分发查询（连接器配置随组织；路由为控制面全局设置）。 */
+    @Transactional(readOnly = true)
+    public Query.QueryResult query(String capability, Query.QueryRequest request, Long orgId) {
         List<ConnectorAdapter> adapters = registry.findByCapability(capability);
         if (adapters.isEmpty()) {
             throw new NotFoundException("没有支持该能力的连接器: " + capability);

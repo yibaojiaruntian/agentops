@@ -1,6 +1,7 @@
 package com.ecut.agentops.web;
 
 import com.ecut.agentops.service.ManagedTopologyService;
+import com.ecut.agentops.auth.RequireRole;
 import com.ecut.agentops.service.TopologySyncService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,6 +49,7 @@ public class TopologyController {
         return ApiResponse.ok(new CurrentView(managedTopologyService.currentView(), syncService.state()));
     }
 
+    @RequireRole({"admin", "editor"})
     @PutMapping("/current")
     public ApiResponse<CurrentView> save(@RequestBody(required = false) SaveRequest req) {
         if (req == null) {
@@ -63,11 +65,13 @@ public class TopologyController {
         return ApiResponse.ok(managedTopologyService.listVersions());
     }
 
+    @RequireRole({"admin", "editor"})
     @PostMapping("/sync")
     public ApiResponse<TopologySyncService.SyncResult> sync() {
         return ApiResponse.ok(syncService.synchronize());
     }
 
+    @RequireRole({"admin"})
     @PostMapping("/versions/{id}/rollback")
     public ApiResponse<CurrentView> rollback(@PathVariable Long id) {
         managedTopologyService.rollback(id);

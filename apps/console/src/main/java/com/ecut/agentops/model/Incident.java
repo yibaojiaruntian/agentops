@@ -13,6 +13,7 @@ public class Incident {
     private String urgency;
     private String priority;
     private String serviceName;
+    private Long orgId;
     private IncidentStatus status;
     private IncidentSource source;
     private String fingerprint;
@@ -44,6 +45,8 @@ public class Incident {
     public void setUrgency(String urgency) { this.urgency = urgency; }
     public String getPriority() { return priority; }
     public void setPriority(String priority) { this.priority = priority; }
+    public Long getOrgId() { return orgId; }
+    public void setOrgId(Long orgId) { this.orgId = orgId; }
     public String getServiceName() { return serviceName; }
     public void setServiceName(String serviceName) { this.serviceName = serviceName; }
     public IncidentStatus getStatus() { return status; }

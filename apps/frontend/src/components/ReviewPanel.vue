@@ -4,12 +4,14 @@ import type { Incident, ReviewDecision } from '@/types/incident'
 import { REVIEW_STATUS_LABELS } from '@/types/incident'
 import { api, toMessage } from '@/api/client'
 import { useIncidentsStore } from '@/stores/incidents'
+import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
   defineProps<{ incident?: Incident | null; hasReport?: boolean }>(),
   { incident: null, hasReport: false }
 )
 const emit = defineEmits<{ (e: 'submitted', incident: Incident): void }>()
+const auth = useAuthStore()
 
 /** 尽量复用 incidents store；无 Pinia 环境时退回直接调 API。 */
 const incidentsStore = (() => {

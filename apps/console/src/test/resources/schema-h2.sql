@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS incident (
   urgency       VARCHAR(16),
   priority      VARCHAR(16),
   service_name  VARCHAR(128) NOT NULL,
+  org_id        BIGINT       NOT NULL DEFAULT 1,
   status        VARCHAR(32)  NOT NULL DEFAULT 'NEW',
   source        VARCHAR(32)  NOT NULL DEFAULT 'manual',
   fingerprint   VARCHAR(255) NOT NULL,
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS user (
   password_hash VARCHAR(255) NOT NULL,
   display_name  VARCHAR(64),
   email         VARCHAR(128),
+  enabled       TINYINT      NOT NULL DEFAULT 1,
   created_at    TIMESTAMP    NOT NULL
 );
 
@@ -61,10 +63,11 @@ CREATE TABLE IF NOT EXISTS connector (
   category   VARCHAR(32)  NOT NULL,
   provider   VARCHAR(64)  NOT NULL,
   status     VARCHAR(32)  NOT NULL DEFAULT 'disconnected',
+  org_id     BIGINT       NOT NULL DEFAULT 1,
   config     CLOB,
   created_at TIMESTAMP    NOT NULL,
   updated_at TIMESTAMP    NOT NULL,
-  CONSTRAINT uk_connector_name UNIQUE (name)
+  CONSTRAINT uk_connector_org_name UNIQUE (org_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS evidence (
@@ -126,12 +129,13 @@ CREATE TABLE IF NOT EXISTS notification (
 
 CREATE TABLE IF NOT EXISTS topology_version (
   id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+  org_id         BIGINT       NOT NULL DEFAULT 1,
   version_no     INT          NOT NULL,
   effective_from TIMESTAMP    NOT NULL,
   source         VARCHAR(32)  NOT NULL,
   note           VARCHAR(255),
   created_at     TIMESTAMP    NOT NULL,
-  CONSTRAINT uk_topology_version_no UNIQUE (version_no)
+  CONSTRAINT uk_topology_org_version_no UNIQUE (org_id, version_no)
 );
 
 CREATE TABLE IF NOT EXISTS topology_node (
@@ -166,4 +170,36 @@ CREATE TABLE IF NOT EXISTS topology_sync_state (
   last_success_at TIMESTAMP,
   last_status     VARCHAR(16),
   last_message    VARCHAR(500)
+);
+
+
+CREATE TABLE IF NOT EXISTS organization (
+  id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name          VARCHAR(128) NOT NULL,
+  slug          VARCHAR(128) NOT NULL,
+  owner_user_id BIGINT,
+  created_at    TIMESTAMP    NOT NULL,
+  updated_at    TIMESTAMP    NOT NULL,
+  CONSTRAINT uk_org_slug UNIQUE (slug)
+);
+
+CREATE TABLE IF NOT EXISTS org_member (
+  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+  org_id     BIGINT      NOT NULL,
+  user_id    BIGINT      NOT NULL,
+  role       VARCHAR(16) NOT NULL DEFAULT 'viewer',
+  created_at TIMESTAMP   NOT NULL,
+  CONSTRAINT uk_org_member UNIQUE (org_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS auth_session (
+  id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id        BIGINT   NOT NULL,
+  current_org_id BIGINT,
+  token_hash     CHAR(64) NOT NULL,
+  created_at     TIMESTAMP NOT NULL,
+  last_seen_at   TIMESTAMP NOT NULL,
+  expires_at     TIMESTAMP NOT NULL,
+  revoked_at     TIMESTAMP,
+  CONSTRAINT uk_auth_session_token UNIQUE (token_hash)
 );

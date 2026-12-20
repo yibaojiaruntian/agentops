@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -20,6 +21,7 @@ import {
   type IncidentStatus
 } from '@/types/incident'
 
+const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const store = useIncidentsStore()
@@ -202,13 +204,13 @@ onUnmounted(stopPolling)
           </div>
         </div>
         <div class="head-actions">
-          <el-button
+          <el-button :disabled="!auth.canWrite"
             v-if="canDiagnose"
             type="primary"
             :loading="diagnosing"
             @click="startDiagnosis"
           >
-            开始诊断
+            {{ auth.canWrite ? '开始诊断' : '只读成员无法发起诊断' }}
           </el-button>
           <el-button v-else-if="isInvestigating" type="primary" loading disabled>
             诊断中…

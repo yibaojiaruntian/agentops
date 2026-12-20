@@ -45,7 +45,7 @@ class ManagedTopologyServiceTest {
 
         ManagedTopologyService.TopologySnapshot again = service.ensureSeed();
         assertEquals(1, again.version().getVersionNo());
-        assertEquals(1L, versionMapper.count());
+        assertEquals(1L, versionMapper.count(1L));
     }
 
     @Test
@@ -117,7 +117,7 @@ class ManagedTopologyServiceTest {
                 new ManagedTopologyService.SaveCommand(List.of(
                         new ManagedTopologyService.NodeInput("bad name", null, "business", false, true)),
                         List.of(), null, now)));
-        assertEquals(1L, versionMapper.count());
+        assertEquals(1L, versionMapper.count(1L));
     }
 
     @Test
@@ -164,7 +164,7 @@ class ManagedTopologyServiceTest {
 
     @Test
     void saveWithoutAnyVersionSeedsFirstThenCreatesManualVersion() {
-        assertNull(versionMapper.selectLatest());
+        assertNull(versionMapper.selectLatest(1L));
         ManagedTopologyService.TopologySnapshot saved = service.saveManual(new ManagedTopologyService.SaveCommand(
                 List.of(new ManagedTopologyService.NodeInput("gateway-service", null, "business", false, true)),
                 List.of(), "首个版本", LocalDateTime.now()));

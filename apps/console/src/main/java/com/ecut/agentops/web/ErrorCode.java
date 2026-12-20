@@ -5,6 +5,8 @@ public enum ErrorCode {
     VALIDATION_BAD_REQUEST(40001, 400, "请求参数不合法"),
     VALIDATION_NOT_FOUND(40401, 404, "资源不存在"),
     AUTH_UNAUTHORIZED(40101, 401, "未认证"),
+    AUTH_FORBIDDEN(40301, 403, "无权限"),
+    TOO_MANY_REQUESTS(42901, 429, "请求过于频繁"),
     BUSINESS_CONFLICT(40901, 409, "业务冲突"),
     SYSTEM_INTERNAL_ERROR(50001, 500, "系统内部错误");
 

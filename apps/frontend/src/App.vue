@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { api, type HealthData } from '@/api/client'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, setUnauthorizedHandler, type HealthData } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
+import { ROLE_LABELS, type OrgRole } from '@/types/auth'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const health = ref<HealthData | null>(null)
 const healthError = ref('')
 
-const nav = [
-  { to: '/incidents', label: '事故列表' },
-  { to: '/topology', label: '服务拓扑' },
-  { to: '/connectors', label: '连接器' },
-  { to: '/notifications', label: '通知记录' }
-]
+const nav = computed(() => {
+  const items = [
+    { to: '/incidents', label: '事故列表' },
+    { to: '/topology', label: '服务拓扑' },
+    { to: '/connectors', label: '连接器' },
+    { to: '/notifications', label: '通知记录' }
+  ]
+  if (auth.isAdmin) {
+    items.push({ to: '/org', label: '组织与成员' })
+  }
+  return items
+})
 const title = computed(() => (route.meta.title as string) || 'AgentOps')
+const isPublicPage = computed(() => route.meta.public === true)
 
 async function refreshHealth() {
   healthError.value = ''
@@ -23,11 +34,44 @@ async function refreshHealth() {
     healthError.value = e instanceof Error ? e.message : String(e)
   }
 }
-onMounted(refreshHealth)
+
+async function onOrgChange(orgId: number) {
+  auth.switchOrg(orgId)
+  // 切换组织后刷新当前页面数据
+  if (route.name && route.fullPath) {
+    await router.replace({ path: route.path, query: route.query, force: true }).catch(() => undefined)
+  }
+  window.location.reload()
+}
+
+async function onLogout() {
+  await auth.logout()
+  await router.replace('/login')
+}
+
+onMounted(() => {
+  setUnauthorizedHandler(() => {
+    auth.clear()
+    if (route.name !== 'login') {
+      router.replace({ path: '/login', query: { redirect: route.fullPath } })
+    }
+  })
+  if (auth.isAuthenticated) {
+    auth.fetchMe()
+  }
+  refreshHealth()
+})
+
+watch(() => route.fullPath, () => {
+  if (auth.isAuthenticated) refreshHealth()
+})
 </script>
 
 <template>
-  <div class="shell">
+  <div v-if="isPublicPage" class="public-shell">
+    <RouterView />
+  </div>
+  <div v-else class="shell">
     <aside class="side">
       <div class="brand">
         <div class="brand-icon">A</div>
@@ -48,7 +92,24 @@ onMounted(refreshHealth)
     <main class="main">
       <header class="topbar">
         <h1>{{ title }}</h1>
-        <el-button size="small" @click="refreshHealth">刷新</el-button>
+        <div class="topbar-right">
+          <el-select
+            v-if="auth.orgs.length"
+            :model-value="auth.currentOrg?.id"
+            size="small"
+            class="org-select"
+            placeholder="切换组织"
+            @change="onOrgChange"
+          >
+            <el-option v-for="o in auth.orgs" :key="o.id" :label="o.name" :value="o.id" />
+          </el-select>
+          <el-tag v-if="auth.currentOrg" size="small" effect="plain" class="role-tag">
+            {{ ROLE_LABELS[auth.currentOrg.role as OrgRole] || auth.currentOrg.role }}
+          </el-tag>
+          <span class="user-name">{{ auth.user?.displayName || auth.user?.username || '' }}</span>
+          <el-button size="small" @click="onLogout">退出</el-button>
+          <el-button size="small" @click="refreshHealth">刷新</el-button>
+        </div>
       </header>
       <section class="content">
         <RouterView />
@@ -56,3 +117,11 @@ onMounted(refreshHealth)
     </main>
   </div>
 </template>
+
+<style scoped>
+.public-shell { min-height: 100vh; }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.org-select { width: 160px; }
+.role-tag { margin-right: 2px; }
+.user-name { font-size: 12.5px; color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

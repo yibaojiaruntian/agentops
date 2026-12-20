@@ -14,13 +14,15 @@ public interface TopologyVersionMapper {
 
     TopologyVersion selectById(@Param("id") Long id);
 
-    TopologyVersion selectLatest();
+    TopologyVersion selectByIdAndOrg(@Param("id") Long id, @Param("orgId") Long orgId);
 
-    TopologyVersion selectEffectiveAt(@Param("at") LocalDateTime at);
+    TopologyVersion selectLatest(@Param("orgId") Long orgId);
 
-    TopologyVersion selectEarliest();
+    TopologyVersion selectEffectiveAt(@Param("orgId") Long orgId, @Param("at") LocalDateTime at);
 
-    List<TopologyVersion> selectAll();
+    TopologyVersion selectEarliest(@Param("orgId") Long orgId);
 
-    long count();
+    List<TopologyVersion> selectAll(@Param("orgId") Long orgId);
+
+    long count(@Param("orgId") Long orgId);
 }

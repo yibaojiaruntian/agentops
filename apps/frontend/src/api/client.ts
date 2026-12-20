@@ -91,9 +91,37 @@ export interface ApiEnvelope<T> {
   data: T | null
 }
 
-/** 统一请求封装：解包 {code,message,data}，code !== 0 或 HTTP 失败一律抛错。 */
+/** 请求头注入的认证信息；由 auth store 维护，401 时触发回调。 */
+export interface AuthHeaders {
+  token: string
+  orgId: number | null
+}
+
+let authHeaders: AuthHeaders = { token: '', orgId: null }
+let onUnauthorized: (() => void) | null = null
+
+export function setAuthSession(headers: AuthHeaders) {
+  authHeaders = { token: headers.token || '', orgId: headers.orgId ?? null }
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler
+}
+
+function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extra || {}) }
+  if (authHeaders.token) {
+    headers['Authorization'] = 'Bearer ' + authHeaders.token
+  }
+  if (authHeaders.orgId !== null) {
+    headers['X-Org-Id'] = String(authHeaders.orgId)
+  }
+  return headers
+}
+
+/** 统一请求封装：解包 {code,message,data}，code !== 0 或 HTTP 失败一律抛错；40101 触发登出跳转。 */
 export async function apiRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: { 'Content-Type': 'application/json' } }
+  const init: RequestInit = { method, headers: buildHeaders() }
   if (body !== undefined) {
     init.body = JSON.stringify(body)
   }
@@ -103,6 +131,9 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
     envelope = (await res.json()) as ApiEnvelope<T>
   } catch {
     envelope = null
+  }
+  if (res.status === 401 || envelope?.code === 40101) {
+    if (onUnauthorized) onUnauthorized()
   }
   if (!res.ok || !envelope || envelope.code !== 0) {
     throw new Error(envelope?.message || 'HTTP ' + res.status)
@@ -124,6 +155,10 @@ export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
 
 export async function apiPatch<T>(path: string, body?: unknown): Promise<T> {
   return apiRequest<T>('PATCH', path, body)
+}
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  return apiRequest<T>('DELETE', path)
 }
 
 /** 把未知异常转成可展示的文案。 */
@@ -173,6 +208,24 @@ export const api = {
       apiGet<NotificationListResult>(
         '/api/notifications' + (incidentId !== undefined ? '?incidentId=' + incidentId : '')
       )
+  },
+  auth: {
+    login: (username: string, password: string) =>
+      apiPost<import('@/types/auth').LoginResult>('/api/auth/login', { username, password }),
+    register: (payload: { username: string; password: string; displayName?: string; email?: string }) =>
+      apiPost<import('@/types/auth').LoginResult>('/api/auth/register', payload),
+    logout: () => apiPost<{ ok: boolean }>('/api/auth/logout'),
+    me: () => apiGet<import('@/types/auth').MeResult>('/api/auth/me'),
+    orgs: () => apiGet<import('@/types/auth').OrgView[]>('/api/orgs'),
+    createOrg: (name: string) => apiPost<{ id: number; name: string; slug: string }>('/api/orgs', { name }),
+    members: (orgId: number | string) =>
+      apiGet<import('@/types/auth').OrgMemberView[]>('/api/orgs/' + orgId + '/members'),
+    addMember: (orgId: number | string, username: string, role: string) =>
+      apiPost<import('@/types/auth').OrgMemberView>('/api/orgs/' + orgId + '/members', { username, role }),
+    updateMemberRole: (orgId: number | string, userId: number | string, role: string) =>
+      apiPatch<{ userId: number; role: string }>('/api/orgs/' + orgId + '/members/' + userId, { role }),
+    removeMember: (orgId: number | string, userId: number | string) =>
+      apiDelete<{ ok: boolean }>('/api/orgs/' + orgId + '/members/' + userId)
   },
   webhook: {
     alertmanager: (payload: unknown) => apiPost<WebhookAck>('/api/webhook/alertmanager', payload)

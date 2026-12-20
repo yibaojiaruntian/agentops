@@ -12,14 +12,16 @@ public interface ConnectorMapper {
 
     int insert(Connector connector);
 
-    /** 内置清单同步：按名称存在则更新基础字段，否则插入。 */
+    /** 内置清单同步：按 (org_id, name) 存在则更新基础字段，否则插入。 */
     int upsert(Connector connector);
 
     Connector selectById(@Param("id") Long id);
 
-    Connector selectByName(@Param("name") String name);
+    Connector selectByIdAndOrg(@Param("id") Long id, @Param("orgId") Long orgId);
 
-    List<Connector> selectAll();
+    Connector selectByName(@Param("orgId") Long orgId, @Param("name") String name);
+
+    List<Connector> selectAll(@Param("orgId") Long orgId);
 
     int updateStatus(@Param("id") Long id,
                      @Param("status") String status,

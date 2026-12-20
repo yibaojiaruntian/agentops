@@ -13,7 +13,11 @@ public interface NotificationMapper {
 
     List<Notification> selectAll();
 
+    List<Notification> selectAllByOrg(@Param("orgId") Long orgId);
+
     List<Notification> selectByIncidentId(@Param("incidentId") Long incidentId);
+
+    List<Notification> selectByIncidentIdAndOrg(@Param("incidentId") Long incidentId, @Param("orgId") Long orgId);
 
     long count();
 }

@@ -21,6 +21,7 @@ public class Connector {
     public static final String STATUS_MOCK = "mock";
 
     private Long id;
+    private Long orgId;
     private String name;
     private String category;
     private String provider;
@@ -31,6 +32,8 @@ public class Connector {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+    public Long getOrgId() { return orgId; }
+    public void setOrgId(Long orgId) { this.orgId = orgId; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
     public String getCategory() { return category; }

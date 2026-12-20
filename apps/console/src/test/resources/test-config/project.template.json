@@ -27,5 +27,9 @@
       "service.state": "docker-state",
       "deploy.history": "docker-deploy"
     }
+  },
+  "quota": {
+    "maxConcurrentDiagnosis": 2,
+    "dailyBudgetYuan": 5
   }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -14,6 +15,7 @@ import {
   type IncidentStatus
 } from '@/types/incident'
 
+const auth = useAuthStore()
 const store = useIncidentsStore()
 const router = useRouter()
 
@@ -154,7 +156,7 @@ onMounted(query)
         <el-button type="primary" @click="query">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
       </div>
-      <el-button type="success" @click="openCreate">手动录入</el-button>
+      <el-button v-if="auth.canWrite" type="success" @click="openCreate">手动录入</el-button>
     </div>
 
     <el-alert

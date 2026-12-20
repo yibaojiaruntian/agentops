@@ -76,6 +76,10 @@
       ]
     }
   },
+  "quota": {
+    "maxConcurrentDiagnosis": 2,
+    "dailyBudgetYuan": 5.0
+  },
   "samples": {
     "evalRoots": [
       "D:/graduation thesis/server-data-1215",

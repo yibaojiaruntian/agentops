@@ -27,4 +27,7 @@ public interface DiagnosisTaskMapper {
                           @Param("updatedAt") java.time.LocalDateTime updatedAt);
 
     long count();
+
+    /** 组织内进行中的诊断任务数（PENDING / RUNNING）。 */
+    long countActiveByOrg(@Param("orgId") Long orgId);
 }

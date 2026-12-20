@@ -48,4 +48,10 @@
     SELECT COUNT(*) FROM diagnosis_task
   </select>
 
+  <select id="countActiveByOrg" resultType="long">
+    SELECT COUNT(*) FROM diagnosis_task t
+    JOIN incident i ON i.id = t.incident_id
+    WHERE i.org_id = #{orgId} AND t.status IN ('PENDING', 'RUNNING')
+  </select>
+
 </mapper>

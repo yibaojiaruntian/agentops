@@ -15,4 +15,7 @@ public interface DiagnosisReportMapper {
     DiagnosisReport selectLatestByIncident(@Param("incidentId") Long incidentId);
 
     List<DiagnosisReport> selectByIncident(@Param("incidentId") Long incidentId);
+
+    /** 组织当天诊断报告费用合计（元）。 */
+    double sumCostTodayByOrg(@Param("orgId") Long orgId);
 }

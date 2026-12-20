@@ -33,6 +33,20 @@
     WHERE incident_id = #{incidentId} ORDER BY sent_at DESC, id DESC
   </select>
 
+  <select id="selectAllByOrg" resultMap="NotificationMap">
+    SELECT n.id, n.incident_id, n.channel, n.receiver, n.title, n.content, n.status, n.sent_at
+    FROM notification n JOIN incident i ON i.id = n.incident_id
+    WHERE i.org_id = #{orgId}
+    ORDER BY n.sent_at DESC, n.id DESC
+  </select>
+
+  <select id="selectByIncidentIdAndOrg" resultMap="NotificationMap">
+    SELECT n.id, n.incident_id, n.channel, n.receiver, n.title, n.content, n.status, n.sent_at
+    FROM notification n JOIN incident i ON i.id = n.incident_id
+    WHERE n.incident_id = #{incidentId} AND i.org_id = #{orgId}
+    ORDER BY n.sent_at DESC, n.id DESC
+  </select>
+
   <select id="count" resultType="long">
     SELECT COUNT(*) FROM notification
   </select>

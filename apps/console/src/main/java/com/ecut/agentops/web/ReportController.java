@@ -1,6 +1,7 @@
 package com.ecut.agentops.web;
 
 import com.ecut.agentops.model.Alert;
+import com.ecut.agentops.auth.RequireRole;
 import com.ecut.agentops.model.AlertClusterRow;
 import com.ecut.agentops.model.Incident;
 import com.ecut.agentops.service.AlertFunnelService;
@@ -79,6 +80,7 @@ public class ReportController {
     }
 
     /** 提交人工复核（采纳 accepted / 有偏差 deviated + 备注），返回更新后的事故。 */
+    @RequireRole({"admin", "editor"})
     @PostMapping("/incidents/{id}/review")
     public ApiResponse<Map<String, Object>> review(@PathVariable Long id,
                                                    @RequestBody(required = false) ReviewRequest req) {

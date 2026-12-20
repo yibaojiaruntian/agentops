@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS user (
   password_hash VARCHAR(255) NOT NULL,
   display_name  VARCHAR(64),
   email         VARCHAR(128),
+  enabled       TINYINT      NOT NULL DEFAULT 1,
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_user_username (username)
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS incident (
   urgency       VARCHAR(16),
   priority      VARCHAR(16),
   service_name  VARCHAR(128) NOT NULL,
+  org_id        BIGINT       NOT NULL DEFAULT 1,
   status        VARCHAR(32)  NOT NULL DEFAULT 'NEW',
   source        VARCHAR(32)  NOT NULL DEFAULT 'manual',
   fingerprint   VARCHAR(255) NOT NULL,
@@ -91,11 +93,12 @@ CREATE TABLE IF NOT EXISTS connector (
   category   VARCHAR(32)  NOT NULL,
   provider   VARCHAR(64)  NOT NULL,
   status     VARCHAR(32)  NOT NULL DEFAULT 'disconnected',
+  org_id     BIGINT       NOT NULL DEFAULT 1,
   config     TEXT,
   created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_connector_name (name)
+  UNIQUE KEY uk_connector_org_name (org_id, name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 6.6 证据条目（supports: support 支持 / rule_out 排除）
@@ -178,13 +181,14 @@ CREATE TABLE IF NOT EXISTS notification (
 -- M6 受管服务拓扑（版本快照 + 节点 + 依赖边 + 部署同步状态）
 CREATE TABLE IF NOT EXISTS topology_version (
   id             BIGINT       NOT NULL AUTO_INCREMENT,
+  org_id         BIGINT       NOT NULL DEFAULT 1,
   version_no     INT          NOT NULL,
   effective_from DATETIME     NOT NULL,
   source         VARCHAR(32)  NOT NULL,
   note           VARCHAR(255),
   created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_topology_version_no (version_no)
+  UNIQUE KEY uk_topology_org_version_no (org_id, version_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS topology_node (
@@ -224,4 +228,44 @@ CREATE TABLE IF NOT EXISTS topology_sync_state (
   last_status     VARCHAR(16),
   last_message    VARCHAR(500),
   PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- 组织与认证（organization-auth）
+CREATE TABLE IF NOT EXISTS organization (
+  id            BIGINT       NOT NULL AUTO_INCREMENT,
+  name          VARCHAR(128) NOT NULL,
+  slug          VARCHAR(128) NOT NULL,
+  owner_user_id BIGINT,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_org_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS org_member (
+  id         BIGINT      NOT NULL AUTO_INCREMENT,
+  org_id     BIGINT      NOT NULL,
+  user_id    BIGINT      NOT NULL,
+  role       VARCHAR(16) NOT NULL DEFAULT 'viewer',
+  created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_org_member (org_id, user_id),
+  KEY idx_org_member_user (user_id),
+  CONSTRAINT fk_org_member_org FOREIGN KEY (org_id) REFERENCES organization (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS auth_session (
+  id             BIGINT      NOT NULL AUTO_INCREMENT,
+  user_id        BIGINT      NOT NULL,
+  current_org_id BIGINT,
+  token_hash     CHAR(64)    NOT NULL,
+  created_at     DATETIME    NOT NULL,
+  last_seen_at   DATETIME    NOT NULL,
+  expires_at     DATETIME    NOT NULL,
+  revoked_at     DATETIME,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_auth_session_token (token_hash),
+  KEY idx_auth_session_user (user_id),
+  CONSTRAINT fk_auth_session_user FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 public class TopologyVersion {
 
     private Long id;
+    private Long orgId;
     private Integer versionNo;
     private LocalDateTime effectiveFrom;
     private String source;
@@ -14,6 +15,8 @@ public class TopologyVersion {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+    public Long getOrgId() { return orgId; }
+    public void setOrgId(Long orgId) { this.orgId = orgId; }
     public Integer getVersionNo() { return versionNo; }
     public void setVersionNo(Integer versionNo) { this.versionNo = versionNo; }
     public LocalDateTime getEffectiveFrom() { return effectiveFrom; }

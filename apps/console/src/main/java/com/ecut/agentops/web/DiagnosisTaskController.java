@@ -1,6 +1,7 @@
 package com.ecut.agentops.web;
 
 import com.ecut.agentops.model.DiagnosisTask;
+import com.ecut.agentops.auth.RequireRole;
 import com.ecut.agentops.model.DiagnosisTaskStatus;
 import com.ecut.agentops.service.IncidentService;
 import com.ecut.agentops.web.dto.Dto;
@@ -24,6 +25,7 @@ public class DiagnosisTaskController {
     public record TaskStatusRequest(String status) {
     }
 
+    @RequireRole({"admin", "editor"})
     @PatchMapping("/{id}/status")
     public ApiResponse<Dto.TaskView> updateStatus(@PathVariable Long id, @RequestBody TaskStatusRequest req) {
         if (req == null || req.status() == null || !DiagnosisTaskStatus.isValid(req.status())) {

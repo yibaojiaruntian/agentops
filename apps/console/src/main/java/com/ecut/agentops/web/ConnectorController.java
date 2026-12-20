@@ -1,6 +1,7 @@
 package com.ecut.agentops.web;
 
 import com.ecut.agentops.connector.ConnectorRoutingService;
+import com.ecut.agentops.auth.RequireRole;
 import com.ecut.agentops.connector.ConnectorService;
 import com.ecut.agentops.connector.Query;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +48,7 @@ public class ConnectorController {
         return ApiResponse.ok(connectorService.detail(id));
     }
 
+    @RequireRole({"admin"})
     @PutMapping("/{id}/config")
     public ApiResponse<ConnectorService.ConnectorView> saveConfig(@PathVariable Long id,
                                                                   @RequestBody ConfigRequest req) {
@@ -56,11 +58,13 @@ public class ConnectorController {
         return ApiResponse.ok(connectorService.saveConfig(id, req.config()));
     }
 
+    @RequireRole({"admin"})
     @PostMapping("/{id}/connect")
     public ApiResponse<ConnectorService.ConnectorView> connect(@PathVariable Long id) {
         return ApiResponse.ok(connectorService.connect(id));
     }
 
+    @RequireRole({"admin"})
     @PostMapping("/{id}/disconnect")
     public ApiResponse<ConnectorService.ConnectorView> disconnect(@PathVariable Long id) {
         return ApiResponse.ok(connectorService.disconnect(id));
@@ -73,6 +77,7 @@ public class ConnectorController {
     }
 
     /** 运行时切换数据源路由（适配器类型或 auto）；非法输入 40001。 */
+    @RequireRole({"admin"})
     @PutMapping("/routes")
     public ApiResponse<ConnectorRoutingService.RoutesView> updateRoutes(
             @RequestBody Map<String, String> routes) {
