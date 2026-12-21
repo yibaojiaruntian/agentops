@@ -54,6 +54,26 @@ class ConnectorConfigSchemasTest {
     }
 
     @Test
+    void lokiSchemaRequiresBaseUrlAndMarksBearerTokenSecret() {
+        List<ConnectorConfigField> schema = ConnectorConfigSchemas.forAdapterType("loki");
+        assertEquals(5, schema.size());
+
+        ConnectorConfigField baseUrl = pick(schema, "baseUrl");
+        assertEquals("text", baseUrl.type());
+        assertTrue(baseUrl.required());
+        assertFalse(baseUrl.secret());
+        assertTrue(baseUrl.placeholder().contains("3100"));
+
+        assertFalse(pick(schema, "tenant").secret());
+        ConnectorConfigField token = pick(schema, "bearerToken");
+        assertEquals("password", token.type());
+        assertFalse(token.required());
+        assertTrue(token.secret(), "bearerToken 命中统一敏感键规则，必须标记为密钥");
+        assertEquals("service", pick(schema, "serviceLabel").placeholder());
+        assertFalse(pick(schema, "extraSelector").required());
+    }
+
+    @Test
     void dockerAdaptersRequireSshTarget() {
         for (String type : List.of("docker-state", "docker-deploy")) {
             List<ConnectorConfigField> schema = ConnectorConfigSchemas.forAdapterType(type);

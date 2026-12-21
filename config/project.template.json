@@ -35,6 +35,9 @@
     "prometheus": {
       "baseUrl": "http://127.0.0.1:19093"
     },
+    "loki": {
+      "baseUrl": "http://127.0.0.1:3100"
+    },
     "logs": {
       "rootDir": "D:/graduation thesis/cascade-fault-lab/logs",
       "sshTarget": "root@118.31.108.178",

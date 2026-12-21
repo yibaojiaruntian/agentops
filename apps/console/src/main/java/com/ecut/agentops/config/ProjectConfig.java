@@ -222,6 +222,7 @@ public class ProjectConfig {
     public String topologyRemoteCommand() { return clean(text("topology.discovery.remoteCommand", "")); }
     public List<String> topologyExcludeNames() { return list("topology.discovery.excludeNames"); }
     public String prometheusBaseUrl() { return text("datasources.prometheus.baseUrl", "http://127.0.0.1:19093"); }
+    public String lokiBaseUrl() { return text("datasources.loki.baseUrl", "http://127.0.0.1:3100"); }
     public String logsRootDir() { return text("datasources.logs.rootDir", "D:/graduation thesis/cascade-fault-lab/logs"); }
 
     /** 远程日志检索的 SSH 目标；未单配时回退到部署发现的 SSH 目标。 */

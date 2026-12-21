@@ -1,0 +1,20 @@
+name: agentops-log-collector
+
+# 数据面服务器只读日志采集器（单个 Fluent Bit 容器，常驻内存约十几到几十 MB）。
+# 只读挂载实验床日志目录，不改业务服务 compose 与日志配置。
+# 网络使用 host 模式，便于访问服务器 127.0.0.1:3100（本地 SSH 反向隧道入口）。
+services:
+  ops-log-collector:
+    image: fluent/fluent-bit:3.2.2
+    container_name: ops-log-collector
+    restart: unless-stopped
+    mem_limit: 96m
+    network_mode: host
+    volumes:
+      - /opt/cascade-fault-lab/logs:/logs:ro
+      - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./parsers.conf:/fluent-bit/etc/parsers.conf:ro
+      - ops-log-collector-db:/fluent-bit/db
+
+volumes:
+  ops-log-collector-db:

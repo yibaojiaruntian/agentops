@@ -63,6 +63,18 @@ class ConnectorRoutePersistenceTest {
     }
 
     @Test
+    void lokiAdapterIsRegisteredAndSelectableAsLogRoute() {
+        connectorService.syncBuiltins(2L);
+        assertTrue(routingService.view(2L).available().get(Query.CAP_LOGS).contains("loki"));
+        assertTrue(connectorService.list(2L).stream().anyMatch(v -> "loki".equals(v.getAdapterType())));
+
+        routingService.update(2L, Map.of(Query.CAP_LOGS, "loki"));
+        assertEquals("loki", routingService.route(2L, Query.CAP_LOGS));
+        assertEquals("loki", new ConnectorRoutingService(registry, projectConfig, routeMapper)
+                .route(2L, Query.CAP_LOGS));
+    }
+
+    @Test
     void builtinSyncDoesNotOverwriteUserRoute() {
         connectorService.syncBuiltins(2L);
         routingService.update(2L, Map.of(Query.CAP_LOGS, "logfile"));

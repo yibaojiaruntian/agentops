@@ -1,0 +1,28 @@
+name: agentops-logging
+
+# 控制面本地 Loki（不占用数据面服务器资源）
+#   ops-loki：日志集中存储与检索，仅监听本机 127.0.0.1:3100；
+#             服务器上的只读采集器经 SSH 反向隧道（服务器 127.0.0.1:3100 -> 本机 127.0.0.1:3100）推送日志。
+# 启动：docker compose -f infra/logging/docker-compose.yml up -d
+services:
+  ops-loki:
+    image: grafana/loki:3.4.2
+    container_name: ops-loki
+    restart: unless-stopped
+    mem_limit: 512m
+    command:
+      - -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki-config.yml:/etc/loki/loki-config.yml:ro
+      - ops-loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3100/ready | grep -q ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  ops-loki-data:

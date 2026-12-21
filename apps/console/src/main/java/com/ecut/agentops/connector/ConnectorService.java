@@ -103,6 +103,9 @@ public class ConnectorService {
         if ("logfile".equals(def.adapterType())) {
             return "{\"rootDir\":\"" + projectConfig.logsRootDir() + "\"}";
         }
+        if ("loki".equals(def.adapterType())) {
+            return "{\"baseUrl\":\"" + projectConfig.lokiBaseUrl() + "\"}";
+        }
         if ("ssh-log".equals(def.adapterType())) {
             Map<String, Object> cfg = new LinkedHashMap<>();
             cfg.put("sshTarget", projectConfig.logsSshTarget() == null ? "" : projectConfig.logsSshTarget());
