@@ -105,7 +105,8 @@ npm run dev
 | --- | --- | --- | --- |
 | `prometheus` | Prometheus | `metrics.query` | 真实（需 Prometheus 可达） |
 | `logfile` | LogFile | `logs.search` | 真实（读本机日志/样本，用于离线回放与评测） |
-| `ssh-log` | SshLog | `logs.search` | 真实（只读 SSH 实时检索服务器日志，默认日志源） |
+| `ssh-log` | SshLog | `logs.search` | 真实（只读 SSH 实时检索服务器日志，默认日志源；Loki 验证通过后作为显式回退源） |
+| `loki` | Loki | `logs.search` | 真实（控制面本地 Docker Loki，服务器 Fluent Bit 只读采集并经 SSH 反向隧道推送） |
 | `log-trace` | LogTrace | `trace.query` | 真实（读取事故样本中由服务日志重建的 `traces.json`） |
 | `docker-state` | Docker | `service.state` | 真实（只读 SSH `docker inspect` + Prometheus 窗口指标） |
 | `docker-deploy` | Docker | `deploy.history` | 真实（只读 SSH `docker inspect` 容器创建/启动事实） |
@@ -119,6 +120,7 @@ npm run dev
 ```json
 "datasources": {
   "prometheus": { "baseUrl": "http://127.0.0.1:19093" },
+  "loki": { "baseUrl": "http://127.0.0.1:3100" },
   "logs": {
     "rootDir": "D:/graduation thesis/cascade-fault-lab/logs",
     "sshTarget": "root@118.31.108.178",
@@ -167,18 +169,32 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 
 ### 配置表单、首次引导与路由切换界面（connector-onboarding-forms）
 
-- **配置 schema 元数据**：`GET /api/connectors` 与详情返回的每个连接器新增 `configSchema`（`key / label / type / required / secret / placeholder / help`），只描述字段不含任何配置值。内置 schema：`prometheus`（`baseUrl` 必填 + `apiToken` 可选密钥）、`logfile`（`rootDir`）、`ssh-log`（`sshTarget` 必填 + `remoteRoot` 可选）、`docker-state` / `docker-deploy`（`sshTarget`）；`log-trace` 与 Mock 适配器返回空列表。密钥字段由 `ConnectorContext.isSecretKey` 判断并标记为 `secret=true` 与 `password` 输入类型。
+- **配置 schema 元数据**：`GET /api/connectors` 与详情返回的每个连接器新增 `configSchema`（`key / label / type / required / secret / placeholder / help`），只描述字段不含任何配置值。内置 schema：`prometheus`（`baseUrl` 必填 + `apiToken` 可选密钥）、`loki`（`baseUrl` 必填 + `tenant` + `bearerToken` 密钥 + `serviceLabel` + `extraSelector`）、`logfile`（`rootDir`）、`ssh-log`（`sshTarget` 必填 + `remoteRoot` 可选）、`docker-state` / `docker-deploy`（`sshTarget`）；`log-trace` 与 Mock 适配器返回空列表。密钥字段由 `ConnectorContext.isSecretKey` 判断并标记为 `secret=true` 与 `password` 输入类型。
 - **前端配置弹窗**：有 schema 时按字段渲染表单（必填星号、占位与帮助文本、密钥 password 输入）；保存时以原配置 JSON 为底仅覆盖 schema 字段，未知字段保留，`***` 掩码原样回传后端；无 schema 时仍使用 JSON 文本域与合法性校验。
 - **首次引导状态**：`GET /api/onboarding` 按当前登录组织只读返回 `completed / connectors / topology`：`connectors.ready` = 至少一个 `connected` 真实连接器（Mock 不计）；`topology.ready` = 最新版本节点数 > 0 且（默认组织 1 或来源不是 `seed`），非默认组织的种子拓扑视为未完成并提示编辑或部署同步。接口不写入数据库、不触发拓扑种子，也不返回任何配置值。
 - **首次引导页**：前端路由 `/onboarding`（导航「开始使用」）展示连接器与拓扑两步状态、计数（已连接/总数、版本/节点/边/来源）、提示与跳转按钮，完成时展示「接入已完成」横幅，并给出「查看事故 / 接入告警（通知记录）」下一步入口；加载失败可重试。
 - **连接器空状态**：列表为空时保留 `el-empty` 与「暂无连接器」文案，增加「查看接入引导」（跳转 `/onboarding`）与「刷新」。
 - **路由切换界面**：连接器页新增「数据源路由切换」卡片，读取 `GET /api/connectors/routes` 展示各能力标签、当前路由与可选适配器（含 `auto`）；管理员切换时调用 `PUT /api/connectors/routes` 立即保存到当前组织并提示成功/失败，非管理员看到只读提示且控件禁用；路由加载失败展示错误与重试。接口返回异常形状时静默不渲染卡片。
 
+### 连接器页信息架构（connector-catalog-ia）
+
+- **路由矩阵置顶**：连接器页顶部展示当前组织 5 个能力的「数据源路由切换」矩阵，每行含能力中文名 + capability、当前路由选择器（选项展示中文名 + adapterType，保留 `auto`）、源状态标签（`可用 · 真实源` / `未连接 · 真实源` / `模拟源` / `未接入` / `自动选择`）。仅管理员可切换，非管理员只读。
+- **连接器目录**：按用户域分类（指标监控、日志、调用链与运行状态、告警、发布与代码、通知、编排），支持关键字搜索（名称/提供方/适配器/描述/能力中文名）与领域筛选 chips（带数量），并按「已连接 / 待接入」分区渲染；领域映射在前端完成，不修改后端 category 枚举与接口。
+- **卡片与空态**：卡片展示领域标签、名称、类别、状态徽章、提供方/适配器、描述、中文能力标签与连接/断开/配置按钮；列表为空保留「暂无连接器」与接入引导入口，筛选无结果显示「没有匹配的连接器」与清除筛选。
+
+### Loki 日志后端（本地带 Docker，服务器只读采集器）
+
+- **链路**：实验床 `/opt/cascade-fault-lab/logs/<service>/app.log`（JSON Lines）→ 服务器 Fluent Bit 只读采集（`/logs:ro`，JSON 解析时间戳，`service` 作为 Loki 标签，tail DB + 文件缓冲）→ 服务器 `127.0.0.1:3100`（SSH 反向隧道 `-R 127.0.0.1:3100:127.0.0.1:3100`，仅服务器 loopback）→ 本机 Docker Loki `127.0.0.1:3100`（文件系统存储，7 天保留）→ 控制台 `loki` 适配器查询。
+- **部署资产**：`infra/logging/`（`docker-compose.yml` + `loki-config.yml` + `collector/` Fluent Bit 配置 + `deploy-collector.ps1`），说明见 `infra/logging/README.md`。隧道保活脚本 `ops-monitoring/tunnel.ps1` 已同时维护 Prometheus 正向转发与 Loki 反向转发。
+- **适配器 `loki`**：`probe` 请求 `GET {baseUrl}/ready`；`execute` 请求 `GET /loki/api/v1/query_range`，服务标签选择器（可由 `serviceLabel` 改名，`extraSelector` 附加）、多关键字不区分大小写任一命中、默认回看 1 小时、取最新 `limit+1` 条判断截断并按时间正序返回；`tenant` → `X-Scope-OrgID`，`bearerToken` → `Authorization: Bearer`，错误消息对令牌脱敏。
+- **切换与回退**：模板默认 `logs.search` 暂保持 `ssh-log`；在服务器采集器部署与端到端验证通过后，再将默认组织与模板切到 `loki`，`ssh-log` 保留可显式切回。显式路由到 `loki` 时若 Loki 不可达返回可读错误，不静默换源。
+- **费用**：0 元（不调用大模型）。
+
 ### 实时日志缺口与边界
 
 - **旧缺口**：取证采集只落 `metrics.csv / traces.json / docker_stats.csv / experiment.log`，原始日志留在服务器；本地 `logfile` 读到的可能是旧样本，实时事故会“案发现场不是最新”。
 - **当前填法**：新增 `ssh-log` 作为默认日志源，诊断内 `query_logs` 时按需只读 SSH 取服务器当前日志，不向数据面新增任何常驻组件；服务器 IP 或路径变更只需改配置与路由。
-- **真实边界**：依赖 SSH 可达（命令失败/超时 15 秒返回可读错误，不静默回退旧本地日志）；无集中索引，单次只查当前目录 `.log` 且最多 2000/3000 行尾部；调用链仍以事故取证样本的 `traces.json` 为准，若事故尚未取证则返回未找到样本，不借用其他事故样本。生产环境可在同一路由机制下新增 Loki/ELK 适配器并切换，无需改诊断工具与业务代码。
+- **真实边界**：依赖 SSH 可达（命令失败/超时 15 秒返回可读错误，不静默回退旧本地日志）；无集中索引，单次只查当前目录 `.log` 且最多 2000/3000 行尾部；调用链仍以事故取证样本的 `traces.json` 为准，若事故尚未取证则返回未找到样本，不借用其他事故样本。现已新增 `loki` 适配器与本地 Loki 采集链路（见上节），`ssh-log` 保留为实时回退；生产环境可在同一路由机制下接入托管 Loki/ELK 并切换，无需改诊断工具与业务代码。
 
 > **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `118.31.108.178`（2026-12-20 确认可达）。地址变更后需要同步更新 `config/project.template.json`（本机 `user.project.json` 可覆盖）与 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
 

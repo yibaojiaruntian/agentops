@@ -97,6 +97,96 @@ export const CONNECTOR_CATEGORY_LABELS: Record<ConnectorCategory, string> = {
   Communication: '通知'
 }
 
+/** 能力中文标签（未知能力回退为原始标识）。 */
+export const CAPABILITY_LABELS: Record<string, string> = {
+  'metrics.query': '指标查询',
+  'logs.search': '日志检索',
+  'trace.query': '调用链查询',
+  'service.state': '服务状态',
+  'deploy.history': '部署历史'
+}
+
+export function capabilityLabel(capability: string): string {
+  return CAPABILITY_LABELS[capability] || capability
+}
+
+/** 连接器页用户域（与后端 category 枚举解耦，仅前端信息架构使用）。 */
+export const CONNECTOR_DOMAINS = [
+  { key: 'metrics', label: '指标监控' },
+  { key: 'logs', label: '日志' },
+  { key: 'trace', label: '调用链与运行状态' },
+  { key: 'incident', label: '告警' },
+  { key: 'deploy', label: '发布与代码' },
+  { key: 'notify', label: '通知' },
+  { key: 'orchestration', label: '编排' }
+] as const
+
+export type ConnectorDomainKey = (typeof CONNECTOR_DOMAINS)[number]['key']
+
+/** 已知的模拟/骨架适配器类型（不在内置连接器列表中以 connected 呈现）。 */
+const MOCK_ADAPTER_TYPES = new Set([
+  'trace',
+  'service-state',
+  'deploy-history',
+  'pagerduty',
+  'orchestrator',
+  'github',
+  'feishu'
+])
+
+export function isKnownMockAdapter(adapterType: string | undefined | null): boolean {
+  return MOCK_ADAPTER_TYPES.has((adapterType || '').trim().toLowerCase())
+}
+
+/** 按适配器/能力/category 推断用户域，保证每个连接器只归入一个域。 */
+export function connectorDomain(c: {
+  adapterType?: string
+  category?: string
+  capabilities?: string[]
+}): ConnectorDomainKey {
+  const type = (c.adapterType || '').trim().toLowerCase()
+  const category = c.category || ''
+  const caps = Array.isArray(c.capabilities) ? c.capabilities : []
+
+  if (category === 'Incident' || type === 'pagerduty') return 'incident'
+  if (category === 'Orchestration' || type === 'orchestrator') return 'orchestration'
+  if (category === 'Communication' || type === 'feishu') return 'notify'
+  if (
+    category === 'Code' ||
+    caps.includes('deploy.history') ||
+    ['docker-deploy', 'github', 'deploy-history'].includes(type)
+  ) {
+    return 'deploy'
+  }
+  if (
+    category === 'Log' ||
+    caps.includes('logs.search') ||
+    ['loki', 'logfile', 'ssh-log'].includes(type)
+  ) {
+    return 'logs'
+  }
+  if (caps.includes('metrics.query') || type === 'prometheus') return 'metrics'
+  if (
+    caps.includes('trace.query') ||
+    caps.includes('service.state') ||
+    ['log-trace', 'trace', 'docker-state', 'service-state'].includes(type)
+  ) {
+    return 'trace'
+  }
+  if (category === 'Monitoring') return 'metrics'
+  if (category === 'Log') return 'logs'
+  return 'metrics'
+}
+
+export function connectorDomainLabel(c: {
+  adapterType?: string
+  category?: string
+  capabilities?: string[]
+}): string {
+  const key = connectorDomain(c)
+  return CONNECTOR_DOMAINS.find((d) => d.key === key)?.label || key
+}
+
 /** 兼容后端可能返回的未知状态 / 类别，避免页面出现空白标签。 */
 export function connectorStatusLabel(status: string): string {
   return CONNECTOR_STATUS_LABELS[status as ConnectorStatus] || status

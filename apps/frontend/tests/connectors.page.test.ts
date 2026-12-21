@@ -118,7 +118,12 @@ function mockFetch(routes: MockRoutes) {
         json: async () => routes.routes ?? { code: 0, message: 'ok', data: null }
       }
     }
-    return { ok: true, status: 200, json: async () => routes.list ?? { code: 0, message: 'ok', data: [] } }
+    const listPayload = routes.list ?? { code: 0, message: 'ok', data: [] }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => JSON.parse(JSON.stringify(listPayload))
+    }
   })
   vi.stubGlobal('fetch', fn)
   return fn
@@ -292,7 +297,10 @@ describe('ConnectorsPage 连接器管理页', () => {
     })
     const wrapper = await mountPage()
 
-    const btn = wrapper.findAll('button').find((b) => b.text() === '连接')
+    const promCard = wrapper
+      .findAll('.connector-card')
+      .find((card) => card.find('.card-title').text() === 'Prometheus')!
+    const btn = promCard.findAll('button').find((b) => b.text() === '连接')
     expect(btn).toBeTruthy()
     await btn!.trigger('click')
     await flushPromises()
@@ -315,7 +323,10 @@ describe('ConnectorsPage 连接器管理页', () => {
     })
     const wrapper = await mountPage()
 
-    const alertmanagerCard = wrapper.findAll('.connector-card')[2]!
+    const alertmanagerCard = wrapper
+      .findAll('.connector-card')
+      .find((card) => card.text().includes('Alertmanager'))!
+    expect(alertmanagerCard).toBeTruthy()
     const btn = alertmanagerCard.findAll('button').find((b) => b.text() === '连接')
     expect(btn).toBeTruthy()
     expect(btn!.attributes('disabled')).toBeFalsy()
@@ -435,7 +446,10 @@ describe('ConnectorsPage 连接器管理页', () => {
     })
     const wrapper = await mountPage()
 
-    const btn = wrapper.findAll('button').find((b) => b.text() === '配置')
+    const promCard = wrapper
+      .findAll('.connector-card')
+      .find((card) => card.find('.card-title').text() === 'Prometheus')!
+    const btn = promCard.findAll('button').find((b) => b.text() === '配置')
     await btn!.trigger('click')
     await flushPromises()
 
@@ -473,6 +487,126 @@ describe('ConnectorsPage 连接器管理页', () => {
     await flushPromises()
     expect(currentRouter!.currentRoute.value.path).toBe('/onboarding')
 
+    wrapper.unmount()
+  })
+
+  it('连接器目录支持按领域筛选与关键字搜索，并可清除筛选', async () => {
+    mockFetch({ list: { code: 0, message: 'ok', data: FIXTURES } })
+    const wrapper = await mountPage()
+
+    const chips = wrapper.findAll('.domain-chip')
+    expect(chips.some((c) => c.text().includes('日志'))).toBe(true)
+    const logChip = chips.find((c) => c.text().includes('日志'))!
+    await logChip.trigger('click')
+    await flushPromises()
+
+    let cards = wrapper.findAll('.connector-card')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.text()).toContain('Loki')
+
+    const allChip = wrapper.findAll('.domain-chip').find((c) => c.text().includes('全部'))!
+    await allChip.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.connector-card')).toHaveLength(7)
+
+    const input = wrapper.find('input[placeholder="搜索名称、提供方、能力..."]')
+    await input.setValue('飞书')
+    await flushPromises()
+    cards = wrapper.findAll('.connector-card')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.text()).toContain('飞书 Webhook')
+
+    await input.setValue('zzz-no-match')
+    await flushPromises()
+    expect(wrapper.text()).toContain('没有匹配的连接器')
+    const clearBtn = wrapper.findAll('button').find((b) => b.text() === '清除筛选')
+    expect(clearBtn).toBeTruthy()
+    await clearBtn!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.connector-card')).toHaveLength(7)
+
+    wrapper.unmount()
+  })
+
+  it('连接器目录按已连接与待接入状态分区展示', async () => {
+    mockFetch({ list: { code: 0, message: 'ok', data: FIXTURES } })
+    const wrapper = await mountPage()
+
+    const sections = wrapper.findAll('.catalog-section')
+    expect(sections).toHaveLength(2)
+    expect(sections[0]!.text()).toContain('已连接')
+    expect(sections[0]!.findAll('.connector-card')).toHaveLength(2)
+    expect(sections[0]!.text()).toContain('Loki')
+    expect(sections[1]!.text()).toContain('待接入')
+    expect(sections[1]!.findAll('.connector-card')).toHaveLength(5)
+
+    wrapper.unmount()
+  })
+
+  it('路由能力矩阵位于目录上方，展示源类型与就绪状态', async () => {
+    const matrixFixtures: Connector[] = [
+      connector({
+        id: 21,
+        name: 'Prometheus 指标',
+        category: 'Monitoring',
+        provider: 'Prometheus',
+        adapterType: 'prometheus',
+        capabilities: ['metrics.query'],
+        status: 'connected'
+      }),
+      connector({
+        id: 22,
+        name: 'Loki 日志',
+        category: 'Log',
+        provider: 'Loki',
+        adapterType: 'loki',
+        capabilities: ['logs.search'],
+        status: 'connected'
+      }),
+      connector({
+        id: 23,
+        name: '远程日志检索',
+        category: 'Log',
+        provider: 'SshLog',
+        adapterType: 'ssh-log',
+        capabilities: ['logs.search'],
+        status: 'connected'
+      }),
+      connector({
+        id: 24,
+        name: '日志文件检索',
+        category: 'Log',
+        provider: 'LogFile',
+        adapterType: 'logfile',
+        capabilities: ['logs.search'],
+        status: 'disconnected'
+      })
+    ]
+    const routes: RoutesView = {
+      routes: {
+        'metrics.query': 'prometheus',
+        'logs.search': 'loki',
+        'trace.query': 'trace'
+      },
+      available: {
+        'metrics.query': ['prometheus', 'trace'],
+        'logs.search': ['loki', 'ssh-log', 'logfile'],
+        'trace.query': ['trace']
+      }
+    }
+    mockFetch({
+      list: { code: 0, message: 'ok', data: matrixFixtures },
+      routes: { code: 0, message: 'ok', data: routes }
+    })
+    const wrapper = await mountPage()
+
+    const html = wrapper.html()
+    expect(html.indexOf('数据源路由切换')).toBeGreaterThanOrEqual(0)
+    expect(html.indexOf('数据源路由切换')).toBeLessThan(html.indexOf('连接器目录'))
+    const text = wrapper.text()
+    expect(text).toContain('可用 · 真实源')
+    expect(text).toContain('模拟源')
+    expect(text).toContain('Loki 日志 (loki)')
     wrapper.unmount()
   })
 

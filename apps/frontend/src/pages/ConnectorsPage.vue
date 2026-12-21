@@ -27,97 +27,17 @@
       </template>
     </el-alert>
 
-    <el-skeleton v-if="store.listLoading" :rows="6" animated />
-
-    <el-empty v-else-if="store.isEmpty" description="暂无连接器">
-      <div class="empty-actions">
-        <el-button type="primary" @click="goOnboarding">查看接入引导</el-button>
-        <el-button :loading="store.listLoading" @click="refresh">刷新</el-button>
-      </div>
-    </el-empty>
-
-    <template v-else>
-      <el-row :gutter="12" class="grid">
-        <el-col
-          v-for="c in store.items"
-          :key="c.id"
-          :xs="24"
-          :sm="12"
-          :md="8"
-          :lg="8"
-          :xl="6"
-        >
-          <div class="grid-cell">
-            <el-card shadow="never" class="connector-card" :body-style="{ padding: '14px' }">
-              <div class="card-head">
-                <div class="card-title-wrap">
-                  <span class="card-title">{{ c.name }}</span>
-                  <el-tag size="small" effect="plain">{{ categoryLabel(c.category) }}</el-tag>
-                </div>
-                <el-tag size="small" effect="dark" :type="statusTagType(c.status)">
-                  {{ statusLabel(c.status) }}
-                </el-tag>
-              </div>
-
-              <div class="card-provider">
-                <span class="provider-name">{{ c.provider }}</span>
-                <span class="provider-adapter">{{ c.adapterType }}</span>
-              </div>
-
-              <p class="card-desc">{{ c.description }}</p>
-
-              <div v-if="c.capabilities && c.capabilities.length" class="caps">
-                <el-tag
-                  v-for="cap in c.capabilities"
-                  :key="cap"
-                  size="small"
-                  type="info"
-                  effect="plain"
-                >
-                  {{ cap }}
-                </el-tag>
-              </div>
-
-              <el-alert
-                v-if="c.probeError"
-                class="probe-alert"
-                type="warning"
-                :closable="false"
-                show-icon
-                :title="'探测失败：' + c.probeError"
-              />
-
-              <div class="card-actions">
-                <el-button
-                  size="small"
-                  type="primary"
-                  :loading="store.busyId === c.id"
-                  :disabled="c.status === 'connected' || !auth.isAdmin"
-                  @click="onConnect(c)"
-                >
-                  连接
-                </el-button>
-                <el-button
-                  size="small"
-                  type="warning"
-                  plain
-                  :loading="store.busyId === c.id"
-                  :disabled="c.status === 'disconnected' || !auth.isAdmin"
-                  @click="onDisconnect(c)"
-                >
-                  断开
-                </el-button>
-                <el-button size="small" :disabled="!auth.isAdmin" @click="openConfig(c)">配置</el-button>
-              </div>
-            </el-card>
-          </div>
-        </el-col>
-      </el-row>
-    </template>
-
     <el-card v-if="showRoutesCard" shadow="never" class="route-card">
       <template #header>
-        <div class="query-head">数据源路由切换</div>
+        <div class="route-head">
+          <div>
+            <div class="query-head">数据源路由切换</div>
+            <div class="route-sub">当前组织各能力的数据源绑定；显式路由失败不回退，自动路由按真实源优先级选择</div>
+          </div>
+          <el-tag v-if="store.routes" size="small" effect="plain" type="info">
+            {{ routeCapabilities.length }} 项能力
+          </el-tag>
+        </div>
       </template>
 
       <el-alert
@@ -142,6 +62,11 @@
         <div v-if="!auth.isAdmin" class="route-readonly">
           仅管理员可切换路由，当前为只读查看。
         </div>
+        <div class="route-table-head">
+          <span>能力</span>
+          <span>当前数据源</span>
+          <span>源状态</span>
+        </div>
         <div v-for="cap in routeCapabilities" :key="cap" class="route-row">
           <div class="route-label">
             <span class="route-name">{{ routeCapLabel(cap) }}</span>
@@ -155,12 +80,153 @@
             :loading="store.routeBusyCap === cap"
             @change="(val: string) => onRouteChange(cap, val)"
           >
-            <el-option label="自动（按优先级）" value="auto" />
-            <el-option v-for="t in routeOptions(cap)" :key="t" :label="t" :value="t" />
+            <el-option label="自动（按真实源优先级）" value="auto" />
+            <el-option v-for="t in routeOptions(cap)" :key="t" :label="routeOptionLabel(t)" :value="t" />
           </el-select>
+          <el-tag size="small" effect="plain" class="route-status" :type="routeStatusType(cap)">
+            {{ routeStatusText(cap) }}
+          </el-tag>
         </div>
       </template>
     </el-card>
+
+    <el-skeleton v-if="store.listLoading" :rows="6" animated />
+
+    <el-empty v-else-if="store.isEmpty" description="暂无连接器">
+      <div class="empty-actions">
+        <el-button type="primary" @click="goOnboarding">查看接入引导</el-button>
+        <el-button :loading="store.listLoading" @click="refresh">刷新</el-button>
+      </div>
+    </el-empty>
+
+    <template v-else>
+      <div class="catalog-bar">
+        <div class="catalog-title-wrap">
+          <span class="section-title">连接器目录</span>
+          <span class="section-sub">已连接 {{ connectedCount }} / {{ store.items.length }}</span>
+        </div>
+        <el-input
+          v-model="searchQuery"
+          size="small"
+          clearable
+          class="search-input"
+          placeholder="搜索名称、提供方、能力..."
+        />
+      </div>
+
+      <div class="domain-chips">
+        <button
+          type="button"
+          class="domain-chip"
+          :class="{ active: domainFilter === 'all' }"
+          @click="domainFilter = 'all'"
+        >
+          全部 <em>{{ store.items.length }}</em>
+        </button>
+        <button
+          v-for="d in domainCounts"
+          :key="d.key"
+          type="button"
+          class="domain-chip"
+          :class="{ active: domainFilter === d.key }"
+          @click="domainFilter = d.key"
+        >
+          {{ d.label }} <em>{{ d.count }}</em>
+        </button>
+      </div>
+
+      <el-empty v-if="visibleGroups.length === 0" description="没有匹配的连接器" :image-size="56">
+        <el-button size="small" @click="clearFilters">清除筛选</el-button>
+      </el-empty>
+
+      <template v-else>
+        <section v-for="g in visibleGroups" :key="g.key" class="catalog-section">
+          <div class="section-bar">
+            <span class="section-dot" :class="g.key"></span>
+            <span class="section-name">{{ g.label }}</span>
+            <span class="section-count">{{ g.items.length }}</span>
+          </div>
+          <el-row :gutter="12" class="grid">
+            <el-col
+              v-for="c in g.items"
+              :key="c.id"
+              :xs="24"
+              :sm="12"
+              :md="8"
+              :lg="8"
+              :xl="6"
+            >
+              <div class="grid-cell">
+                <el-card shadow="never" class="connector-card" :body-style="{ padding: '14px' }">
+                  <div class="card-head">
+                    <div class="card-title-wrap">
+                      <span class="card-title">{{ c.name }}</span>
+                      <el-tag size="small" effect="plain">{{ connectorDomainLabel(c) }}</el-tag>
+                    </div>
+                    <el-tag size="small" effect="dark" :type="statusTagType(c.status)">
+                      {{ statusLabel(c.status) }}
+                    </el-tag>
+                  </div>
+
+                  <div class="card-provider">
+                    <span class="provider-name">{{ c.provider }}</span>
+                    <span class="provider-adapter">{{ c.adapterType }}</span>
+                    <span class="category-label">· {{ categoryLabel(c.category) }}</span>
+                  </div>
+
+                  <p class="card-desc">{{ c.description }}</p>
+
+                  <div v-if="c.capabilities && c.capabilities.length" class="caps">
+                    <el-tag
+                      v-for="cap in c.capabilities"
+                      :key="cap"
+                      size="small"
+                      type="info"
+                      effect="plain"
+                      :title="cap"
+                    >
+                      {{ capabilityLabel(cap) }}
+                    </el-tag>
+                  </div>
+
+                  <el-alert
+                    v-if="c.probeError"
+                    class="probe-alert"
+                    type="warning"
+                    :closable="false"
+                    show-icon
+                    :title="'探测失败：' + c.probeError"
+                  />
+
+                  <div class="card-actions">
+                    <el-button
+                      size="small"
+                      type="primary"
+                      :loading="store.busyId === c.id"
+                      :disabled="c.status === 'connected' || !auth.isAdmin"
+                      @click="onConnect(c)"
+                    >
+                      连接
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="warning"
+                      plain
+                      :loading="store.busyId === c.id"
+                      :disabled="c.status === 'disconnected' || !auth.isAdmin"
+                      @click="onDisconnect(c)"
+                    >
+                      断开
+                    </el-button>
+                    <el-button size="small" :disabled="!auth.isAdmin" @click="openConfig(c)">配置</el-button>
+                  </div>
+                </el-card>
+              </div>
+            </el-col>
+          </el-row>
+        </section>
+      </template>
+    </template>
 
     <el-card shadow="never" class="query-card">
       <template #header>
@@ -333,10 +399,16 @@ import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useConnectorsStore } from '@/stores/connectors'
 import {
+  CONNECTOR_DOMAINS,
+  capabilityLabel,
   connectorCategoryLabel,
+  connectorDomain,
+  connectorDomainLabel,
   connectorStatusLabel,
   countEntries,
+  isKnownMockAdapter,
   type Connector,
+  type ConnectorDomainKey,
   type ConnectorStatus
 } from '@/types/connector'
 
@@ -358,6 +430,64 @@ function refresh() {
 
 function goOnboarding() {
   if (router) void router.push('/onboarding')
+}
+
+/* ---------- 连接器目录：搜索、领域筛选、状态分区 ---------- */
+const searchQuery = ref('')
+const domainFilter = ref<'all' | ConnectorDomainKey>('all')
+
+const connectedCount = computed(
+  () => store.items.filter((c) => c.status === 'connected').length
+)
+
+const domainCounts = computed(() =>
+  CONNECTOR_DOMAINS.map((d) => ({
+    ...d,
+    count: store.items.filter((c) => connectorDomain(c) === d.key).length
+  })).filter((d) => d.count > 0)
+)
+
+const filteredItems = computed(() => {
+  const keyword = searchQuery.value.trim().toLowerCase()
+  return store.items.filter((c) => {
+    if (domainFilter.value !== 'all' && connectorDomain(c) !== domainFilter.value) {
+      return false
+    }
+    if (!keyword) return true
+    const haystack = [
+      c.name,
+      c.provider,
+      c.adapterType,
+      c.description,
+      categoryLabel(c.category),
+      connectorDomainLabel(c),
+      ...(c.capabilities || []).flatMap((cap) => [cap, capabilityLabel(cap)])
+    ]
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(keyword)
+  })
+})
+
+const visibleGroups = computed(() => {
+  const groups = [
+    {
+      key: 'connected',
+      label: '已连接',
+      items: filteredItems.value.filter((c) => c.status === 'connected')
+    },
+    {
+      key: 'pending',
+      label: '待接入',
+      items: filteredItems.value.filter((c) => c.status !== 'connected')
+    }
+  ]
+  return groups.filter((g) => g.items.length > 0)
+})
+
+function clearFilters() {
+  searchQuery.value = ''
+  domainFilter.value = 'all'
 }
 
 /* ---------- 数据源路由切换 ---------- */
@@ -393,6 +523,43 @@ const routeCapabilities = computed(() => {
   const extras = Array.from(keys).filter((k) => !ROUTE_CAP_ORDER.includes(k))
   return [...ordered, ...extras]
 })
+
+function findConnectorByAdapter(type: string): Connector | undefined {
+  const t = (type || '').trim().toLowerCase()
+  return store.items.find((c) => (c.adapterType || '').trim().toLowerCase() === t)
+}
+
+function routeOptionLabel(type: string): string {
+  const c = findConnectorByAdapter(type)
+  return c ? c.name + ' (' + type + ')' : type
+}
+
+function isMockSource(type: string): boolean {
+  const c = findConnectorByAdapter(type)
+  return isKnownMockAdapter(type) || c?.status === 'mock'
+}
+
+function currentRoute(cap: string): string {
+  return store.routes?.routes?.[cap] || 'auto'
+}
+
+function routeStatusText(cap: string): string {
+  const src = currentRoute(cap)
+  if (src === 'auto') return '自动选择'
+  if (isMockSource(src)) return '模拟源'
+  const c = findConnectorByAdapter(src)
+  if (!c) return '未接入'
+  return c.status === 'connected' ? '可用 · 真实源' : '未连接 · 真实源'
+}
+
+function routeStatusType(cap: string): 'success' | 'info' | 'warning' | 'danger' {
+  const src = currentRoute(cap)
+  if (src === 'auto') return 'info'
+  if (isMockSource(src)) return 'warning'
+  const c = findConnectorByAdapter(src)
+  if (!c) return 'info'
+  return c.status === 'connected' ? 'success' : 'danger'
+}
 
 function routeOptions(cap: string): string[] {
   const r = store.routes
@@ -642,4 +809,36 @@ onMounted(refresh)
 .config-meta { display: flex; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--text); flex-wrap: wrap; }
 .muted { color: var(--muted); }
 .code-area :deep(textarea) { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+
+.route-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.route-sub { margin-top: 3px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.route-table-head { display: grid; grid-template-columns: minmax(140px, 1fr) 230px 110px; gap: 12px; padding: 0 0 6px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.route-row { display: grid; grid-template-columns: minmax(140px, 1fr) 230px 110px; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.route-row:last-child { border-bottom: none; }
+.route-status { justify-self: start; white-space: nowrap; }
+.catalog-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 2px; }
+.catalog-title-wrap { display: flex; align-items: baseline; gap: 8px; }
+.section-title { font-size: 13px; font-weight: 650; color: var(--text); }
+.section-sub { font-size: 11.5px; color: var(--muted); }
+.search-input { width: 260px; max-width: 100%; }
+.domain-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.domain-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12px; cursor: pointer; line-height: 1.4; transition: border-color .15s, color .15s, background .15s; }
+.domain-chip em { font-style: normal; font-size: 10.5px; opacity: .8; }
+.domain-chip:hover { border-color: var(--accent); color: var(--text); }
+.domain-chip.active { border-color: var(--accent); color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; }
+.catalog-section { display: flex; flex-direction: column; gap: 8px; }
+.section-bar { display: flex; align-items: center; gap: 6px; }
+.section-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.section-dot.connected { background: var(--el-color-success); }
+.section-dot.pending { background: var(--el-color-warning); }
+.section-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.section-count { font-size: 11px; color: var(--muted); }
+.category-label { font-size: 11px; color: var(--muted); }
+.card-desc { min-height: 38px; }
+@media (max-width: 720px) {
+  .route-table-head { display: none; }
+  .route-row { grid-template-columns: 1fr; gap: 6px; }
+  .route-select { width: 100%; }
+  .search-input { width: 100%; }
+}
 </style>
