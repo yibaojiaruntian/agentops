@@ -83,6 +83,40 @@ class ConnectorServiceTest {
     }
 
     @Test
+    void connectorViewExposesConfigSchemaWithoutValues() throws Exception {
+        connectorService.syncBuiltins();
+        ConnectorService.ConnectorView prom = connectorService.list().stream()
+                .filter(c -> "Prometheus 指标".equals(c.getName()))
+                .findFirst().orElseThrow();
+        connectorService.saveConfig(prom.getId(),
+                "{\"baseUrl\":\"http://p:9090\",\"apiToken\":\"schema-secret-xyz\"}");
+        ConnectorService.ConnectorView reloaded = connectorService.detail(prom.getId());
+        assertNotNull(reloaded.getConfigSchema());
+        assertEquals(2, reloaded.getConfigSchema().size());
+        ConnectorConfigField baseUrl = reloaded.getConfigSchema().stream()
+                .filter(f -> "baseUrl".equals(f.key())).findFirst().orElseThrow();
+        assertTrue(baseUrl.required());
+        assertFalse(baseUrl.secret());
+        assertEquals("text", baseUrl.type());
+        ConnectorConfigField token = reloaded.getConfigSchema().stream()
+                .filter(f -> "apiToken".equals(f.key())).findFirst().orElseThrow();
+        assertTrue(token.secret());
+        assertEquals("password", token.type());
+
+        String serialized = new com.fasterxml.jackson.databind.ObjectMapper()
+                .writeValueAsString(reloaded.getConfigSchema());
+        assertFalse(serialized.contains("schema-secret-xyz"), "schema 不得包含密钥值");
+        assertFalse(serialized.contains("http://p:9090"), "schema 不得包含配置值");
+        assertTrue(serialized.contains("\"key\":\"apiToken\""));
+
+        ConnectorService.ConnectorView trace = connectorService.list().stream()
+                .filter(c -> "调用链重建".equals(c.getName()))
+                .findFirst().orElseThrow();
+        assertNotNull(trace.getConfigSchema());
+        assertTrue(trace.getConfigSchema().isEmpty(), "无结构化字段的适配器返回空列表");
+    }
+
+    @Test
     void maskedValueKeepsOriginalOnSave() {
         connectorService.syncBuiltins();
         ConnectorService.ConnectorView target = connectorService.list().stream()

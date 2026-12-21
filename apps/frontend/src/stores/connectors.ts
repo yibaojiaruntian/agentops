@@ -5,8 +5,22 @@ import type {
   Connector,
   DataQueryResult,
   LogsQueryPayload,
-  MetricsQueryPayload
+  MetricsQueryPayload,
+  RoutesView
 } from '@/types/connector'
+
+function isRoutesView(value: unknown): value is RoutesView {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const v = value as Record<string, unknown>
+  return (
+    !!v.routes &&
+    typeof v.routes === 'object' &&
+    !Array.isArray(v.routes) &&
+    !!v.available &&
+    typeof v.available === 'object' &&
+    !Array.isArray(v.available)
+  )
+}
 
 export const useConnectorsStore = defineStore('connectors', () => {
   const items = ref<Connector[]>([])
@@ -20,6 +34,12 @@ export const useConnectorsStore = defineStore('connectors', () => {
   const logsResult = ref<DataQueryResult | null>(null)
   const queryLoading = ref(false)
   const queryError = ref('')
+
+  /** 当前组织数据源路由；返回形状异常时保持 null（不渲染切换卡片）。 */
+  const routes = ref<RoutesView | null>(null)
+  const routesLoading = ref(false)
+  const routesError = ref('')
+  const routeBusyCap = ref<string | null>(null)
 
   const isEmpty = computed(
     () => !listLoading.value && !listError.value && items.value.length === 0
@@ -36,6 +56,38 @@ export const useConnectorsStore = defineStore('connectors', () => {
       items.value = []
     } finally {
       listLoading.value = false
+    }
+  }
+
+  async function fetchRoutes(): Promise<void> {
+    routesLoading.value = true
+    routesError.value = ''
+    try {
+      const result = await api.connectors.routes()
+      routes.value = isRoutesView(result) ? result : null
+    } catch (e) {
+      routesError.value = toMessage(e)
+      routes.value = null
+    } finally {
+      routesLoading.value = false
+    }
+  }
+
+  async function updateRoute(capability: string, source: string): Promise<RoutesView | null> {
+    routeBusyCap.value = capability
+    try {
+      const updated = await api.connectors.updateRoutes({ [capability]: source })
+      if (isRoutesView(updated)) {
+        routes.value = updated
+      } else if (routes.value) {
+        routes.value = {
+          ...routes.value,
+          routes: { ...routes.value.routes, [capability]: source }
+        }
+      }
+      return isRoutesView(updated) ? updated : null
+    } finally {
+      routeBusyCap.value = null
     }
   }
 
@@ -123,8 +175,14 @@ export const useConnectorsStore = defineStore('connectors', () => {
     logsResult,
     queryLoading,
     queryError,
+    routes,
+    routesLoading,
+    routesError,
+    routeBusyCap,
     isEmpty,
     fetchConnectors,
+    fetchRoutes,
+    updateRoute,
     connect,
     disconnect,
     updateConfig,

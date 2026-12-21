@@ -116,4 +116,31 @@ describe('api client 连接器接口', () => {
       'Prometheus 不可达'
     )
   })
+
+  it('路由读取使用 GET /api/connectors/routes', async () => {
+    const routesView = {
+      routes: { 'logs.search': 'ssh-log' },
+      available: { 'logs.search': ['ssh-log', 'logfile'] }
+    }
+    const fn = mockFetch({ code: 0, message: 'ok', data: routesView })
+    const res = await api.connectors.routes()
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/routes')
+    expect((fn.mock.calls[0]![1] as RequestInit).method).toBe('GET')
+    expect(res.routes['logs.search']).toBe('ssh-log')
+    expect(res.available['logs.search']).toEqual(['ssh-log', 'logfile'])
+  })
+
+  it('路由切换使用 PUT /api/connectors/routes 并提交能力映射', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: { routes: { 'logs.search': 'logfile' }, available: { 'logs.search': ['ssh-log', 'logfile'] } }
+    })
+    const res = await api.connectors.updateRoutes({ 'logs.search': 'logfile' })
+    const init = fn.mock.calls[0]![1] as RequestInit
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/routes')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({ 'logs.search': 'logfile' })
+    expect(res.routes['logs.search']).toBe('logfile')
+  })
 })

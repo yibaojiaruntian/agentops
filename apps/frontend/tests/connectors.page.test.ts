@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import ElementPlus from 'element-plus'
 import ConnectorsPage from '@/pages/ConnectorsPage.vue'
-import type { Connector } from '@/types/connector'
+import { useAuthStore } from '@/stores/auth'
+import type { Connector, ConnectorConfigField, RoutesView } from '@/types/connector'
 
 function connector(over: Partial<Connector> = {}): Connector {
   return {
@@ -36,10 +38,51 @@ interface MockRoutes {
   list?: unknown
   connect?: (id: number) => unknown
   disconnect?: (id: number) => unknown
+  updateConfig?: (id: number, body: { config: string }) => unknown
+  routes?: unknown
+  updateRoutes?: (body: Record<string, string>) => unknown
 }
 
+const ROUTES_VIEW: RoutesView = {
+  routes: {
+    'metrics.query': 'auto',
+    'logs.search': 'ssh-log',
+    'trace.query': 'log-trace',
+    'service.state': 'docker-state',
+    'deploy.history': 'docker-deploy'
+  },
+  available: {
+    'metrics.query': ['prometheus', 'trace'],
+    'logs.search': ['ssh-log', 'logfile'],
+    'trace.query': ['log-trace', 'trace'],
+    'service.state': ['docker-state', 'service-state'],
+    'deploy.history': ['docker-deploy', 'deploy-history']
+  }
+}
+
+const PROM_SCHEMA: ConnectorConfigField[] = [
+  {
+    key: 'baseUrl',
+    label: 'Prometheus 地址',
+    type: 'text',
+    required: true,
+    secret: false,
+    placeholder: 'http://127.0.0.1:9090',
+    help: 'Prometheus HTTP API 根地址'
+  },
+  {
+    key: 'apiToken',
+    label: '访问令牌（可选）',
+    type: 'password',
+    required: false,
+    secret: true,
+    placeholder: '',
+    help: 'Bearer token，可留空；读取时返回 ***'
+  }
+]
+
 function mockFetch(routes: MockRoutes) {
-  const fn = vi.fn(async (url: string) => {
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const m = url.match(/\/api\/connectors\/(\d+)\/(connect|disconnect)$/)
     if (m) {
       const id = Number(m[1])
@@ -50,15 +93,54 @@ function mockFetch(routes: MockRoutes) {
         json: async () => payload ?? { code: 0, message: 'ok', data: null }
       }
     }
+    const cfg = url.match(/\/api\/connectors\/(\d+)\/config$/)
+    if (cfg) {
+      const id = Number(cfg[1])
+      const body = JSON.parse(String(init?.body || '{}')) as { config: string }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => routes.updateConfig?.(id, body) ?? { code: 0, message: 'ok', data: connector({ id }) }
+      }
+    }
+    if (/\/api\/connectors\/routes$/.test(url)) {
+      if ((init?.method || 'GET').toUpperCase() === 'PUT') {
+        const body = JSON.parse(String(init?.body || '{}')) as Record<string, string>
+        return {
+          ok: true,
+          status: 200,
+          json: async () => routes.updateRoutes?.(body) ?? { code: 0, message: 'ok', data: null }
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => routes.routes ?? { code: 0, message: 'ok', data: null }
+      }
+    }
     return { ok: true, status: 200, json: async () => routes.list ?? { code: 0, message: 'ok', data: [] } }
   })
   vi.stubGlobal('fetch', fn)
   return fn
 }
 
-async function mountPage() {
+let currentRouter: Router | null = null
+
+async function mountPage(setup?: (pinia: ReturnType<typeof createPinia>) => void) {
+  const pinia = createPinia()
+  setup?.(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/connectors', component: { template: '<div />' } },
+      { path: '/onboarding', component: { template: '<div>onboarding-page</div>' } }
+    ]
+  })
+  await router.push('/connectors')
+  await router.isReady()
+  currentRouter = router
   const wrapper = mount(ConnectorsPage, {
-    global: { plugins: [createPinia(), ElementPlus] },
+    global: { plugins: [pinia, router, ElementPlus] },
     attachTo: document.body
   })
   await flushPromises()
@@ -243,6 +325,244 @@ describe('ConnectorsPage 连接器管理页', () => {
     const html = document.body.innerHTML
     expect(html).toContain('Alertmanager 已连接')
     expect(html).not.toContain('连接失败')
+
+    wrapper.unmount()
+  })
+
+  it('配置弹窗按 schema 渲染字段，保存时合并未知字段并保留密钥掩码', async () => {
+    const schemaConnector = connector({
+      id: 11,
+      name: 'Prometheus 指标',
+      adapterType: 'prometheus',
+      config: JSON.stringify({ baseUrl: 'http://old:9090', apiToken: '***', customFlag: 'keep' }),
+      configSchema: PROM_SCHEMA
+    })
+    let savedBody: { config: string } | null = null
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: [schemaConnector] },
+      updateConfig: (id, body) => {
+        savedBody = body
+        return { code: 0, message: 'ok', data: { ...schemaConnector, id } }
+      }
+    })
+    const wrapper = await mountPage()
+
+    const btn = wrapper.findAll('button').find((b) => b.text() === '配置')
+    await btn!.trigger('click')
+    await flushPromises()
+
+    const html = document.body.innerHTML
+    expect(html).toContain('Prometheus 地址')
+    expect(html).toContain('访问令牌（可选）')
+    expect(html).toContain('Prometheus HTTP API 根地址')
+    // 不再渲染 JSON 文本域
+    expect(document.body.querySelector('textarea')).toBeNull()
+
+    const baseInput = document.body.querySelector(
+      'input[placeholder="http://127.0.0.1:9090"]'
+    ) as HTMLInputElement
+    expect(baseInput).toBeTruthy()
+    expect(baseInput.value).toBe('http://old:9090')
+    expect(baseInput.type).toBe('text')
+
+    const secretInput = document.body.querySelector('input[type="password"]') as HTMLInputElement
+    expect(secretInput).toBeTruthy()
+    expect(secretInput.value).toBe('***')
+
+    baseInput.value = 'http://new:9090'
+    baseInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+
+    const saveBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '保存'
+    ) as HTMLButtonElement
+    expect(saveBtn).toBeTruthy()
+    saveBtn.click()
+    await flushPromises()
+
+    const putCall = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/11/config') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(putCall).toBeTruthy()
+    expect(savedBody).toBeTruthy()
+    const parsed = JSON.parse(savedBody!.config)
+    expect(parsed.baseUrl).toBe('http://new:9090')
+    expect(parsed.apiToken).toBe('***')
+    expect(parsed.customFlag).toBe('keep')
+    expect(document.body.innerHTML).toContain('配置已保存')
+
+    wrapper.unmount()
+  })
+
+  it('schema 必填项为空时阻止保存并展示字段错误', async () => {
+    const schemaConnector = connector({
+      id: 12,
+      name: 'Prometheus 指标',
+      adapterType: 'prometheus',
+      config: '{}',
+      configSchema: PROM_SCHEMA
+    })
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: [schemaConnector] }
+    })
+    const wrapper = await mountPage()
+
+    const btn = wrapper.findAll('button').find((b) => b.text() === '配置')
+    await btn!.trigger('click')
+    await flushPromises()
+
+    const saveBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '保存'
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+    // Element Plus 表单项错误提示有 100ms 防抖
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    await flushPromises()
+
+    const configPut = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/12/config') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(configPut).toBeFalsy()
+    expect(document.body.innerHTML).toContain('请填写Prometheus 地址')
+
+    wrapper.unmount()
+  })
+
+  it('无 schema 的连接器仍旧回退到 JSON 文本域并可保存', async () => {
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES }
+    })
+    const wrapper = await mountPage()
+
+    const btn = wrapper.findAll('button').find((b) => b.text() === '配置')
+    await btn!.trigger('click')
+    await flushPromises()
+
+    const textarea = document.body.querySelector('textarea')
+    expect(textarea).toBeTruthy()
+    expect((textarea as HTMLTextAreaElement).value).toContain('localhost:9090')
+
+    const saveBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '保存'
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+
+    const put = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/1/config') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(put).toBeTruthy()
+    const body = JSON.parse(String(put![1]!.body))
+    expect(JSON.parse(body.config).url).toBe('http://localhost:9090')
+
+    wrapper.unmount()
+  })
+
+  it('空状态提供查看接入引导与刷新，并可跳转到引导页', async () => {
+    mockFetch({ list: { code: 0, message: 'ok', data: [] } })
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('.el-empty').exists()).toBe(true)
+    expect(wrapper.text()).toContain('暂无连接器')
+    expect(wrapper.text()).toContain('查看接入引导')
+
+    const guide = wrapper.findAll('button').find((b) => b.text() === '查看接入引导')
+    expect(guide).toBeTruthy()
+    await guide!.trigger('click')
+    await flushPromises()
+    expect(currentRouter!.currentRoute.value.path).toBe('/onboarding')
+
+    wrapper.unmount()
+  })
+
+  it('读取当前组织路由并在管理员切换时提交 PUT 并刷新选项', async () => {
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      updateRoutes: (body) => ({
+        code: 0,
+        message: 'ok',
+        data: { ...ROUTES_VIEW, routes: { ...ROUTES_VIEW.routes, ...body } }
+      })
+    })
+    const wrapper = await mountPage()
+
+    const text = wrapper.text()
+    expect(text).toContain('数据源路由切换')
+    expect(text).toContain('指标查询')
+    expect(text).toContain('日志检索')
+    expect(text).toContain('ssh-log')
+
+    const selects = wrapper.findAllComponents({ name: 'ElSelect' })
+    const logSelect = selects.find((s) => s.props('modelValue') === 'ssh-log')
+    expect(logSelect).toBeTruthy()
+    expect(logSelect!.props('disabled')).toBe(false)
+
+    logSelect!.vm.$emit('change', 'logfile')
+    await flushPromises()
+
+    const put = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/routes') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(put).toBeTruthy()
+    expect(JSON.parse(String(put![1]!.body))).toEqual({ 'logs.search': 'logfile' })
+    expect(document.body.innerHTML).toContain('已将日志检索切换为 logfile')
+    expect(wrapper.findAllComponents({ name: 'ElSelect' }).some((s) => s.props('modelValue') === 'logfile')).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('非管理员看到路由但控件禁用并提示只读', async () => {
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW }
+    })
+    const wrapper = await mountPage((pinia) => {
+      const auth = useAuthStore(pinia)
+      auth.currentOrg = { id: 9, name: '演示组织', role: 'viewer' }
+    })
+
+    expect(wrapper.text()).toContain('数据源路由切换')
+    expect(wrapper.text()).toContain('仅管理员可切换路由')
+    const selects = wrapper.findAllComponents({ name: 'ElSelect' })
+    expect(selects.length).toBeGreaterThan(0)
+    expect(selects.every((s) => s.props('disabled') === true)).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('路由加载失败时展示错误与重试，重试成功后渲染路由', async () => {
+    let routeCalls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).endsWith('/api/connectors/routes')) {
+          routeCalls += 1
+          if (routeCalls === 1) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ code: 50001, message: '路由服务不可用', data: null })
+            }
+          }
+          return { ok: true, status: 200, json: async () => ({ code: 0, message: 'ok', data: ROUTES_VIEW }) }
+        }
+        return { ok: true, status: 200, json: async () => ({ code: 0, message: 'ok', data: FIXTURES }) }
+      })
+    )
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toContain('路由加载失败')
+    expect(wrapper.text()).toContain('路由服务不可用')
+    const retry = wrapper.findAll('button').find((b) => b.text() === '重试')
+    expect(retry).toBeTruthy()
+    await retry!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('数据源路由切换')
+    expect(wrapper.text()).not.toContain('路由加载失败')
+    expect(routeCalls).toBe(2)
 
     wrapper.unmount()
   })

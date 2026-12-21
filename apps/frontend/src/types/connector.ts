@@ -11,6 +11,23 @@ export type ConnectorCategory = (typeof CONNECTOR_CATEGORIES)[number]
 export const CONNECTOR_STATUSES = ['connected', 'mock', 'disconnected'] as const
 export type ConnectorStatus = (typeof CONNECTOR_STATUSES)[number]
 
+/** 连接器配置表单字段元数据（后端只返回字段描述，不含配置值）。 */
+export interface ConnectorConfigField {
+  key: string
+  label: string
+  type: string
+  required: boolean
+  secret: boolean
+  placeholder?: string
+  help?: string
+}
+
+/** 当前组织各能力路由与可选适配器。 */
+export interface RoutesView {
+  routes: Record<string, string>
+  available: Record<string, string[]>
+}
+
 export interface Connector {
   id: number
   name: string
@@ -28,6 +45,8 @@ export interface Connector {
   probeError?: string
   /** 仅 connect 接口返回：探测耗时（毫秒）。 */
   probeElapsedMs?: number
+  /** 配置表单元数据；没有结构化字段的适配器为空数组或缺失。 */
+  configSchema?: ConnectorConfigField[]
 }
 
 /**

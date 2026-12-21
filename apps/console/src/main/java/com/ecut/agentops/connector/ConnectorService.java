@@ -338,6 +338,7 @@ public class ConnectorService {
         view.setDescription(adapter == null ? "" : adapter.description());
         view.setAdapterType(adapterTypeOf(c));
         view.setCapabilities(adapter == null ? List.of() : List.copyOf(adapter.capabilities()));
+        view.setConfigSchema(ConnectorConfigSchemas.forAdapterType(view.getAdapterType()));
         view.setConfig(maskConfig(c.getConfig()));
         view.setCreatedAt(c.getCreatedAt() == null ? null : c.getCreatedAt().toString());
         view.setUpdatedAt(c.getUpdatedAt() == null ? null : c.getUpdatedAt().toString());
@@ -440,6 +441,7 @@ public class ConnectorService {
         private String updatedAt;
         private String probeError;
         private long probeElapsedMs;
+        private List<ConnectorConfigField> configSchema;
 
         public Long getId() { return id; }
         public void setId(Long id) { this.id = id; }
@@ -467,5 +469,7 @@ public class ConnectorService {
         public void setProbeError(String probeError) { this.probeError = probeError; }
         public long getProbeElapsedMs() { return probeElapsedMs; }
         public void setProbeElapsedMs(long probeElapsedMs) { this.probeElapsedMs = probeElapsedMs; }
+        public List<ConnectorConfigField> getConfigSchema() { return configSchema; }
+        public void setConfigSchema(List<ConnectorConfigField> configSchema) { this.configSchema = configSchema; }
     }
 }

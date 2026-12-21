@@ -174,6 +174,14 @@ public class ManagedTopologyService {
         return version == null ? null : load(version);
     }
 
+    /** 最新版本视图；无版本返回 null，不触发种子初始化。 */
+    @Transactional(readOnly = true)
+    public VersionView latestViewOrNull(Long orgId) {
+        Long target = orgId == null ? AuthContext.orgId() : orgId;
+        TopologyVersion latest = versionMapper.selectLatest(target);
+        return latest == null ? null : VersionView.of(load(latest));
+    }
+
     /** 全部版本（倒序，含节点与边）。 */
     @Transactional(readOnly = true)
     public List<VersionView> listVersions() {

@@ -91,7 +91,7 @@ npm install
 npm run dev
 ```
 
-`/api` 由 Vite 代理到 `http://localhost:8088`。浏览器打开 `http://localhost:5173`，左侧导航含「事故列表 / 服务拓扑 / 连接器 / 通知记录」，壳层底部显示「引擎 可达 / MySQL 已配置」。
+`/api` 由 Vite 代理到 `http://localhost:8088`。浏览器打开 `http://localhost:5173`，左侧导航含「开始使用 / 事故列表 / 服务拓扑 / 连接器 / 通知记录」，壳层底部显示「引擎 可达 / MySQL 已配置」。
 
 
 
@@ -163,6 +163,15 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 - `auto` 只在当前组织已配置的连接器中按真实优先尝试；缺失连接器返回可读错误，不回退其他组织或全局配置；`docker-state` 通过 `ConnectorContextResolver` 读取同组织 Prometheus 配置。
 - 密钥边界：上下文 `toString` 不输出任何配置值，密钥字段显示 `***`；适配器错误消息不回显配置值。
 
+### 配置表单、首次引导与路由切换界面（connector-onboarding-forms）
+
+- **配置 schema 元数据**：`GET /api/connectors` 与详情返回的每个连接器新增 `configSchema`（`key / label / type / required / secret / placeholder / help`），只描述字段不含任何配置值。内置 schema：`prometheus`（`baseUrl` 必填 + `apiToken` 可选密钥）、`logfile`（`rootDir`）、`ssh-log`（`sshTarget` 必填 + `remoteRoot` 可选）、`docker-state` / `docker-deploy`（`sshTarget`）；`log-trace` 与 Mock 适配器返回空列表。密钥字段由 `ConnectorContext.isSecretKey` 判断并标记为 `secret=true` 与 `password` 输入类型。
+- **前端配置弹窗**：有 schema 时按字段渲染表单（必填星号、占位与帮助文本、密钥 password 输入）；保存时以原配置 JSON 为底仅覆盖 schema 字段，未知字段保留，`***` 掩码原样回传后端；无 schema 时仍使用 JSON 文本域与合法性校验。
+- **首次引导状态**：`GET /api/onboarding` 按当前登录组织只读返回 `completed / connectors / topology`：`connectors.ready` = 至少一个 `connected` 真实连接器（Mock 不计）；`topology.ready` = 最新版本节点数 > 0 且（默认组织 1 或来源不是 `seed`），非默认组织的种子拓扑视为未完成并提示编辑或部署同步。接口不写入数据库、不触发拓扑种子，也不返回任何配置值。
+- **首次引导页**：前端路由 `/onboarding`（导航「开始使用」）展示连接器与拓扑两步状态、计数（已连接/总数、版本/节点/边/来源）、提示与跳转按钮，完成时展示「接入已完成」横幅，并给出「查看事故 / 接入告警（通知记录）」下一步入口；加载失败可重试。
+- **连接器空状态**：列表为空时保留 `el-empty` 与「暂无连接器」文案，增加「查看接入引导」（跳转 `/onboarding`）与「刷新」。
+- **路由切换界面**：连接器页新增「数据源路由切换」卡片，读取 `GET /api/connectors/routes` 展示各能力标签、当前路由与可选适配器（含 `auto`）；管理员切换时调用 `PUT /api/connectors/routes` 立即保存到当前组织并提示成功/失败，非管理员看到只读提示且控件禁用；路由加载失败展示错误与重试。接口返回异常形状时静默不渲染卡片。
+
 ### 实时日志缺口与边界
 
 - **旧缺口**：取证采集只落 `metrics.csv / traces.json / docker_stats.csv / experiment.log`，原始日志留在服务器；本地 `logfile` 读到的可能是旧样本，实时事故会“案发现场不是最新”。
@@ -196,6 +205,7 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 | PUT | `/api/connectors/routes` | 运行时切换能力路由（适配器类型或 auto；非法返回 40001） |
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |
 | POST | `/api/connectors/logs/search` | 日志关键字检索 |
+| GET | `/api/onboarding` | 首次引导状态（按当前组织只读汇总连接器与拓扑就绪情况） |
 | GET | `/api/incidents/{id}/report` | 最新诊断报告（含证据、排除项、未获取项、来源标注） |
 | GET | `/api/incidents/{id}/steps` | 调查步骤时间线（按轮次，含 `origin` 来源：agent / reconstructed） |
 | POST | `/api/incidents/{id}/review` | 提交人工复核（`accepted` 采纳 / `deviated` 有偏差 + 备注），返回更新后的事故 |
@@ -467,7 +477,9 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`real-datasource-adapters`（调用链/服务状态/部署历史/实时日志真实适配器 + 数据源路由切换，规格更新 `connector-registry` / `datasource-query` / `agent-tool-loop`）。
 已完成：`organization-auth`（用户注册登录、组织与成员、admin/editor/viewer 三级角色、组织隔离与基础配额，规格 `organization-auth`）。
 已完成：`org-invitations-onboarding`（组织邀请表与接口、邀请码/邀请链接加入、注册页创建/加入二选一、组织成员页邀请管理、新组织初始化与拓扑懒初始化修复，规格 `org-invitations` 并更新 `organization-auth`）。
-当前 change：无（下一步：首次引导页与连接器空状态引导）。
+已完成：`connector-runtime-context`（适配器无状态化、不可变 `ConnectorContext`、按组织持久化路由与并发隔离测试，规格更新 `connector-registry` / `datasource-query`）。
+已完成：`connector-onboarding-forms`（连接器配置 schema 表单、首次引导页与连接器空状态引导、多源路由切换界面，规格更新 `connector-registry` 并新增 `workspace-onboarding`）。
+当前 change：无。
 
 ## 认证与组织（organization-auth）
 

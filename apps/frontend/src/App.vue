@@ -13,6 +13,7 @@ const healthError = ref('')
 
 const nav = computed(() => {
   const items = [
+    { to: '/onboarding', label: '开始使用' },
     { to: '/incidents', label: '事故列表' },
     { to: '/topology', label: '服务拓扑' },
     { to: '/connectors', label: '连接器' },

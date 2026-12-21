@@ -29,7 +29,12 @@
 
     <el-skeleton v-if="store.listLoading" :rows="6" animated />
 
-    <el-empty v-else-if="store.isEmpty" description="暂无连接器" />
+    <el-empty v-else-if="store.isEmpty" description="暂无连接器">
+      <div class="empty-actions">
+        <el-button type="primary" @click="goOnboarding">查看接入引导</el-button>
+        <el-button :loading="store.listLoading" @click="refresh">刷新</el-button>
+      </div>
+    </el-empty>
 
     <template v-else>
       <el-row :gutter="12" class="grid">
@@ -109,6 +114,53 @@
         </el-col>
       </el-row>
     </template>
+
+    <el-card v-if="showRoutesCard" shadow="never" class="route-card">
+      <template #header>
+        <div class="query-head">数据源路由切换</div>
+      </template>
+
+      <el-alert
+        v-if="store.routesError"
+        class="mb-12"
+        type="error"
+        show-icon
+        :closable="false"
+        title="路由加载失败"
+      >
+        <template #default>
+          <div class="alert-row">
+            <span class="alert-msg">{{ store.routesError }}</span>
+            <el-button size="small" type="danger" plain @click="store.fetchRoutes()">重试</el-button>
+          </div>
+        </template>
+      </el-alert>
+
+      <el-skeleton v-else-if="store.routesLoading && !store.routes" :rows="2" animated />
+
+      <template v-else-if="store.routes">
+        <div v-if="!auth.isAdmin" class="route-readonly">
+          仅管理员可切换路由，当前为只读查看。
+        </div>
+        <div v-for="cap in routeCapabilities" :key="cap" class="route-row">
+          <div class="route-label">
+            <span class="route-name">{{ routeCapLabel(cap) }}</span>
+            <span class="route-cap">{{ cap }}</span>
+          </div>
+          <el-select
+            :model-value="store.routes.routes[cap] || 'auto'"
+            size="small"
+            class="route-select"
+            :disabled="!auth.isAdmin || store.routeBusyCap === cap"
+            :loading="store.routeBusyCap === cap"
+            @change="(val: string) => onRouteChange(cap, val)"
+          >
+            <el-option label="自动（按优先级）" value="auto" />
+            <el-option v-for="t in routeOptions(cap)" :key="t" :label="t" :value="t" />
+          </el-select>
+        </div>
+      </template>
+    </el-card>
 
     <el-card shadow="never" class="query-card">
       <template #header>
@@ -229,8 +281,26 @@
         <span>{{ configTarget.name }}</span>
         <span class="muted">{{ configTarget.provider }} · {{ configTarget.adapterType }}</span>
       </div>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
-        <el-form-item label="配置 JSON" prop="config">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
+        <template v-if="hasSchema">
+          <el-form-item
+            v-for="f in configTarget?.configSchema || []"
+            :key="f.key"
+            :label="f.label + (f.required ? ' *' : '')"
+            :error="fieldErrors[f.key]"
+          >
+            <el-input
+              v-model="schemaValues[f.key]"
+              :type="f.secret || f.type === 'password' ? 'password' : 'text'"
+              :show-password="f.secret || f.type === 'password'"
+              :placeholder="f.placeholder || ''"
+              :data-field="f.key"
+              autocomplete="off"
+            />
+            <div v-if="f.help" class="field-help">{{ f.help }}</div>
+          </el-form-item>
+        </template>
+        <el-form-item v-else label="配置 JSON" prop="config">
           <el-input
             v-model="form.config"
             type="textarea"
@@ -257,7 +327,8 @@
 
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useConnectorsStore } from '@/stores/connectors'
@@ -271,6 +342,7 @@ import {
 
 const auth = useAuthStore()
 const store = useConnectorsStore()
+const router = useRouter()
 
 /* ---------- 连接器卡片 ---------- */
 const statusTagType = (status: ConnectorStatus) =>
@@ -281,6 +353,66 @@ const categoryLabel = (category: string) => connectorCategoryLabel(category)
 
 function refresh() {
   void store.fetchConnectors()
+  void store.fetchRoutes()
+}
+
+function goOnboarding() {
+  if (router) void router.push('/onboarding')
+}
+
+/* ---------- 数据源路由切换 ---------- */
+const ROUTE_CAP_ORDER = [
+  'metrics.query',
+  'logs.search',
+  'trace.query',
+  'service.state',
+  'deploy.history'
+]
+const ROUTE_CAP_LABELS: Record<string, string> = {
+  'metrics.query': '指标查询',
+  'logs.search': '日志检索',
+  'trace.query': '调用链查询',
+  'service.state': '服务状态',
+  'deploy.history': '部署历史'
+}
+
+const routeCapLabel = (cap: string) => ROUTE_CAP_LABELS[cap] || cap
+
+const showRoutesCard = computed(
+  () => !!store.routes || !!store.routesError || store.routesLoading
+)
+
+const routeCapabilities = computed(() => {
+  const r = store.routes
+  if (!r) return []
+  const keys = new Set<string>([
+    ...Object.keys(r.routes || {}),
+    ...Object.keys(r.available || {})
+  ])
+  const ordered = ROUTE_CAP_ORDER.filter((k) => keys.has(k))
+  const extras = Array.from(keys).filter((k) => !ROUTE_CAP_ORDER.includes(k))
+  return [...ordered, ...extras]
+})
+
+function routeOptions(cap: string): string[] {
+  const r = store.routes
+  if (!r) return []
+  const list = Array.isArray(r.available?.[cap]) ? r.available[cap] : []
+  const current = r.routes?.[cap]
+  if (current && current !== 'auto' && !list.includes(current)) {
+    return [...list, current]
+  }
+  return list
+}
+
+async function onRouteChange(cap: string, source: string) {
+  try {
+    await store.updateRoute(cap, source)
+    ElMessage.success('已将' + routeCapLabel(cap) + '切换为 ' + source)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+    void store.fetchRoutes()
+  }
 }
 
 async function onConnect(c: Connector) {
@@ -313,14 +445,44 @@ const configTarget = ref<Connector | null>(null)
 const saving = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive({ config: '' })
+/** schema 表单字段值（键 -> 字符串）；密钥掩码 *** 原样回传。 */
+const schemaValues = reactive<Record<string, string>>({})
+const fieldErrors = reactive<Record<string, string>>({})
 
 const rules: FormRules = {
   config: [{ required: true, message: '请填写配置 JSON', trigger: 'blur' }]
 }
 
+const hasSchema = computed(() => {
+  const schema = configTarget.value?.configSchema
+  return Array.isArray(schema) && schema.length > 0
+})
+
+function parseConfigObject(text?: string): Record<string, unknown> {
+  if (!text) return {}
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    // 非法 JSON 时按空对象处理
+  }
+  return {}
+}
+
 function openConfig(c: Connector) {
   configTarget.value = c
   form.config = c.config || '{}'
+  for (const key of Object.keys(fieldErrors)) delete fieldErrors[key]
+  for (const key of Object.keys(schemaValues)) delete schemaValues[key]
+  if (Array.isArray(c.configSchema) && c.configSchema.length) {
+    const parsed = parseConfigObject(c.config)
+    for (const f of c.configSchema) {
+      const value = parsed[f.key]
+      schemaValues[f.key] = value === undefined || value === null ? '' : String(value)
+    }
+  }
   configVisible.value = true
 }
 
@@ -334,19 +496,49 @@ function isValidJson(text: string): boolean {
   }
 }
 
+function submitWithSchema(target: Connector): string | null {
+  const schema = target.configSchema || []
+  for (const key of Object.keys(fieldErrors)) delete fieldErrors[key]
+  let hasError = false
+  for (const f of schema) {
+    const value = (schemaValues[f.key] || '').trim()
+    if (f.required && !value) {
+      fieldErrors[f.key] = '请填写' + f.label
+      hasError = true
+    }
+  }
+  if (hasError) {
+    ElMessage.error('请填写必填配置项')
+    return null
+  }
+  const merged = parseConfigObject(target.config)
+  for (const f of schema) {
+    merged[f.key] = (schemaValues[f.key] || '').trim()
+  }
+  return JSON.stringify(merged)
+}
+
 async function submitConfig() {
   const target = configTarget.value
   if (!target) return
-  const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
-  const text = form.config.trim()
-  if (!text) {
-    ElMessage.error('配置不能为空')
-    return
-  }
-  if (!isValidJson(text)) {
-    ElMessage.error('配置不是合法的 JSON，请检查格式')
-    return
+  let text: string
+  if (hasSchema.value) {
+    const built = submitWithSchema(target)
+    if (built === null) return
+    text = built
+  } else {
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
+    const raw = form.config.trim()
+    if (!raw) {
+      ElMessage.error('配置不能为空')
+      return
+    }
+    if (!isValidJson(raw)) {
+      ElMessage.error('配置不是合法的 JSON，请检查格式')
+      return
+    }
+    text = raw
   }
   saving.value = true
   try {
@@ -428,6 +620,16 @@ onMounted(refresh)
 .probe-alert { margin-top: 10px; }
 .card-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .query-card { background: var(--panel); border-color: var(--line); }
+.route-card { background: var(--panel); border-color: var(--line); }
+.empty-actions { display: flex; gap: 8px; justify-content: center; }
+.route-readonly { margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+.route-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.route-row:last-child { border-bottom: none; }
+.route-label { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.route-name { font-size: 12.5px; color: var(--text); font-weight: 600; }
+.route-cap { font-size: 11px; color: var(--muted); }
+.route-select { width: 200px; }
+.field-help { width: 100%; margin-top: 4px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .query-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .q-input { width: 240px; }
 .q-input-sm { width: 150px; }

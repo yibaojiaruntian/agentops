@@ -15,8 +15,10 @@ import type {
   Connector,
   DataQueryResult,
   LogsQueryPayload,
-  MetricsQueryPayload
+  MetricsQueryPayload,
+  RoutesView
 } from '@/types/connector'
+import type { OnboardingView } from '@/types/onboarding'
 import type {
   DiagnosisReport,
   DiagnosisStep,
@@ -61,11 +63,18 @@ export type {
 export type {
   Connector,
   ConnectorCategory,
+  ConnectorConfigField,
   ConnectorStatus,
   DataQueryResult,
   LogsQueryPayload,
-  MetricsQueryPayload
+  MetricsQueryPayload,
+  RoutesView
 } from '@/types/connector'
+export type {
+  ConnectorStep,
+  OnboardingView,
+  TopologyStep
+} from '@/types/onboarding'
 export type {
   DiagnosisReport,
   DiagnosisStep,
@@ -258,7 +267,16 @@ export const api = {
     queryMetrics: (payload: MetricsQueryPayload) =>
       apiPost<DataQueryResult>('/api/connectors/metrics/query', payload),
     searchLogs: (payload: LogsQueryPayload) =>
-      apiPost<DataQueryResult>('/api/connectors/logs/search', payload)
+      apiPost<DataQueryResult>('/api/connectors/logs/search', payload),
+    /** 当前组织各能力的数据源路由与可选适配器。 */
+    routes: () => apiGet<RoutesView>('/api/connectors/routes'),
+    /** 切换当前组织路由（能力 -> 适配器类型或 auto）；需要管理员角色。 */
+    updateRoutes: (routes: Record<string, string>) =>
+      apiPut<RoutesView>('/api/connectors/routes', routes)
+  },
+  onboarding: {
+    /** 首次引导状态（只读，按当前登录组织）。 */
+    status: () => apiGet<OnboardingView>('/api/onboarding')
   },
   topology: {
     /** 当前受管拓扑版本与最近一次部署同步状态。 */
