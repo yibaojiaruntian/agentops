@@ -1,7 +1,7 @@
 # org-invitations Specification
 
 ## Purpose
-TBD - created by archiving change org-invitations-onboarding. Update Purpose after archive.
+定义组织邀请码/邀请链接的生成、预览、接受与撤销契约，以及注册时通过邀请码加入已有组织的流程与角色规则，支撑「viewer 等角色自助加入已有组织」的产品路径。
 
 ## Requirements
 
