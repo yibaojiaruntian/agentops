@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class PrometheusConnectorAdapterTest {
 
-    private final PrometheusConnectorAdapter adapter = new PrometheusConnectorAdapter(new StubProjectConfig());
+    private final PrometheusConnectorAdapter adapter = new PrometheusConnectorAdapter();
 
     /** 构造真实 Prometheus query_range 响应形态的 JSON。 */
     private String sampleResponse() {
@@ -87,5 +87,13 @@ class PrometheusConnectorAdapterTest {
         java.util.List<Query.Series> series = adapter.parseSeries(data);
         assertEquals(1, series.size());
         assertTrue(series.get(0).points().isEmpty());
+    }
+
+    @Test
+    void missingBaseUrlInContextReturnsReadableError() {
+        ConnectorContext ctx = new ConnectorContext(1L, 1L, "Prometheus 指标", "prometheus", java.util.Map.of());
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("order-service", "up"), ctx);
+        assertTrue(r.error() != null && r.error().contains("未配置 Prometheus 地址"), r.error());
+        assertFalse(adapter.probe(ctx).available());
     }
 }

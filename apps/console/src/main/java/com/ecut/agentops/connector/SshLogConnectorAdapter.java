@@ -1,6 +1,5 @@
 package com.ecut.agentops.connector;
 
-import com.ecut.agentops.config.ProjectConfig;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -12,8 +11,8 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 实时远程日志适配器（ssh-log）：诊断时通过只读 SSH 直接读取服务器日志并按时间窗过滤，
- * 避免依赖本地旧日志拷贝。不向服务器新增常驻组件。
+ * 实时远程日志适配器（ssh-log）：诊断时通过只读 SSH 直接读取服务器日志并按时间窗过滤。
+ * 无状态：sshTarget / remoteRoot 从本次 ConnectorContext 读取。
  */
 @Component
 public class SshLogConnectorAdapter implements ConnectorAdapter {
@@ -21,12 +20,11 @@ public class SshLogConnectorAdapter implements ConnectorAdapter {
     public static final String TYPE = "ssh-log";
     public static final String PROVIDER = "SshLog";
     static final int REMOTE_MAX_LINES = 3000;
+    static final String DEFAULT_REMOTE_ROOT = "/opt/cascade-fault-lab/logs";
 
-    private final ProjectConfig config;
     private final SshCommandExecutor ssh;
 
-    public SshLogConnectorAdapter(ProjectConfig config, SshCommandExecutor ssh) {
-        this.config = config;
+    public SshLogConnectorAdapter(SshCommandExecutor ssh) {
         this.ssh = ssh;
     }
 
@@ -40,14 +38,14 @@ public class SshLogConnectorAdapter implements ConnectorAdapter {
     @Override public int priority() { return 10; }
 
     @Override
-    public ProbeResult probe() {
+    public ProbeResult probe(ConnectorContext context) {
         long start = System.currentTimeMillis();
+        String target = sshTarget(context);
+        if (target == null) {
+            return ProbeResult.failed("未配置日志 SSH 目标", 0);
+        }
         try {
-            String target = config.logsSshTarget();
-            if (target == null || target.isBlank()) {
-                return ProbeResult.failed("未配置日志 SSH 目标", System.currentTimeMillis() - start);
-            }
-            String root = config.logsRemoteRoot();
+            String root = remoteRoot(context);
             String out = ssh.execute(target, "test -d '" + escapeSingle(root) + "' && echo ok");
             long elapsed = System.currentTimeMillis() - start;
             return out != null && out.contains("ok")
@@ -59,14 +57,14 @@ public class SshLogConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
-    public Query.QueryResult execute(Query.QueryRequest request) {
+    public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             String service = DockerInspectSupport.requireService(request.service());
-            String target = config.logsSshTarget();
-            if (target == null || target.isBlank()) {
+            String target = sshTarget(context);
+            if (target == null) {
                 return Query.QueryResult.failure(TYPE, false, "未配置日志 SSH 目标");
             }
-            String command = buildCommand(config.logsRemoteRoot(), service, request.keywords());
+            String command = buildCommand(remoteRoot(context), service, request.keywords());
             String output = ssh.execute(target, command);
             List<String> lines = output == null ? List.of() : output.lines().toList();
             boolean truncated = lines.size() >= REMOTE_MAX_LINES;
@@ -108,9 +106,22 @@ public class SshLogConnectorAdapter implements ConnectorAdapter {
         }
     }
 
+    private static String sshTarget(ConnectorContext context) {
+        if (context == null) {
+            return null;
+        }
+        String target = context.value("sshTarget", "");
+        return target.isBlank() ? null : target.trim();
+    }
+
+    private static String remoteRoot(ConnectorContext context) {
+        String root = context == null ? null : context.value("remoteRoot", DEFAULT_REMOTE_ROOT);
+        return root == null || root.isBlank() ? DEFAULT_REMOTE_ROOT : root.trim();
+    }
+
     /** 构造固定只读命令；服务名与路径已验证/转义，关键字做单引号转义并去换行。 */
     static String buildCommand(String remoteRoot, String service, List<String> keywords) {
-        String root = remoteRoot == null || remoteRoot.isBlank() ? "/opt/cascade-fault-lab/logs" : remoteRoot.trim();
+        String root = remoteRoot == null || remoteRoot.isBlank() ? DEFAULT_REMOTE_ROOT : remoteRoot.trim();
         String dir = "'" + escapeSingle(root + "/" + service) + "'";
         List<String> kws = keywords == null ? List.of() : keywords.stream()
                 .filter(k -> k != null && !k.isBlank())

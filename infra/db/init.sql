@@ -101,6 +101,15 @@ CREATE TABLE IF NOT EXISTS connector (
   UNIQUE KEY uk_connector_org_name (org_id, name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 连接器能力路由（按工作空间持久化；adapter_type 为适配器类型或 auto）
+CREATE TABLE IF NOT EXISTS connector_route (
+  org_id       BIGINT      NOT NULL,
+  capability   VARCHAR(64) NOT NULL,
+  adapter_type VARCHAR(64) NOT NULL,
+  updated_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (org_id, capability)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 6.6 证据条目（supports: support 支持 / rule_out 排除）
 CREATE TABLE IF NOT EXISTS evidence (
   id            BIGINT       NOT NULL AUTO_INCREMENT,

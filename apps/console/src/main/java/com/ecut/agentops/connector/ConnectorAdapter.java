@@ -4,6 +4,7 @@ import java.util.Set;
 
 /**
  * 连接器适配器契约：新增数据源只需实现本接口并注册，调用方无需修改。
+ * 适配器为无状态单例，目标地址与凭证只通过每次调用的 ConnectorContext 传入。
  */
 public interface ConnectorAdapter {
 
@@ -31,11 +32,11 @@ public interface ConnectorAdapter {
     /** auto 路由下的优先级：数值越小越优先，默认 100；Mock 适配器应大于真实适配器。 */
     default int priority() { return 100; }
 
-    /** 连通性探测。 */
-    ProbeResult probe();
+    /** 连通性探测：只使用本次传入的上下文。 */
+    ProbeResult probe(ConnectorContext context);
 
-    /** 执行查询。 */
-    Query.QueryResult execute(Query.QueryRequest request);
+    /** 执行查询：只使用本次传入的上下文。 */
+    Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context);
 
     /** 探测结果。 */
     record ProbeResult(boolean available, String error, long elapsedMs) {

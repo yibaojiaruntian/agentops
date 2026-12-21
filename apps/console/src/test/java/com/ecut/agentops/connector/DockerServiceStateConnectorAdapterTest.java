@@ -1,11 +1,11 @@
 package com.ecut.agentops.connector;
 
-import com.ecut.agentops.config.ProjectConfig;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,15 +23,19 @@ class DockerServiceStateConnectorAdapterTest {
             ]
             """;
 
-    private ProjectConfig config() {
-        ProjectConfig cfg = Mockito.mock(ProjectConfig.class);
-        Mockito.when(cfg.dockerSshTarget()).thenReturn("root@test");
-        return cfg;
+    private ConnectorContext ctx(String target) {
+        return new ConnectorContext(1L, 11L, "服务状态", "docker-state", Map.of("sshTarget", target));
+    }
+
+    private ConnectorContextResolver resolver(String baseUrl) {
+        return (orgId, type) -> "prometheus".equals(type)
+                ? new ConnectorContext(orgId, 2L, "Prometheus 指标", type, Map.of("baseUrl", baseUrl))
+                : null;
     }
 
     private PrometheusConnectorAdapter prometheus(double up, double cpu) {
         PrometheusConnectorAdapter prom = Mockito.mock(PrometheusConnectorAdapter.class);
-        Mockito.when(prom.execute(any())).thenAnswer(inv -> {
+        Mockito.when(prom.execute(any(), any())).thenAnswer(inv -> {
             Query.QueryRequest req = inv.getArgument(0);
             return switch (req.metric()) {
                 case "up" -> Query.QueryResult.ofSeries("prometheus",
@@ -54,8 +58,8 @@ class DockerServiceStateConnectorAdapterTest {
     @Test
     void combinesDockerInspectAndWindowMetrics() {
         DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
-                config(), (t, c) -> INSPECT, prometheus(1.0, 0.5));
-        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null));
+                (t, c) -> INSPECT, prometheus(1.0, 0.5), resolver("http://127.0.0.1:19090"));
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@test"));
         assertFalse(r.mock());
         assertEquals("docker-state", r.source());
         Query.ServiceState s = r.serviceStates().get(0);
@@ -70,21 +74,43 @@ class DockerServiceStateConnectorAdapterTest {
     @Test
     void marksDownWhenPrometheusUpIsZero() {
         DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
-                config(), (t, c) -> INSPECT, prometheus(0.0, 0.2));
-        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null));
+                (t, c) -> INSPECT, prometheus(0.0, 0.2), resolver("http://127.0.0.1:19090"));
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@test"));
         assertEquals("down", r.serviceStates().get(0).status());
+    }
+
+    @Test
+    void missingSameOrgPrometheusConfigReturnsPartialWithError() {
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> INSPECT, prometheus(1.0, 0.2), (orgId, type) -> null);
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@test"));
+        assertNotNull(r.error());
+        assertTrue(r.error().contains("未配置 Prometheus 连接器"), r.error());
+        assertEquals(1, r.serviceStates().size());
     }
 
     @Test
     void sshFailureReturnsErrorNotMock() {
         DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
-                config(), (t, c) -> {
+                (t, c) -> {
                     throw new IllegalStateException("SSH 不可达");
-                }, prometheus(1.0, 0.1));
-        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null));
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@test"));
         assertFalse(r.mock());
         assertNotNull(r.error());
         assertTrue(r.error().contains("服务状态查询失败"), r.error());
         assertTrue(r.serviceStates().isEmpty());
+    }
+
+    @Test
+    void passesSsHTargetFromContext() {
+        AtomicReference<String> target = new AtomicReference<>();
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> {
+                    target.set(t);
+                    return INSPECT;
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+        adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@org-b"));
+        assertEquals("root@org-b", target.get());
     }
 }

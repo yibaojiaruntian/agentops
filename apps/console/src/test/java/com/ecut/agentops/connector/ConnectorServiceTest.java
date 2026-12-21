@@ -163,8 +163,8 @@ class ConnectorServiceTest {
             @Override public String description() { return "新增数据源"; }
             @Override public Set<String> capabilities() { return Set.of(Query.CAP_METRICS); }
             @Override public boolean mock() { return false; }
-            @Override public ProbeResult probe() { return ProbeResult.ok(1); }
-            @Override public Query.QueryResult execute(Query.QueryRequest request) {
+            @Override public ProbeResult probe(ConnectorContext context) { return ProbeResult.ok(1); }
+            @Override public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
                 return Query.QueryResult.ofSeries("custom-metrics",
                         List.of(new Query.Series("custom", Map.of("service", request.service()), List.of())), false);
             }

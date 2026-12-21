@@ -18,6 +18,19 @@ public class BuiltinConnectors {
                               String adapterType, String description, String configJson) {
     }
 
+    /** 按适配器类型反查内置连接器定义。 */
+    public Definition findByAdapterType(String adapterType) {
+        if (adapterType == null) {
+            return null;
+        }
+        for (Definition def : definitions()) {
+            if (def.adapterType().equalsIgnoreCase(adapterType.trim())) {
+                return def;
+            }
+        }
+        return null;
+    }
+
     public List<Definition> definitions() {
         return List.of(
                 new Definition("Prometheus 指标", Connector.CATEGORY_MONITORING, "Prometheus",

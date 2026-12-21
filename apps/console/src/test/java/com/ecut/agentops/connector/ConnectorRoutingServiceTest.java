@@ -2,17 +2,52 @@ package com.ecut.agentops.connector;
 
 import com.ecut.agentops.config.ProjectConfig;
 import com.ecut.agentops.mapper.ConnectorMapper;
+import com.ecut.agentops.mapper.ConnectorRouteMapper;
+import com.ecut.agentops.model.ConnectorRoute;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 
 class ConnectorRoutingServiceTest {
+
+    /** 内存路由表，模拟 connector_route 表。 */
+    static final class InMemoryRouteMapper implements ConnectorRouteMapper {
+        private final Map<String, ConnectorRoute> rows = new ConcurrentHashMap<>();
+
+        private static String key(Long orgId, String capability) {
+            return orgId + ":" + capability;
+        }
+
+        @Override
+        public List<ConnectorRoute> selectByOrg(Long orgId) {
+            List<ConnectorRoute> out = new ArrayList<>();
+            for (ConnectorRoute r : rows.values()) {
+                if (orgId.equals(r.getOrgId())) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public ConnectorRoute selectOne(Long orgId, String capability) {
+            return rows.get(key(orgId, capability));
+        }
+
+        @Override
+        public int upsert(ConnectorRoute route) {
+            rows.put(key(route.getOrgId(), route.getCapability()), route);
+            return 1;
+        }
+    }
 
     private ConnectorAdapter adapter(String type, String capability, boolean mock, Query.QueryResult result) {
         return new ConnectorAdapter() {
@@ -24,8 +59,8 @@ class ConnectorRoutingServiceTest {
             @Override public Set<String> capabilities() { return Set.of(capability); }
             @Override public boolean mock() { return mock; }
             @Override public int priority() { return mock ? 900 : 10; }
-            @Override public ProbeResult probe() { return ProbeResult.ok(1); }
-            @Override public Query.QueryResult execute(Query.QueryRequest request) { return result; }
+            @Override public ProbeResult probe(ConnectorContext context) { return ProbeResult.ok(1); }
+            @Override public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) { return result; }
         };
     }
 
@@ -40,7 +75,7 @@ class ConnectorRoutingServiceTest {
         ConnectorRegistry registry = new ConnectorRegistry();
         registry.register(adapter("a", Query.CAP_LOGS, false, Query.QueryResult.ofLogs("a", List.of(), 0, false)));
         registry.register(adapter("b", Query.CAP_LOGS, false, Query.QueryResult.ofLogs("b", List.of(), 0, false)));
-        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("a"));
+        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("a"), new InMemoryRouteMapper());
         ConnectorService service = new ConnectorService(Mockito.mock(ConnectorMapper.class),
                 registry, new BuiltinConnectors(), config("a"), routing);
 
@@ -61,7 +96,7 @@ class ConnectorRoutingServiceTest {
                 Query.QueryResult.failure("real-broken", false, "SSH 超时")));
         registry.register(adapter("mock", Query.CAP_LOGS, true,
                 Query.QueryResult.empty("mock", true)));
-        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("real-broken"));
+        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("real-broken"), new InMemoryRouteMapper());
         ConnectorService service = new ConnectorService(Mockito.mock(ConnectorMapper.class),
                 registry, new BuiltinConnectors(), config("real-broken"), routing);
 
@@ -79,7 +114,7 @@ class ConnectorRoutingServiceTest {
                 Query.QueryResult.failure("real-broken", false, "SSH 超时")));
         registry.register(adapter("mock", Query.CAP_LOGS, true,
                 Query.QueryResult.empty("mock", true)));
-        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("auto"));
+        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("auto"), new InMemoryRouteMapper());
         ConnectorService service = new ConnectorService(Mockito.mock(ConnectorMapper.class),
                 registry, new BuiltinConnectors(), config("auto"), routing);
 
@@ -94,7 +129,7 @@ class ConnectorRoutingServiceTest {
         ConnectorRegistry registry = new ConnectorRegistry();
         registry.register(adapter("mock", Query.CAP_LOGS, true,
                 Query.QueryResult.empty("mock", true)));
-        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("auto"));
+        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("auto"), new InMemoryRouteMapper());
         ConnectorService service = new ConnectorService(Mockito.mock(ConnectorMapper.class),
                 registry, new BuiltinConnectors(), config("auto"), routing);
         Query.QueryResult r = service.query(Query.CAP_LOGS,
@@ -106,7 +141,7 @@ class ConnectorRoutingServiceTest {
     void rejectsUnknownCapabilityOrUnsupportedAdapter() {
         ConnectorRegistry registry = new ConnectorRegistry();
         registry.register(adapter("a", Query.CAP_LOGS, false, Query.QueryResult.empty("a", false)));
-        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("a"));
+        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("a"), new InMemoryRouteMapper());
         assertThrows(IllegalArgumentException.class,
                 () -> routing.update(Map.of("no.such.cap", "a")));
         assertThrows(IllegalArgumentException.class,

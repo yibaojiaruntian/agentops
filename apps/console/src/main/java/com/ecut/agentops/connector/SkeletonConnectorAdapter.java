@@ -60,12 +60,12 @@ public class SkeletonConnectorAdapter implements ConnectorAdapter {
     public int priority() { return 900; }
 
     @Override
-    public ProbeResult probe() {
+    public ProbeResult probe(ConnectorContext context) {
         return ProbeResult.ok(0);
     }
 
     @Override
-    public Query.QueryResult execute(Query.QueryRequest request) {
+    public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         String service = request.service() == null ? "unknown" : request.service().trim();
         if (capabilities.contains(Query.CAP_TRACE)) {
             List<Query.TraceEntry> traces = Query.listOf(

@@ -1,6 +1,5 @@
 package com.ecut.agentops.connector;
 
-import com.ecut.agentops.config.ProjectConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
@@ -23,6 +22,7 @@ import java.util.Set;
 
 /**
  * Prometheus 指标适配器：通过 Prometheus HTTP API 查询时序。
+ * 无状态：baseUrl 只从每次调用的 ConnectorContext 读取。
  */
 @Component
 public class PrometheusConnectorAdapter implements ConnectorAdapter {
@@ -30,27 +30,15 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     public static final String TYPE = "prometheus";
     public static final String PROVIDER = "Prometheus";
 
-    private final ProjectConfig config;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3)).build();
-
-    public PrometheusConnectorAdapter(ProjectConfig config) {
-        this.config = config;
-    }
 
     @Override
     public String type() { return TYPE; }
 
     @Override
     public String provider() { return PROVIDER; }
-
-    /** 连接器表中保存的配置（UI 可编辑），为空时回退到项目配置。 */
-    private String configuredBaseUrl;
-
-    public void setConfiguredBaseUrl(String configuredBaseUrl) {
-        this.configuredBaseUrl = configuredBaseUrl;
-    }
 
     @Override
     public String category() { return com.ecut.agentops.model.Connector.CATEGORY_MONITORING; }
@@ -70,10 +58,14 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     public boolean mock() { return false; }
 
     @Override
-    public ProbeResult probe() {
+    public ProbeResult probe(ConnectorContext context) {
         long start = System.currentTimeMillis();
+        String base = baseUrl(context);
+        if (base == null) {
+            return ProbeResult.failed("未配置 Prometheus 地址", 0);
+        }
         try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl() + "/-/healthy"))
+            HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/-/healthy"))
                     .timeout(Duration.ofSeconds(3)).GET().build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
             long elapsed = System.currentTimeMillis() - start;
@@ -87,17 +79,21 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
-    public Query.QueryResult execute(Query.QueryRequest request) {
+    public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         if (request.metric() == null || request.metric().isBlank()) {
             return Query.QueryResult.failure(TYPE, false, "缺少指标名");
         }
         if (request.start() != null && request.end() != null && request.end().isBefore(request.start())) {
             return Query.QueryResult.failure(TYPE, false, "结束时间早于开始时间");
         }
+        String base = baseUrl(context);
+        if (base == null) {
+            return Query.QueryResult.failure(TYPE, false, "未配置 Prometheus 地址");
+        }
         try {
             List<Query.Series> series = request.start() == null
-                    ? instantQuery(request)
-                    : rangeQuery(request);
+                    ? instantQuery(request, base)
+                    : rangeQuery(request, base);
             return Query.QueryResult.ofSeries(TYPE, series, false);
         } catch (Exception e) {
             return Query.QueryResult.failure(TYPE, false, "Prometheus 查询失败: " + e.getMessage());
@@ -105,22 +101,22 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     }
 
     /** 即时查询。 */
-    private List<Query.Series> instantQuery(Query.QueryRequest request) throws IOException, InterruptedException {
+    private List<Query.Series> instantQuery(Query.QueryRequest request, String base) throws IOException, InterruptedException {
         String promql = buildPromQl(request);
-        String url = baseUrl() + "/api/v1/query?query=" + enc(promql);
-        JsonNode data = fetch(url);
+        String url = base + "/api/v1/query?query=" + enc(promql);
+        JsonNode data = fetch(url, base);
         return parseSeries(data);
     }
 
     /** 区间查询。 */
-    private List<Query.Series> rangeQuery(Query.QueryRequest request) throws IOException, InterruptedException {
+    private List<Query.Series> rangeQuery(Query.QueryRequest request, String base) throws IOException, InterruptedException {
         String promql = buildPromQl(request);
         long start = request.start().atZone(ZoneId.systemDefault()).toEpochSecond();
         long end = request.end().atZone(ZoneId.systemDefault()).toEpochSecond();
         long step = Math.max(1, (end - start) / 100);
-        String url = baseUrl() + "/api/v1/query_range?query=" + enc(promql)
+        String url = base + "/api/v1/query_range?query=" + enc(promql)
                 + "&start=" + start + "&end=" + end + "&step=" + step;
-        JsonNode data = fetch(url);
+        JsonNode data = fetch(url, base);
         return parseSeries(data);
     }
 
@@ -133,16 +129,16 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
         return metric;
     }
 
-    private JsonNode fetch(String url) throws IOException, InterruptedException {
+    private JsonNode fetch(String url, String base) throws IOException, InterruptedException {
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(10)).GET().build();
         HttpResponse<String> res;
         try {
             res = http.send(req, HttpResponse.BodyHandlers.ofString());
         } catch (java.net.ConnectException e) {
-            throw new IOException("无法连接 " + baseUrl() + "（Prometheus 未启动或地址不可达）");
+            throw new IOException("无法连接 " + base + "（Prometheus 未启动或地址不可达）");
         } catch (java.net.http.HttpTimeoutException e) {
-            throw new IOException("连接 " + baseUrl() + " 超时");
+            throw new IOException("连接 " + base + " 超时");
         }
         if (res.statusCode() != 200) {
             throw new IOException("Prometheus 返回 HTTP " + res.statusCode()
@@ -158,6 +154,9 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
 
     /** 从配置片段中提取 baseUrl 值；配置为纯地址时原样返回。 */
     static String extractBaseUrl(String raw) {
+        if (raw == null) {
+            return null;
+        }
         String s = raw.trim();
         if (!s.startsWith("{")) {
             return s;
@@ -224,14 +223,19 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
         points.add(new Query.Point(pair.get(0).asLong(), value));
     }
 
-    String baseUrl() {
-        String url = configuredBaseUrl;
-        if (url == null || url.isBlank()) {
-            url = config.prometheusBaseUrl();
+    /** 从上下文读取 baseUrl；缺失返回 null（不读取全局配置）。 */
+    String baseUrl(ConnectorContext context) {
+        if (context == null) {
+            return null;
         }
-        // 配置可能是完整 JSON 片段 {"baseUrl": "..."}，也可能是纯地址
-        url = extractBaseUrl(url);
-        url = url.trim();
+        String url = context.value("baseUrl", "");
+        if (url.isBlank()) {
+            return null;
+        }
+        url = extractBaseUrl(url).trim();
+        if (url.isEmpty()) {
+            return null;
+        }
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 

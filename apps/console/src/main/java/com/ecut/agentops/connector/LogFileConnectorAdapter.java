@@ -1,6 +1,5 @@
 package com.ecut.agentops.connector;
 
-import com.ecut.agentops.config.ProjectConfig;
 import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
@@ -19,6 +18,7 @@ import java.util.regex.Pattern;
 
 /**
  * 日志文件检索适配器：按服务、时间窗口与关键字检索本地日志。
+ * 无状态：rootDir 只从本次 ConnectorContext 读取。
  */
 @Component
 public class LogFileConnectorAdapter implements ConnectorAdapter {
@@ -29,12 +29,6 @@ public class LogFileConnectorAdapter implements ConnectorAdapter {
     /** 日志行首的 ISO 时间戳，如 2026-12-16T18:40:07.016+08:00 */
     private static final Pattern TS_PREFIX = Pattern.compile(
             "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:[+-]\\d{2}:?\\d{2}|Z)?)");
-
-    private final ProjectConfig config;
-
-    public LogFileConnectorAdapter(ProjectConfig config) {
-        this.config = config;
-    }
 
     @Override
     public String type() { return TYPE; }
@@ -60,9 +54,12 @@ public class LogFileConnectorAdapter implements ConnectorAdapter {
     public boolean mock() { return false; }
 
     @Override
-    public ProbeResult probe() {
+    public ProbeResult probe(ConnectorContext context) {
         long start = System.currentTimeMillis();
-        Path root = logsRoot();
+        Path root = logsRoot(context);
+        if (root == null) {
+            return ProbeResult.failed("未配置日志根目录", 0);
+        }
         if (!Files.isDirectory(root)) {
             return ProbeResult.failed("日志根目录不存在: " + root, System.currentTimeMillis() - start);
         }
@@ -78,8 +75,11 @@ public class LogFileConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
-    public Query.QueryResult execute(Query.QueryRequest request) {
-        Path root = logsRoot();
+    public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
+        Path root = logsRoot(context);
+        if (root == null) {
+            return Query.QueryResult.failure(TYPE, false, "未配置日志根目录");
+        }
         if (!Files.isDirectory(root)) {
             return Query.QueryResult.failure(TYPE, false, "日志根目录不存在: " + root);
         }
@@ -225,7 +225,19 @@ public class LogFileConnectorAdapter implements ConnectorAdapter {
         return s.length() <= max ? s : s.substring(0, max) + "...";
     }
 
-    Path logsRoot() {
-        return Path.of(config.logsRootDir());
+    /** 从上下文读取日志根目录；缺失或非法返回 null。 */
+    Path logsRoot(ConnectorContext context) {
+        if (context == null) {
+            return null;
+        }
+        String raw = context.value("rootDir", "");
+        if (raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Path.of(raw.trim());
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

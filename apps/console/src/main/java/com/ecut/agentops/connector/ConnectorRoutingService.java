@@ -1,18 +1,25 @@
 package com.ecut.agentops.connector;
 
+import com.ecut.agentops.auth.AuthContext;
 import com.ecut.agentops.config.ProjectConfig;
+import com.ecut.agentops.mapper.ConnectorRouteMapper;
+import com.ecut.agentops.model.ConnectorRoute;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * 数据源路由：按能力选择适配器类型或 auto。默认读取项目配置，运行时覆盖用于演示切换。
+ * 数据源路由：按组织为每个能力持久化适配器类型或 auto。
+ * 默认值只在组织首次初始化时从 ProjectConfig.connectorRoutes() 复制，之后以数据库为准。
  */
 @Service
 public class ConnectorRoutingService {
@@ -23,24 +30,65 @@ public class ConnectorRoutingService {
             Query.CAP_SERVICE_STATE, Query.CAP_DEPLOY_HISTORY);
 
     private final ConnectorRegistry registry;
-    private final Map<String, String> routes = new ConcurrentHashMap<>();
+    private final ProjectConfig config;
+    private final ConnectorRouteMapper routeMapper;
+    private final Object initLock = new Object();
 
-    public ConnectorRoutingService(ConnectorRegistry registry, ProjectConfig config) {
+    public ConnectorRoutingService(ConnectorRegistry registry, ProjectConfig config,
+                                   ConnectorRouteMapper routeMapper) {
         this.registry = registry;
-        for (String cap : CAPABILITIES) {
-            routes.put(cap, normalize(config.connectorRoutes().getOrDefault(cap, "auto")));
-        }
+        this.config = config;
+        this.routeMapper = routeMapper;
     }
 
     /** 当前路由与可选适配器列表。 */
     public record RoutesView(Map<String, String> routes, Map<String, List<String>> available) {
     }
 
+    /** 为组织补齐缺失的能力路由；已有路由（含用户修改）不覆盖。 */
+    @Transactional
+    public void ensureInitialized(Long orgId) {
+        Long org = orgId == null ? AuthContext.DEFAULT_ORG_ID : orgId;
+        Set<String> existing = routeMapper.selectByOrg(org).stream()
+                .map(ConnectorRoute::getCapability)
+                .collect(Collectors.toSet());
+        if (existing.containsAll(CAPABILITIES)) {
+            return;
+        }
+        synchronized (initLock) {
+            existing = routeMapper.selectByOrg(org).stream()
+                    .map(ConnectorRoute::getCapability)
+                    .collect(Collectors.toSet());
+            Map<String, String> defaults = config == null ? Map.of() : config.connectorRoutes();
+            LocalDateTime now = LocalDateTime.now();
+            for (String cap : CAPABILITIES) {
+                if (existing.contains(cap)) {
+                    continue;
+                }
+                String source = normalize(defaults.getOrDefault(cap, "auto"));
+                if (!"auto".equals(source) && !supports(source, cap)) {
+                    source = "auto";
+                }
+                routeMapper.upsert(new ConnectorRoute(org, cap, source, now));
+            }
+        }
+    }
+
     public RoutesView view() {
+        return view(AuthContext.orgId());
+    }
+
+    public RoutesView view(Long orgId) {
+        Long org = orgId == null ? AuthContext.DEFAULT_ORG_ID : orgId;
+        ensureInitialized(org);
         Map<String, String> current = new LinkedHashMap<>();
         Map<String, List<String>> available = new LinkedHashMap<>();
+        Map<String, String> stored = new LinkedHashMap<>();
+        for (ConnectorRoute r : routeMapper.selectByOrg(org)) {
+            stored.put(r.getCapability(), normalize(r.getAdapterType()));
+        }
         for (String cap : CAPABILITIES) {
-            current.put(cap, route(cap));
+            current.put(cap, stored.getOrDefault(cap, "auto"));
             List<String> types = new ArrayList<>();
             registry.findByCapability(cap).stream()
                     .sorted(Comparator.comparingInt(ConnectorAdapter::priority)
@@ -51,13 +99,26 @@ public class ConnectorRoutingService {
         return new RoutesView(current, available);
     }
 
-    /** 当前能力路由；未配置时为 auto。 */
+    /** 当前组织某能力路由；未配置时为 auto。 */
     public String route(String capability) {
-        return routes.getOrDefault(capability, "auto");
+        return route(AuthContext.orgId(), capability);
     }
 
-    /** 修改一条或多条路由；校验能力与适配器支持关系，非法输入抛 IllegalArgumentException。 */
+    public String route(Long orgId, String capability) {
+        Long org = orgId == null ? AuthContext.DEFAULT_ORG_ID : orgId;
+        ensureInitialized(org);
+        ConnectorRoute row = routeMapper.selectOne(org, capability);
+        return row == null ? "auto" : normalize(row.getAdapterType());
+    }
+
+    /** 修改当前组织一条或多条路由；校验能力与适配器支持关系，非法输入抛 IllegalArgumentException。 */
     public RoutesView update(Map<String, String> changes) {
+        return update(AuthContext.orgId(), changes);
+    }
+
+    @Transactional
+    public RoutesView update(Long orgId, Map<String, String> changes) {
+        Long org = orgId == null ? AuthContext.DEFAULT_ORG_ID : orgId;
         if (changes == null || changes.isEmpty()) {
             throw new IllegalArgumentException("路由变更不能为空");
         }
@@ -68,19 +129,26 @@ public class ConnectorRoutingService {
                 throw new IllegalArgumentException("未知能力: " + cap);
             }
             String source = normalize(e.getValue());
-            if (!"auto".equals(source)) {
+            if (!"auto".equals(source) && !supports(source, cap)) {
                 ConnectorAdapter adapter = registry.findOne(source);
                 if (adapter == null) {
                     throw new IllegalArgumentException("适配器不存在: " + source);
                 }
-                if (!adapter.capabilities().contains(cap)) {
-                    throw new IllegalArgumentException("适配器 " + source + " 不支持能力 " + cap);
-                }
+                throw new IllegalArgumentException("适配器 " + source + " 不支持能力 " + cap);
             }
             validated.put(cap, source);
         }
-        routes.putAll(validated);
-        return view();
+        ensureInitialized(org);
+        LocalDateTime now = LocalDateTime.now();
+        for (Map.Entry<String, String> e : validated.entrySet()) {
+            routeMapper.upsert(new ConnectorRoute(org, e.getKey(), e.getValue(), now));
+        }
+        return view(org);
+    }
+
+    private boolean supports(String adapterType, String capability) {
+        ConnectorAdapter adapter = registry.findOne(adapterType);
+        return adapter != null && adapter.capabilities().contains(capability);
     }
 
     private static String normalize(String raw) {

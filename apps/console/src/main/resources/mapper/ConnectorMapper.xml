@@ -32,6 +32,7 @@
       category = VALUES(category),
       provider = VALUES(provider),
       status = VALUES(status),
+      config = VALUES(config),
       updated_at = VALUES(updated_at)
   </insert>
 

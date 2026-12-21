@@ -19,8 +19,8 @@ class ConnectorRegistryTest {
             @Override public String description() { return type; }
             @Override public Set<String> capabilities() { return caps; }
             @Override public boolean mock() { return false; }
-            @Override public ProbeResult probe() { return ProbeResult.ok(1); }
-            @Override public Query.QueryResult execute(Query.QueryRequest request) {
+            @Override public ProbeResult probe(ConnectorContext context) { return ProbeResult.ok(1); }
+            @Override public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
                 return Query.QueryResult.empty(type, false);
             }
         };

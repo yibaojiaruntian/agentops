@@ -85,13 +85,16 @@ public class AgentToolController {
         return ApiResponse.ok(m);
     }
 
-    /** 事故所属组织；无事故标识或事故不存在时回退默认组织。 */
+    /** 事故所属组织；携带事故标识时必须按事故组织解析，不存在则返回可读错误。 */
     private Long resolveOrgId(Long incidentId) {
         if (incidentId == null) {
-            return com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID;
+            return com.ecut.agentops.auth.AuthContext.orgId();
         }
         com.ecut.agentops.model.Incident incident = incidentService.findAnyById(incidentId);
-        return incident == null || incident.getOrgId() == null
+        if (incident == null) {
+            throw new NotFoundException("事故不存在: " + incidentId);
+        }
+        return incident.getOrgId() == null
                 ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId();
     }
 

@@ -73,7 +73,7 @@ public class ConnectorController {
     /** 当前数据源路由与可选适配器。 */
     @GetMapping("/routes")
     public ApiResponse<ConnectorRoutingService.RoutesView> routes() {
-        return ApiResponse.ok(connectorService.routing().view());
+        return ApiResponse.ok(connectorService.routing().view(com.ecut.agentops.auth.AuthContext.orgId()));
     }
 
     /** 运行时切换数据源路由（适配器类型或 auto）；非法输入 40001。 */
@@ -82,7 +82,7 @@ public class ConnectorController {
     public ApiResponse<ConnectorRoutingService.RoutesView> updateRoutes(
             @RequestBody Map<String, String> routes) {
         try {
-            return ApiResponse.ok(connectorService.routing().update(routes));
+            return ApiResponse.ok(connectorService.routing().update(com.ecut.agentops.auth.AuthContext.orgId(), routes));
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(e.getMessage());
         }

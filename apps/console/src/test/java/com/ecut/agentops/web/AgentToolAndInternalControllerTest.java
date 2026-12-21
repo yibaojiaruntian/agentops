@@ -115,7 +115,11 @@ class AgentToolAndInternalControllerTest {
 
     @Test
     void getTracePassesIncidentIdHeaderToQueryRequest() throws Exception {
-        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any(), Mockito.anyLong()))
+        com.ecut.agentops.model.Incident incident = new com.ecut.agentops.model.Incident();
+        incident.setId(42L);
+        incident.setOrgId(7L);
+        Mockito.when(incidentService.findAnyById(42L)).thenReturn(incident);
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any(), Mockito.eq(7L)))
                 .thenReturn(Query.QueryResult.ofTraces("log-trace",
                         java.util.List.of(new Query.TraceEntry("t-1", "order-service", 2, 90, false)), false));
 
@@ -128,8 +132,18 @@ class AgentToolAndInternalControllerTest {
                 .andExpect(jsonPath("$.data.mock").value(false));
 
         ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
-        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture(), Mockito.anyLong());
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_TRACE), captor.capture(), Mockito.eq(7L));
         assertEquals(42L, captor.getValue().incidentId());
+    }
+
+    @Test
+    void missingIncidentReturnsReadableError() throws Exception {
+        Mockito.when(incidentService.findAnyById(404L)).thenReturn(null);
+        mvc.perform(post("/api/agent/tools/get_trace")
+                        .header("X-Incident-Id", "404")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"order-service\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

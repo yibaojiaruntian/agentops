@@ -39,14 +39,6 @@ public class ConnectorBootstrap {
         } catch (Exception e) {
             log.warn("内置连接器清单同步失败（数据库可能未初始化）: {}", e.getMessage());
         }
-        // 把连接器表中保存的配置下发到适配器，使 UI 编辑的配置立即生效
-        try {
-            connectorService.list(com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID).forEach(view -> {
-                var connector = connectorService.require(view.getId(), com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID);
-                connectorService.applyConfigToAdapter(connector);
-            });
-        } catch (Exception e) {
-            log.warn("连接器配置下发失败: {}", e.getMessage());
-        }
+        // 适配器无状态：配置在每次查询时按组织从 connector 表解析，启动时无需下发
     }
 }

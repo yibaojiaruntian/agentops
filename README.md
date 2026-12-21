@@ -12,7 +12,7 @@
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
 | `infra` | 基础设施说明与数据库初始化脚本（`infra/db/init.sql`，MySQL 8 用本机服务，不走 Docker） |
 | `infra/db/seed` | 真实历史诊断产物种子（生成脚本 + 幂等导入脚本 + 产物 JSON），详见下文「种子数据」 |
-| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `DiagnosisReport` / `DiagnosisStep` / `Evidence` / `Notification` / `TopologyVersion` / `TopologyNode` / `TopologyEdge` / `TopologySyncState`） |
+| `apps/console/src/main/resources/mapper/` | MyBatis Mapper XML（`Incident` / `Alert` / `DiagnosisTask` / `User` / `Connector` / `ConnectorRoute` / `DiagnosisReport` / `DiagnosisStep` / `Evidence` / `Notification` / `TopologyVersion` / `TopologyNode` / `TopologyEdge` / `TopologySyncState`） |
 | `openspec` | OpenSpec 规格与 change（`openspec/changes/`） |
 
 ## 本机前置
@@ -49,7 +49,7 @@ $sql = 'D:/graduation thesis/agentops/infra/db/init.sql' -replace '\\', '/'
 
 > **不要用 `Get-Content ... | mysql` 导入 SQL。** Windows PowerShell 5.1 的 `$OutputEncoding` 默认是 ASCII，管道传给原生程序时所有非 ASCII 字符会被替换成 `?`，中文会静默变成问号（曾经真实发生过）。一律用 mysql 客户端的 `source` 指令直接读文件；`source` 的路径必须用**正斜杠**，反斜杠会被客户端当转义符。
 
-建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `evidence` / `diagnosis_report` / `diagnosis_step` / `notification` / `topology_version` / `topology_node` / `topology_edge` / `topology_sync_state`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
+建表：`user` / `incident` / `alert` / `diagnosis_task` / `connector` / `connector_route` / `evidence` / `diagnosis_report` / `diagnosis_step` / `notification` / `topology_version` / `topology_node` / `topology_edge` / `topology_sync_state`。MyBatis 侧不自动建表，Mapper XML 与表结构的偏差会在集成测试中直接暴露（测试用 H2 schema：`apps/console/src/test/resources/schema-h2.sql`）。
 
 ## 配置
 
@@ -147,7 +147,7 @@ npm run dev
 - 路由语义：
   - 显式路由（如 `ssh-log`、`logfile`、`log-trace`）只调用指定适配器；失败返回可读 `error`，**不静默换源、不回退 Mock**。
   - `auto` 按 `priority()` 优先尝试真实适配器，全部失败返回真实错误；只有该能力**没有任何真实适配器**时才使用 Mock 并标 `mock=true`。
-- 运行时切换接口：`GET /api/connectors/routes` 查看当前路由与可选适配器；`PUT /api/connectors/routes` 传 `{"logs.search":"logfile"}` 切换。覆盖保存在内存，重启后回到 `connectors.routes` 默认值。
+- 运行时切换接口：`GET /api/connectors/routes` 查看当前路由与可选适配器；`PUT /api/connectors/routes` 传 `{"logs.search":"logfile"}` 切换。路由按组织持久化到 `connector_route` 表，重启后保持且不同组织互不影响；已有库执行 `infra/db/migrate-connector-route.sql`（幂等）。默认值只在组织首次初始化时从 `connectors.routes` 复制，之后不覆盖用户修改。
 - 可复现演示（控制台与隧道已启动时）：
 
 ```powershell
@@ -155,6 +155,13 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 ```
 
   脚本依次以默认 `ssh-log` 查询、切到 `logfile` 用同一请求查询、再在 `finally` 中恢复 `ssh-log`；两侧返回结构一致（`source/mock/logs/matchCount/truncated`），只有 `source` 与日志时间不同。
+
+### 运行时上下文隔离（connector-runtime-context）
+
+- 适配器无状态：`ConnectorAdapter` 只接收每次调用的不可变 `ConnectorContext`（`orgId / connectorId / adapterType / config` 快照），不再保存 `baseUrl` 等租户可变字段，也不在运行时读取全局 `ProjectConfig`。
+- 按组织解析：`ConnectorService` 每次探测/查询按 `orgId + adapterType` 从 `connector` 表构造上下文；查询中途保存新配置只影响下一次调用，在途请求使用开始时快照。
+- `auto` 只在当前组织已配置的连接器中按真实优先尝试；缺失连接器返回可读错误，不回退其他组织或全局配置；`docker-state` 通过 `ConnectorContextResolver` 读取同组织 Prometheus 配置。
+- 密钥边界：上下文 `toString` 不输出任何配置值，密钥字段显示 `***`；适配器错误消息不回显配置值。
 
 ### 实时日志缺口与边界
 

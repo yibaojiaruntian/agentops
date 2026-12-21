@@ -1,6 +1,5 @@
 package com.ecut.agentops.connector;
 
-import com.ecut.agentops.config.ProjectConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 
@@ -11,7 +10,7 @@ import java.util.Set;
 
 /**
  * 部署历史适配器（docker-deploy）：通过只读 SSH docker inspect 读取容器创建/启动/镜像/重启事实。
- * 不监听 Jenkins；没有构建流水线时不伪造构建记录。
+ * 无状态：SSH 目标只从本次 ConnectorContext 读取。
  */
 @Component
 public class DockerDeployHistoryConnectorAdapter implements ConnectorAdapter {
@@ -19,11 +18,9 @@ public class DockerDeployHistoryConnectorAdapter implements ConnectorAdapter {
     public static final String TYPE = "docker-deploy";
     public static final String PROVIDER = "Docker";
 
-    private final ProjectConfig config;
     private final SshCommandExecutor ssh;
 
-    public DockerDeployHistoryConnectorAdapter(ProjectConfig config, SshCommandExecutor ssh) {
-        this.config = config;
+    public DockerDeployHistoryConnectorAdapter(SshCommandExecutor ssh) {
         this.ssh = ssh;
     }
 
@@ -37,13 +34,13 @@ public class DockerDeployHistoryConnectorAdapter implements ConnectorAdapter {
     @Override public int priority() { return 10; }
 
     @Override
-    public ProbeResult probe() {
+    public ProbeResult probe(ConnectorContext context) {
         long start = System.currentTimeMillis();
+        String target = sshTarget(context);
+        if (target == null) {
+            return ProbeResult.failed("未配置 SSH 目标", 0);
+        }
         try {
-            String target = config.dockerSshTarget();
-            if (target == null || target.isBlank()) {
-                return ProbeResult.failed("未配置 SSH 目标", System.currentTimeMillis() - start);
-            }
             String out = ssh.execute(target, "docker ps -q");
             long elapsed = System.currentTimeMillis() - start;
             return out == null || out.isBlank()
@@ -55,10 +52,13 @@ public class DockerDeployHistoryConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
-    public Query.QueryResult execute(Query.QueryRequest request) {
+    public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             String service = DockerInspectSupport.requireService(request.service());
-            String target = config.dockerSshTarget();
+            String target = sshTarget(context);
+            if (target == null) {
+                return Query.QueryResult.failure(TYPE, false, "未配置 SSH 目标");
+            }
             String output = ssh.execute(target, "docker inspect " + service);
             JsonNode c = DockerInspectSupport.firstContainer(output, service);
             String image = c.path("Config").path("Image").asText("");
@@ -87,5 +87,13 @@ public class DockerDeployHistoryConnectorAdapter implements ConnectorAdapter {
         } catch (Exception e) {
             return Query.QueryResult.failure(TYPE, false, "部署历史查询失败: " + e.getMessage());
         }
+    }
+
+    private static String sshTarget(ConnectorContext context) {
+        if (context == null) {
+            return null;
+        }
+        String target = context.value("sshTarget", "");
+        return target.isBlank() ? null : target.trim();
     }
 }

@@ -46,7 +46,7 @@ public class LogTraceConnectorAdapter implements ConnectorAdapter {
     @Override public int priority() { return 10; }
 
     @Override
-    public ProbeResult probe() {
+    public ProbeResult probe(ConnectorContext context) {
         long start = System.currentTimeMillis();
         Path root = sampleResolver.samplesRoot();
         if (root == null || !Files.isDirectory(root)) {
@@ -61,7 +61,7 @@ public class LogTraceConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
-    public Query.QueryResult execute(Query.QueryRequest request) {
+    public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             SampleResolution resolution = resolveSample(request);
             if (resolution.error != null) {

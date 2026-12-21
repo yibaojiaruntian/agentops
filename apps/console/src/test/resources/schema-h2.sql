@@ -70,6 +70,14 @@ CREATE TABLE IF NOT EXISTS connector (
   CONSTRAINT uk_connector_org_name UNIQUE (org_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS connector_route (
+  org_id       BIGINT      NOT NULL,
+  capability   VARCHAR(64) NOT NULL,
+  adapter_type VARCHAR(64) NOT NULL,
+  updated_at   TIMESTAMP   NOT NULL,
+  PRIMARY KEY (org_id, capability)
+);
+
 CREATE TABLE IF NOT EXISTS evidence (
   id            BIGINT AUTO_INCREMENT PRIMARY KEY,
   incident_id   BIGINT       NOT NULL,
