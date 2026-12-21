@@ -94,6 +94,78 @@ class AuthAndIsolationTest {
                 .andExpect(jsonPath("$.code").value(40401));
     }
 
+    @Test
+    void inviteCreatePreviewRegisterAcceptAndRevoke() throws Exception {
+        String alice = register("alice9");
+        Long aliceOrg = orgOf(alice);
+        var created = mvc.perform(post("/api/orgs/" + aliceOrg + "/invites")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"viewer\",\"expiresInDays\":7}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.code").exists())
+                .andReturn().getResponse().getContentAsString();
+        String code = created.replaceAll("(?s).*?\"code\":\"([^\"]+)\".*", "$1");
+        long inviteId = Long.parseLong(created.replaceAll("(?s).*?\"id\":(\\d+).*", "$1"));
+        mvc.perform(get("/api/invites/" + code))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.valid").value(true))
+                .andExpect(jsonPath("$.data.role").value("viewer"));
+        String carol = registerWithInvite("carol9", code);
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + carol))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentOrg.id").value(aliceOrg))
+                .andExpect(jsonPath("$.data.currentOrg.role").value("viewer"))
+                .andExpect(jsonPath("$.data.orgs.length()").value(1));
+        mvc.perform(post("/api/incidents")
+                        .header("Authorization", "Bearer " + carol)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"t\",\"serviceName\":\"product-service\",\"severity\":\"medium\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/invites/" + code + "/accept"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/orgs/" + aliceOrg + "/invites/" + inviteId)
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/invites/" + code))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.valid").value(false));
+    }
+
+    @Test
+    void viewerCannotManageInvites() throws Exception {
+        String alice = register("alice10");
+        Long aliceOrg = orgOf(alice);
+        String bob = register("bob10");
+        mvc.perform(post("/api/orgs/" + aliceOrg + "/members")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"bob10\",\"role\":\"viewer\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/orgs/" + aliceOrg + "/invites")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"viewer\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+    }
+
+    private String registerWithInvite(String username, String code) throws Exception {
+        var res = mvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"password123\",\"inviteCode\":\"" + code + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn().getResponse().getContentAsString();
+        return res.replaceAll("(?s).*?\"token\":\"([^\"]+)\".*", "$1");
+    }
+
     private Long orgOf(String token) throws Exception {
         String body = mvc.perform(get("/api/auth/me")
                         .header("Authorization", "Bearer " + token))

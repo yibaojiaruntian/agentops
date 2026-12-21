@@ -1,7 +1,7 @@
 # organization-auth Specification
 
 ## Purpose
-TBD - created by archiving change organization-auth. Update Purpose after archive.
+定义 AgentOps 控制面的用户认证、组织与成员、三级角色权限、组织隔离与基础资源限制的接口与页面契约，作为多成员协作与数据隔离的规范基线。
 
 ## Requirements
 

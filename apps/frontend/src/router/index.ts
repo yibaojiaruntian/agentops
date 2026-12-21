@@ -5,6 +5,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue'), meta: { title: '登录', public: true } },
+    { path: '/join', name: 'join', component: () => import('@/pages/JoinPage.vue'), meta: { title: '加入组织', public: true } },
     { path: '/', redirect: '/incidents' },
     { path: '/incidents', name: 'incidents', component: () => import('@/pages/IncidentsPage.vue'), meta: { title: '事故列表', requiresAuth: true } },
     { path: '/incidents/:id', name: 'incident-detail', component: () => import('@/pages/IncidentsDetailPage.vue'), meta: { title: '事故详情', requiresAuth: true } },

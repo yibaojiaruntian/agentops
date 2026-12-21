@@ -3,15 +3,18 @@ package com.ecut.agentops.service;
 import com.ecut.agentops.auth.AuthContext;
 import com.ecut.agentops.connector.ConnectorService;
 import com.ecut.agentops.mapper.AuthSessionMapper;
+import com.ecut.agentops.mapper.OrgInviteMapper;
 import com.ecut.agentops.mapper.OrgMemberMapper;
 import com.ecut.agentops.mapper.OrganizationMapper;
 import com.ecut.agentops.mapper.UserMapper;
 import com.ecut.agentops.model.AuthSession;
+import com.ecut.agentops.model.OrgInvite;
 import com.ecut.agentops.model.OrgMember;
 import com.ecut.agentops.model.Organization;
 import com.ecut.agentops.model.User;
 import com.ecut.agentops.web.BusinessException;
 import com.ecut.agentops.web.ErrorCode;
+import com.ecut.agentops.web.NotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +53,7 @@ public class AuthService {
     private final OrganizationMapper orgMapper;
     private final OrgMemberMapper memberMapper;
     private final AuthSessionMapper sessionMapper;
+    private final OrgInviteMapper inviteMapper;
     private final ConnectorService connectorService;
     private final ManagedTopologyService topologyService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
@@ -60,14 +64,20 @@ public class AuthService {
                        OrganizationMapper orgMapper,
                        OrgMemberMapper memberMapper,
                        AuthSessionMapper sessionMapper,
+                       OrgInviteMapper inviteMapper,
                        ConnectorService connectorService,
                        ManagedTopologyService topologyService) {
         this.userMapper = userMapper;
         this.orgMapper = orgMapper;
         this.memberMapper = memberMapper;
         this.sessionMapper = sessionMapper;
+        this.inviteMapper = inviteMapper;
         this.connectorService = connectorService;
         this.topologyService = topologyService;
+    }
+
+    /** 注册时解析到的有效邀请。 */
+    private record ResolvedInvite(Long inviteId, Organization org, String role) {
     }
 
     /** 认证失败（未登录/会话失效/非组织成员）。 */
@@ -92,8 +102,12 @@ public class AuthService {
     public record OrgView(Long id, String name, String slug, String role, boolean owner) {
     }
 
-    /** 注册请求。 */
-    public record RegisterCommand(String username, String password, String displayName, String email) {
+    /** 注册请求：inviteCode 存在时加入邀请所属组织，否则创建自己的组织。 */
+    public record RegisterCommand(String username, String password, String displayName, String email,
+                                  String inviteCode, String orgName) {
+        public RegisterCommand(String username, String password, String displayName, String email) {
+            this(username, password, displayName, email, null, null);
+        }
     }
 
     /** 登录结果。 */
@@ -119,6 +133,11 @@ public class AuthService {
         }
         LocalDateTime now = LocalDateTime.now();
         boolean firstUser = userMapper.count() == 0;
+        // 先校验邀请码：无效时直接拒绝，不创建用户
+        ResolvedInvite resolvedInvite = null;
+        if (cmd.inviteCode() != null && !cmd.inviteCode().isBlank()) {
+            resolvedInvite = resolveInviteForRegister(cmd.inviteCode());
+        }
         User user = new User();
         user.setUsername(username);
         user.setPasswordHash(encoder.encode(cmd.password()));
@@ -129,14 +148,27 @@ public class AuthService {
         userMapper.insert(user);
 
         Organization org;
-        if (firstUser) {
+        String joinedRole;
+        if (resolvedInvite != null) {
+            // 带邀请码：以邀请角色加入目标组织，不创建个人组织
+            org = resolvedInvite.org();
+            joinedRole = resolvedInvite.role();
+            addMember(org.getId(), user.getId(), joinedRole, now);
+            incrementInviteUsed(resolvedInvite.inviteId());
+            ensureOrgInitialized(org.getId());
+        } else if (firstUser) {
             // 首个用户加入默认组织（承接历史数据），并确保默认组织存在
             org = ensureDefaultOrg(user.getId());
+            joinedRole = ROLE_ADMIN;
             addMember(org.getId(), user.getId(), ROLE_ADMIN, now);
             ensureOrgInitialized(org.getId());
         } else {
-            org = createOrganization(username + " 的个人空间", "u" + user.getId(), user.getId(), now);
+            String orgName = cmd.orgName() == null || cmd.orgName().isBlank()
+                    ? username + " 的组织" : cmd.orgName().trim();
+            org = createOrganization(orgName, "u" + user.getId(), user.getId(), now);
+            joinedRole = ROLE_ADMIN;
             addMember(org.getId(), user.getId(), ROLE_ADMIN, now);
+            ensureOrgInitialized(org.getId());
         }
         return issueSession(user, org.getId(), now);
     }
@@ -303,6 +335,44 @@ public class AuthService {
     public void ensureOrgInitialized(Long orgId) {
         connectorService.syncBuiltins(orgId);
         topologyService.ensureSeed(orgId);
+    }
+
+    /** 注册时解析邀请码：不存在/过期/撤销/次数耗尽抛可读错误。 */
+    private ResolvedInvite resolveInviteForRegister(String code) {
+        OrgInvite invite = inviteMapper.selectByCodeHash(sha256(code.trim().toUpperCase()));
+        if (invite == null) {
+            throw new NotFoundException("邀请码不存在或已失效");
+        }
+        Organization org = orgMapper.selectById(invite.getOrgId());
+        if (org == null) {
+            throw new NotFoundException("邀请码不存在或已失效");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        boolean expired = invite.getExpiresAt() == null || invite.getExpiresAt().isBefore(now);
+        boolean revoked = invite.getRevokedAt() != null;
+        int max = invite.getMaxUses() == null ? 0 : invite.getMaxUses();
+        int used = invite.getUsedCount() == null ? 0 : invite.getUsedCount();
+        if (expired || revoked || (max > 0 && used >= max)) {
+            throw new BusinessException(ErrorCode.VALIDATION_BAD_REQUEST, "邀请已过期、已撤销或已失效");
+        }
+        return new ResolvedInvite(invite.getId(), org, invite.getRole());
+    }
+
+    private void incrementInviteUsed(Long inviteId) {
+        if (inviteId != null) {
+            inviteMapper.incrementUsed(inviteId);
+        }
+    }
+
+    /** 把指定 token 对应会话的当前组织切换到目标组织（接受邀请后调用）。 */
+    public void switchSessionOrg(String token, Long orgId) {
+        if (token == null || token.isBlank() || orgId == null) {
+            return;
+        }
+        AuthSession session = sessionMapper.selectByTokenHash(sha256(token.trim()));
+        if (session != null) {
+            sessionMapper.updateCurrentOrg(session.getId(), orgId);
+        }
     }
 
     private LoginResult issueSession(User user, Long orgId, LocalDateTime now) {

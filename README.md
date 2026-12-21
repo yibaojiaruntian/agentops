@@ -459,7 +459,8 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`managed-service-topology`（受管服务拓扑版本/节点/边/部署同步与管理页，规格发布 `service-topology` 并更新 `incident-forensics`）。
 已完成：`real-datasource-adapters`（调用链/服务状态/部署历史/实时日志真实适配器 + 数据源路由切换，规格更新 `connector-registry` / `datasource-query` / `agent-tool-loop`）。
 已完成：`organization-auth`（用户注册登录、组织与成员、admin/editor/viewer 三级角色、组织隔离与基础配额，规格 `organization-auth`）。
-当前 change：无（下一步 M6）。
+已完成：`org-invitations-onboarding`（组织邀请表与接口、邀请码/邀请链接加入、注册页创建/加入二选一、组织成员页邀请管理、新组织初始化与拓扑懒初始化修复，规格 `org-invitations` 并更新 `organization-auth`）。
+当前 change：无（下一步：首次引导页与连接器空状态引导）。
 
 ## 认证与组织（organization-auth）
 
@@ -469,3 +470,13 @@ openspec archive <name>               # 归档已完成的 change
 - **隔离**：事故、连接器、拓扑版本按 `org_id` 隔离；告警 webhook 归默认组织；Agent 工具网关按 `X-Incident-Id` 对应事故的组织查询连接器。前端请求统一携带 `Authorization: Bearer` 与 `X-Org-Id`。
 - **配额**：`config/project.template.json` 的 `quota.maxConcurrentDiagnosis`（默认 2）与 `quota.dailyBudgetYuan`（默认 5.0）。
 - **数据库迁移**：已有库执行 `infra/db/migrate-auth.sql`（幂等）；新库直接使用 `infra/db/init.sql`。
+
+## 组织邀请与注册加入（org-invitations-onboarding）
+
+- **邀请管理**（admin）：`POST/GET /api/orgs/{orgId}/invites`、`DELETE /api/orgs/{orgId}/invites/{inviteId}`。生成时指定角色（默认 viewer）与有效期（默认 7 天），返回 `AOP-XXXX-XXXX` 邀请码与 `/join?code=xxx` 链接；库中只存邀请码 SHA-256，明文只在创建响应返回一次。
+- **公开预览**：`GET /api/invites/{code}`（白名单放行）只返回组织名、角色、有效期与是否有效，不泄露成员/事故。
+- **接受邀请**：`POST /api/invites/{code}/accept`（需登录）以邀请角色加入（已是成员幂等），并把当前会话组织切到目标组织。
+- **注册**：`POST /api/auth/register` 新增可选 `inviteCode`、`orgName`。带邀请码时不创建个人组织，直接以邀请角色加入；不带时创建自己的组织并初始化内置连接器与拓扑种子。
+- **拓扑修复**：`ManagedTopologyService.currentView()` 改为可写事务，新组织首次打开拓扑不再 500。
+- **前端**：注册页新增「创建新组织 / 加入已有组织」二选一与邀请码预览；新增 `/join` 确认页；组织与成员页新增邀请管理卡片（生成/复制链接/撤销，仅 admin）。
+- **数据库迁移**：已有库执行 `infra/db/migrate-invites.sql`（幂等）。

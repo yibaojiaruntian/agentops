@@ -68,6 +68,10 @@ public class AuthFilter extends OncePerRequestFilter {
     }
 
     private boolean isPublic(String path) {
+        // 邀请预览 GET /api/invites/{code} 公开；接受 POST /api/invites/{code}/accept 需要登录
+        if (path.startsWith("/api/invites/") && !path.endsWith("/accept") && !path.equals("/api/invites")) {
+            return true;
+        }
         for (String prefix : PUBLIC_PREFIXES) {
             if (path.equals(prefix) || path.startsWith(prefix)) {
                 return true;

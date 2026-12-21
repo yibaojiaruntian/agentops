@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api, setAuthSession, type AuthHeaders } from '@/api/client'
-import type { AuthUser, LoginResult, MeResult, OrgRole, OrgView } from '@/types/auth'
+import type { AcceptInviteResult, AuthUser, LoginResult, MeResult, OrgRole, OrgView, RegisterPayload } from '@/types/auth'
 
 const TOKEN_KEY = 'agentops.token'
 const USER_KEY = 'agentops.user'
@@ -25,6 +25,7 @@ export const useAuthStore = defineStore('auth', () => {
   const loaded = ref(false)
 
   const isAuthenticated = computed(() => !!token.value)
+  // 无 currentOrg 时回退 admin：仅用于未登录/测试场景，登录后始终由 currentOrg.role 决定
   const role = computed<OrgRole>(() => currentOrg.value?.role || 'admin')
   const isAdmin = computed(() => role.value === 'admin')
   const canWrite = computed(() => role.value === 'admin' || role.value === 'editor')
@@ -69,9 +70,19 @@ export const useAuthStore = defineStore('auth', () => {
     applyLogin(result)
   }
 
-  async function register(payload: { username: string; password: string; displayName?: string; email?: string }): Promise<void> {
+  async function register(payload: RegisterPayload): Promise<void> {
     const result = await api.auth.register(payload)
     applyLogin(result)
+  }
+
+  /** 接受邀请加入组织并切换当前组织；随后刷新组织列表。 */
+  async function acceptInvite(code: string): Promise<AcceptInviteResult> {
+    const result = await api.auth.acceptInvite(code)
+    await fetchMe()
+    if (result.orgId) {
+      switchOrg(result.orgId)
+    }
+    return result
   }
 
   async function logout(): Promise<void> {
@@ -116,6 +127,6 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     token, user, orgs, currentOrg, loaded,
     isAuthenticated, role, isAdmin, canWrite,
-    login, register, logout, fetchMe, switchOrg, clear, applyLogin
+    login, register, acceptInvite, logout, fetchMe, switchOrg, clear, applyLogin
   }
 })

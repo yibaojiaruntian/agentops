@@ -3,7 +3,8 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { toMessage } from '@/api/client'
+import { api, toMessage } from '@/api/client'
+import type { InvitePreview } from '@/types/auth'
 
 const router = useRouter()
 const route = useRoute()
@@ -15,7 +16,41 @@ const error = ref('')
 const formRef = ref()
 
 const loginForm = reactive({ username: '', password: '' })
-const registerForm = reactive({ username: '', displayName: '', password: '', confirm: '' })
+const registerForm = reactive({
+  username: '',
+  displayName: '',
+  password: '',
+  confirm: '',
+  joinMode: 'create' as 'create' | 'join',
+  orgName: '',
+  inviteCode: ''
+})
+const invitePreview = ref<InvitePreview | null>(null)
+const inviteError = ref('')
+const inviteLoading = ref(false)
+
+async function checkInvite() {
+  inviteError.value = ''
+  invitePreview.value = null
+  const code = registerForm.inviteCode.trim()
+  if (!code) {
+    inviteError.value = '请输入邀请码'
+    return
+  }
+  inviteLoading.value = true
+  try {
+    const preview = await api.auth.previewInvite(code)
+    if (!preview.valid) {
+      inviteError.value = '邀请码已过期或已失效'
+      return
+    }
+    invitePreview.value = preview
+  } catch (e) {
+    inviteError.value = toMessage(e)
+  } finally {
+    inviteLoading.value = false
+  }
+}
 
 const loginRules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -46,7 +81,9 @@ const title = computed(() => (mode.value === 'login' ? '欢迎回来' : '创建�
 const subtitle = computed(() =>
   mode.value === 'login'
     ? '登录后进入智能运维诊断工作台'
-    : '注册即拥有个人组织，自动成为组织管理员'
+    : registerForm.joinMode === 'join'
+      ? '使用管理员提供的邀请码加入已有组织'
+      : '创建自己的组织并自动成为组织管理员'
 )
 
 function redirectTarget(): string {
@@ -66,10 +103,18 @@ async function submit() {
     if (mode.value === 'login') {
       await auth.login(loginForm.username.trim(), loginForm.password)
     } else {
+      const joining = registerForm.joinMode === 'join'
+      if (joining && !registerForm.inviteCode.trim()) {
+        error.value = '请输入邀请码'
+        loading.value = false
+        return
+      }
       await auth.register({
         username: registerForm.username.trim(),
         password: registerForm.password,
-        displayName: registerForm.displayName.trim() || undefined
+        displayName: registerForm.displayName.trim() || undefined,
+        inviteCode: joining ? registerForm.inviteCode.trim() : undefined,
+        orgName: joining ? undefined : registerForm.orgName.trim() || undefined
       })
     }
     ElMessage.success(mode.value === 'login' ? '登录成功' : '注册成功')
@@ -84,7 +129,17 @@ async function submit() {
 function switchMode(next: 'login' | 'register') {
   mode.value = next
   error.value = ''
+  inviteError.value = ''
   formRef.value?.clearValidate?.()
+}
+
+// 支持通过 /login?invite=CODE 预填邀请码并切到注册/加入（组件测试无 router 时跳过）
+const inviteParam = route?.query?.invite
+if (typeof inviteParam === 'string' && inviteParam.trim()) {
+  registerForm.joinMode = 'join'
+  registerForm.inviteCode = inviteParam.trim()
+  mode.value = 'register'
+  void checkInvite()
 }
 </script>
 
@@ -223,6 +278,50 @@ function switchMode(next: 'login' | 'register') {
             class="auth-form"
             @submit.prevent="submit"
           >
+            <div class="join-mode-switch">
+              <button
+                type="button"
+                class="join-mode-btn"
+                :class="{ active: registerForm.joinMode === 'create' }"
+                @click="registerForm.joinMode = 'create'"
+              >
+                创建新组织
+              </button>
+              <button
+                type="button"
+                class="join-mode-btn"
+                :class="{ active: registerForm.joinMode === 'join' }"
+                @click="registerForm.joinMode = 'join'"
+              >
+                加入已有组织
+              </button>
+            </div>
+
+            <el-form-item v-if="registerForm.joinMode === 'join'" label="邀请码" prop="inviteCode">
+              <div class="invite-row">
+                <el-input
+                  v-model="registerForm.inviteCode"
+                  size="large"
+                  placeholder="例如 AOP-7F3K-92QD"
+                  @keyup.enter="checkInvite"
+                />
+                <el-button :loading="inviteLoading" @click="checkInvite">验证</el-button>
+              </div>
+              <div v-if="inviteError" class="invite-error">{{ inviteError }}</div>
+              <div v-if="invitePreview" class="invite-preview">
+                <div class="invite-preview-name">{{ invitePreview.orgName }}</div>
+                <div class="invite-preview-role">以 {{ invitePreview.role }} 加入</div>
+              </div>
+            </el-form-item>
+
+            <el-form-item v-if="registerForm.joinMode === 'create'" label="组织名称（可选）" prop="orgName">
+              <el-input
+                v-model="registerForm.orgName"
+                size="large"
+                placeholder="例如：运维一组；留空则使用「用户名 的组织」"
+              />
+            </el-form-item>
+
             <el-form-item label="用户名" prop="username">
               <el-input
                 v-model="registerForm.username"
@@ -582,6 +681,63 @@ function switchMode(next: 'login' | 'register') {
 }
 .submit-btn:hover {
   background: linear-gradient(135deg, #4cc9fb, #7c7ff5);
+}
+.join-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.join-mode-btn {
+  padding: 9px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  background: rgba(7, 13, 24, 0.4);
+  color: #8498b1;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.18s;
+}
+.join-mode-btn.active {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.1);
+  color: #eaf3ff;
+}
+.invite-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.invite-row .el-input {
+  flex: 1;
+}
+.invite-error {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #fca5a5;
+}
+.invite-preview {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  background: rgba(16, 27, 43, 0.8);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.invite-preview-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #eaf3ff;
+}
+.invite-preview-role {
+  font-size: 11.5px;
+  color: #93c5fd;
+  white-space: nowrap;
 }
 .form-switch {
   margin-top: 20px;

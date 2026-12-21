@@ -29,7 +29,8 @@ public class AuthController {
         this.orgService = orgService;
     }
 
-    public record RegisterRequest(String username, String password, String displayName, String email) {
+    public record RegisterRequest(String username, String password, String displayName, String email,
+                                  String inviteCode, String orgName) {
     }
 
     public record LoginRequest(String username, String password) {
@@ -50,7 +51,8 @@ public class AuthController {
             throw new IllegalArgumentException("请求体不能为空");
         }
         AuthService.LoginResult result = authService.register(new AuthService.RegisterCommand(
-                req.username(), req.password(), req.displayName(), req.email()));
+                req.username(), req.password(), req.displayName(), req.email(),
+                req.inviteCode(), req.orgName()));
         return ApiResponse.ok(loginView(result));
     }
 

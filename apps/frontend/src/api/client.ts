@@ -27,6 +27,13 @@ import type {
 import type { NotificationListResult } from '@/types/notification'
 import type { DiagnosisMethod, DiagnosisTaskView } from '@/types/diagnosis'
 import type {
+  AcceptInviteResult,
+  CreatedInviteView,
+  InvitePreview,
+  OrgInviteView,
+  RegisterPayload
+} from '@/types/auth'
+import type {
   TopologyCurrentView,
   TopologySavePayload,
   TopologySyncResult,
@@ -212,7 +219,7 @@ export const api = {
   auth: {
     login: (username: string, password: string) =>
       apiPost<import('@/types/auth').LoginResult>('/api/auth/login', { username, password }),
-    register: (payload: { username: string; password: string; displayName?: string; email?: string }) =>
+    register: (payload: RegisterPayload) =>
       apiPost<import('@/types/auth').LoginResult>('/api/auth/register', payload),
     logout: () => apiPost<{ ok: boolean }>('/api/auth/logout'),
     me: () => apiGet<import('@/types/auth').MeResult>('/api/auth/me'),
@@ -225,7 +232,17 @@ export const api = {
     updateMemberRole: (orgId: number | string, userId: number | string, role: string) =>
       apiPatch<{ userId: number; role: string }>('/api/orgs/' + orgId + '/members/' + userId, { role }),
     removeMember: (orgId: number | string, userId: number | string) =>
-      apiDelete<{ ok: boolean }>('/api/orgs/' + orgId + '/members/' + userId)
+      apiDelete<{ ok: boolean }>('/api/orgs/' + orgId + '/members/' + userId),
+    invites: (orgId: number | string) =>
+      apiGet<OrgInviteView[]>('/api/orgs/' + orgId + '/invites'),
+    createInvite: (orgId: number | string, role: string, expiresInDays: number) =>
+      apiPost<CreatedInviteView>('/api/orgs/' + orgId + '/invites', { role, expiresInDays }),
+    revokeInvite: (orgId: number | string, inviteId: number | string) =>
+      apiDelete<{ ok: boolean }>('/api/orgs/' + orgId + '/invites/' + inviteId),
+    previewInvite: (code: string) =>
+      apiGet<InvitePreview>('/api/invites/' + encodeURIComponent(code.trim())),
+    acceptInvite: (code: string) =>
+      apiPost<AcceptInviteResult>('/api/invites/' + encodeURIComponent(code.trim()) + '/accept')
   },
   webhook: {
     alertmanager: (payload: unknown) => apiPost<WebhookAck>('/api/webhook/alertmanager', payload)

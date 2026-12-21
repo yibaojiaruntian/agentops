@@ -152,8 +152,8 @@ public class ManagedTopologyService {
         return load(latest);
     }
 
-    /** 当前最新拓扑视图。 */
-    @Transactional(readOnly = true)
+    /** 当前最新拓扑视图；无版本时在可写事务中懒初始化种子。 */
+    @Transactional
     public VersionView currentView() {
         return VersionView.of(current());
     }

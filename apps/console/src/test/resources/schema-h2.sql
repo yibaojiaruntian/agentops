@@ -203,3 +203,17 @@ CREATE TABLE IF NOT EXISTS auth_session (
   revoked_at     TIMESTAMP,
   CONSTRAINT uk_auth_session_token UNIQUE (token_hash)
 );
+
+CREATE TABLE IF NOT EXISTS org_invite (
+  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+  org_id     BIGINT      NOT NULL,
+  code_hash  CHAR(64)    NOT NULL,
+  role       VARCHAR(16) NOT NULL DEFAULT 'viewer',
+  created_by BIGINT      NOT NULL,
+  expires_at TIMESTAMP   NOT NULL,
+  max_uses   INT         NOT NULL DEFAULT 0,
+  used_count INT         NOT NULL DEFAULT 0,
+  revoked_at TIMESTAMP,
+  created_at TIMESTAMP   NOT NULL,
+  CONSTRAINT uk_org_invite_code UNIQUE (code_hash)
+);
