@@ -32,7 +32,7 @@
 - **THEN** 返回 40301 或 40401，不返回该组织数据
 
 ### Requirement: 组织与成员管理
-系统 SHALL 维护组织与组织成员关系，成员角色 MUST 为 `admin`、`editor`、`viewer` 之一；用户注册 MUST 自动创建个人组织并成为 admin；系统首次注册用户 MUST 加入默认组织并成为 admin 以承接已有数据；组织 admin MUST 能按用户名添加成员、修改成员角色、移除成员；系统 MUST NOT 允许降级或移除组织的最后一个 admin；非 admin MUST NOT 管理成员。
+系统 SHALL 维护组织与组织成员关系，成员角色 MUST 为 `admin`、`editor`、`viewer` 之一；用户注册 MUST 在未携带邀请码时创建自己的组织并成为 admin（首个注册用户 MUST 加入默认组织并成为 admin 以承接已有数据），携带有效邀请码时 MUST 以邀请角色加入邀请所属组织而不创建个人组织；组织 admin MUST 能按用户名添加成员、修改成员角色、移除成员；系统 MUST NOT 允许降级或移除组织的最后一个 admin；非 admin MUST NOT 管理成员。
 
 #### Scenario: 添加成员与改角色
 - **WHEN** 组织 admin 将已注册用户添加为 editor
@@ -45,6 +45,10 @@
 #### Scenario: 普通成员无权管理成员
 - **WHEN** editor 或 viewer 调用成员管理接口
 - **THEN** 返回 40301 无权限
+
+#### Scenario: 用邀请码注册加入已有组织
+- **WHEN** 新用户提交有效 viewer 邀请码注册
+- **THEN** 直接成为该组织 viewer，不创建个人组织
 
 ### Requirement: 组织内角色权限
 系统 SHALL 按组织内角色控制操作：viewer MUST 只能读取；editor MUST 能创建/编辑事故、提交诊断、人工复核、编辑拓扑与查询数据，但 MUST NOT 管理成员、修改连接器配置、回滚拓扑；admin MUST 拥有 editor 全部权限并可管理成员、组织、连接器配置/连接/断开与拓扑回滚。
