@@ -126,7 +126,7 @@ describe('IncidentsPage 事故列表', () => {
     )
 
     const { wrapper } = await mountPage()
-    expect(wrapper.find('.el-alert').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('后端不可用')
     expect(wrapper.text()).toContain('重试')
     wrapper.unmount()
@@ -152,6 +152,79 @@ describe('IncidentsPage 事故列表', () => {
       json: async () => ({ code: 0, message: 'ok', data: { total: 0, groups: {} } })
     })
     await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('顶部统计带的数量与分组一致', async () => {
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        total: 3,
+        groups: {
+          NEW: [incident(1, '订单超时告警', 'NEW'), incident(2, '网关延迟', 'NEW')],
+          TRIAGED: [],
+          INVESTIGATING: [incident(3, '支付诊断中', 'INVESTIGATING', 'medium')],
+          COMPLETED: [],
+          FAILED: []
+        }
+      }
+    })
+
+    const { wrapper } = await mountPage()
+    const stats = wrapper.find('[data-testid="queue-stats"]')
+    expect(stats.exists()).toBe(true)
+    const values = stats.findAll('.stat .v').map((v) => v.text())
+    // 待诊断 2、诊断中 1、已完成 0、今日新增 0（样本日期不在今天）、事故总数 3
+    expect(values[0]).toBe('2')
+    expect(values[1]).toBe('1')
+    expect(values[2]).toBe('0')
+    expect(values[4]).toBe('3')
+    wrapper.unmount()
+  })
+
+  it('行卡带严重级别条，诊断中的行显示轮次进度', async () => {
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        total: 2,
+        groups: {
+          NEW: [incident(1, '订单超时告警', 'NEW', 'high')],
+          TRIAGED: [],
+          INVESTIGATING: [incident(2, '支付链路诊断中', 'INVESTIGATING', 'medium')],
+          COMPLETED: [],
+          FAILED: []
+        }
+      }
+    })
+
+    const { wrapper } = await mountPage()
+    expect(wrapper.find('.row-card.high').exists()).toBe(true)
+    expect(wrapper.find('.row-card.med').exists()).toBe(true)
+    // 只有诊断中的那一行有轮次进度
+    const progress = wrapper.findAll('.progress')
+    expect(progress.length).toBe(1)
+    expect(progress[0]!.findAll('i').length).toBe(5)
+    wrapper.unmount()
+  })
+
+  it('行卡可用键盘进入详情', async () => {
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        total: 1,
+        groups: { NEW: [incident(7, '键盘可达', 'NEW')], TRIAGED: [], INVESTIGATING: [], COMPLETED: [], FAILED: [] }
+      }
+    })
+
+    const { wrapper, router } = await mountPage()
+    const row = wrapper.find('.row-card')
+    expect(row.attributes('role')).toBe(undefined)
+    await row.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/incidents/7')
     wrapper.unmount()
   })
 
@@ -182,10 +255,13 @@ describe('IncidentsPage 事故列表', () => {
     const fn = mockFetch({ code: 0, message: 'ok', data: { total: 0, groups: {} } })
     const { wrapper } = await mountPage()
 
-    const select = wrapper.find('.el-select')
-    await select.trigger('click')
+    const investigating = wrapper.findAll('.seg-item').find((b) => b.text() === '诊断中')
+    expect(investigating).toBeTruthy()
+    await investigating!.trigger('click')
     await flushPromises()
 
+    const input = wrapper.find('.search input')
+    await input.setValue('order-service')
     const queryBtn = wrapper.findAll('button').find((b) => b.text() === '查询')
     expect(queryBtn).toBeTruthy()
     await queryBtn!.trigger('click')
@@ -193,6 +269,8 @@ describe('IncidentsPage 事故列表', () => {
 
     const url = String(fn.mock.calls[fn.mock.calls.length - 1]![0])
     expect(url).toContain('/api/incidents')
+    expect(url).toContain('status=INVESTIGATING')
+    expect(url).toContain('service=order-service')
     wrapper.unmount()
   })
 })

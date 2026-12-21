@@ -3,11 +3,22 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, setUnauthorizedHandler, type HealthData } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import {
+  useThemeStore,
+  ACCENTS,
+  ACCENT_LABELS,
+  ACCENT_SWATCHES,
+  THEMES,
+  THEME_LABELS,
+  type AccentName,
+  type ThemeMode
+} from '@/stores/theme'
 import { ROLE_LABELS, type OrgRole } from '@/types/auth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const theme = useThemeStore()
 const health = ref<HealthData | null>(null)
 const healthError = ref('')
 
@@ -27,6 +38,17 @@ const nav = computed(() => {
 const title = computed(() => (route.meta.title as string) || 'AgentOps')
 const isPublicPage = computed(() => route.meta.public === true)
 
+const themeOptions = THEMES.map((t) => ({ value: t, label: THEME_LABELS[t] }))
+const accentOptions = ACCENTS.map((a) => ({ value: a, label: ACCENT_LABELS[a], swatch: ACCENT_SWATCHES[a] }))
+
+function onThemeChange(next: ThemeMode) {
+  theme.setTheme(next)
+}
+
+function onAccentChange(next: AccentName) {
+  theme.setAccent(next)
+}
+
 async function refreshHealth() {
   healthError.value = ''
   try {
@@ -38,7 +60,6 @@ async function refreshHealth() {
 
 async function onOrgChange(orgId: number) {
   auth.switchOrg(orgId)
-  // 切换组织后刷新当前页面数据
   if (route.name && route.fullPath) {
     await router.replace({ path: route.path, query: route.query, force: true }).catch(() => undefined)
   }
@@ -51,6 +72,7 @@ async function onLogout() {
 }
 
 onMounted(() => {
+  theme.init()
   setUnauthorizedHandler(() => {
     auth.clear()
     if (route.name !== 'login') {
@@ -78,7 +100,7 @@ watch(() => route.fullPath, () => {
         <div class="brand-icon">A</div>
         <div>
           <div class="brand-name">AgentOps</div>
-          <div class="brand-sub">智能运维诊断系统</div>
+          <div class="brand-sub">运维工作台</div>
         </div>
       </div>
       <nav class="nav">
@@ -94,6 +116,32 @@ watch(() => route.fullPath, () => {
       <header class="topbar">
         <h1>{{ title }}</h1>
         <div class="topbar-right">
+          <div class="theme-switch" role="group" aria-label="页面配色">
+            <div class="theme-seg">
+              <button
+                v-for="opt in themeOptions"
+                :key="opt.value"
+                type="button"
+                :class="{ 'is-on': theme.theme === opt.value }"
+                :aria-pressed="theme.theme === opt.value"
+                @click="onThemeChange(opt.value)"
+              >{{ opt.label }}</button>
+            </div>
+            <div class="theme-swatches">
+              <button
+                v-for="opt in accentOptions"
+                :key="opt.value"
+                type="button"
+                class="theme-swatch"
+                :class="{ 'is-on': theme.accent === opt.value }"
+                :style="{ '--swatch': opt.swatch }"
+                :title="'强调色：' + opt.label"
+                :aria-label="'强调色：' + opt.label"
+                :aria-pressed="theme.accent === opt.value"
+                @click="onAccentChange(opt.value)"
+              ></button>
+            </div>
+          </div>
           <el-select
             v-if="auth.orgs.length"
             :model-value="auth.currentOrg?.id"
@@ -108,8 +156,8 @@ watch(() => route.fullPath, () => {
             {{ ROLE_LABELS[auth.currentOrg.role as OrgRole] || auth.currentOrg.role }}
           </el-tag>
           <span class="user-name">{{ auth.user?.displayName || auth.user?.username || '' }}</span>
-          <el-button size="small" @click="onLogout">退出</el-button>
-          <el-button size="small" @click="refreshHealth">刷新</el-button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="onLogout">退出</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="refreshHealth">刷新</button>
         </div>
       </header>
       <section class="content">
@@ -121,8 +169,13 @@ watch(() => route.fullPath, () => {
 
 <style scoped>
 .public-shell { min-height: 100vh; }
-.topbar-right { display: flex; align-items: center; gap: 8px; }
-.org-select { width: 160px; }
+.topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.org-select { width: 150px; }
 .role-tag { margin-right: 2px; }
-.user-name { font-size: 12.5px; color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-name { font-size: 12px; color: var(--text-3); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-swatch { width: 15px; height: 15px; }
+@media (max-width: 1100px) {
+  .user-name { display: none; }
+  .org-select { width: 120px; }
+}
 </style>

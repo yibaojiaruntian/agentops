@@ -603,7 +603,7 @@ onMounted(() => {
   padding: 10px 12px;
   border: 1px dashed var(--line);
   border-radius: 10px;
-  background: rgba(22, 36, 58, 0.5);
+  background: var(--tint);
 }
 .sync-head {
   display: flex;

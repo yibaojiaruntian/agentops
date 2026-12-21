@@ -613,7 +613,7 @@ onMounted(refresh)
 .card-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .card-title { font-size: 13.5px; font-weight: 650; color: var(--text); word-break: break-word; }
 .card-provider { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.provider-name { font-size: 12px; color: var(--cyan); }
+.provider-name { font-size: 12px; color: var(--accent-ink); }
 .provider-adapter { font-size: 11px; color: var(--muted); }
 .card-desc { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; word-break: break-word; }
 .caps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }

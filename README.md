@@ -8,7 +8,7 @@
 | --- | --- |
 | `apps/console` | Java 控制台后端（Spring Boot 3.3.5 + Java 17 + Maven + MyBatis，端口 8088，包 `com.ecut.agentops`） |
 | `apps/agent` | Python 诊断引擎（FastAPI + Pydantic v2，uv 管理，端口 8000，包 `agentops_agent`） |
-| `apps/frontend` | Vue3 前端工作台（Vue 3.5 + Vite 7 + Pinia + Vue Router 4 + Element Plus 暗色主题，端口 5173） |
+| `apps/frontend` | Vue3 前端工作台（Vue 3.5 + Vite 7 + Pinia + Vue Router 4 + Element Plus，默认暖白主题、可切暗色，端口 5173） |
 | `config` | 配置模板 `project.template.json`（入库，无密钥）与本机配置 `user.project.json`（git 忽略，含密码） |
 | `infra` | 基础设施说明与数据库初始化脚本（`infra/db/init.sql`，MySQL 8 用本机服务，不走 Docker） |
 | `infra/db/seed` | 真实历史诊断产物种子（生成脚本 + 幂等导入脚本 + 产物 JSON），详见下文「种子数据」 |
@@ -92,6 +92,8 @@ npm run dev
 ```
 
 `/api` 由 Vite 代理到 `http://localhost:8088`。浏览器打开 `http://localhost:5173`，左侧导航含「开始使用 / 事故列表 / 服务拓扑 / 连接器 / 通知记录」，壳层底部显示「引擎 可达 / MySQL 已配置」。
+
+顶栏右侧有配色开关：`暖白 / 暗色` 段控 + 4 个强调色色点（赤陶 / 松绿 / 赭石 / 梅紫）。选择写入 `localStorage`（`agentops-theme`、`agentops-accent`），刷新后保持；答辩投影建议暖白。
 
 
 

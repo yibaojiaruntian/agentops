@@ -146,7 +146,7 @@ onMounted(load)
 .step-card.is-ready { border-color: var(--el-color-success-light-5); }
 .step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .step-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 650; color: var(--text); }
-.step-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--cyan); color: #fff; font-size: 11px; font-weight: 700; }
+.step-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
 .step-meta { margin: 10px 0 0; font-size: 12px; color: var(--text); line-height: 1.6; }
 .step-hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
 .step-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }

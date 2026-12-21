@@ -18,6 +18,7 @@ import {
   INCIDENT_STATUS_LABELS,
   type Incident,
   type IncidentSeverity,
+  type IncidentSource,
   type IncidentStatus
 } from '@/types/incident'
 
@@ -49,125 +50,129 @@ let pollBusy = false
 
 function stopPolling() {
   if (pollTimer !== null) {
-    clearTimeout(pollTimer)
-    pollTimer = null
+    clearTimeout(pollTimer);
+    pollTimer = null;
   }
 }
 
 function schedulePoll() {
-  if (pollTimer !== null) return
+  if (pollTimer !== null) return;
   pollTimer = setTimeout(() => {
-    pollTimer = null
-    void pollOnce()
-  }, POLL_INTERVAL_MS)
+    pollTimer = null;
+    void pollOnce();
+  }, POLL_INTERVAL_MS);
 }
 
 async function pollOnce() {
-  if (pollBusy) return
-  pollBusy = true
+  if (pollBusy) return;
+  pollBusy = true;
   try {
-    await store.fetchIncidentDetail(incidentId.value, { silent: true })
-    await forensics.loadForensics(Number(incidentId.value), { silent: true })
-    forensicsError.value = forensics.error
+    await store.fetchIncidentDetail(incidentId.value, { silent: true });
+    await forensics.loadForensics(Number(incidentId.value), { silent: true });
+    forensicsError.value = forensics.error;
     if (store.detail?.status === 'INVESTIGATING') {
-      schedulePoll()
+      schedulePoll();
     }
   } finally {
-    pollBusy = false
+    pollBusy = false;
   }
 }
 
 function startPollingIfNeeded() {
-  if (store.detail?.status === 'INVESTIGATING') schedulePoll()
-  else stopPolling()
+  if (store.detail?.status === 'INVESTIGATING') schedulePoll();
+  else stopPolling();
 }
 
-const severityTagType = (severity: IncidentSeverity) =>
-  severity === 'high' ? 'danger' : severity === 'medium' ? 'warning' : 'primary'
+/* ---------- 展示辅助 ---------- */
+function severityClass(severity: string): string {
+  if (severity === 'high') return 'chip-fail'
+  if (severity === 'medium') return 'chip-run'
+  return 'chip-mute'
+}
 
-const statusTagType = (status: IncidentStatus) =>
-  status === 'COMPLETED'
-    ? 'success'
-    : status === 'FAILED'
-      ? 'danger'
-      : status === 'INVESTIGATING'
-        ? 'warning'
-        : status === 'TRIAGED'
-          ? 'primary'
-          : 'info'
+function statusChipClass(status: IncidentStatus): string {
+  if (status === 'COMPLETED') return 'chip-done'
+  if (status === 'FAILED') return 'chip-fail'
+  if (status === 'INVESTIGATING') return 'chip-run'
+  return 'chip-new'
+}
 
+const severityText = (s: string) => INCIDENT_SEVERITY_LABELS[s as IncidentSeverity] || s
+const statusText = (s: string) => INCIDENT_STATUS_LABELS[s as IncidentStatus] || s
 const sourceText = (source: string) =>
-  INCIDENT_SOURCE_LABELS[source as keyof typeof INCIDENT_SOURCE_LABELS] || source
+  INCIDENT_SOURCE_LABELS[source as IncidentSource] || source
+
+/** 有报告时优先用报告的结论正文，没有才退回事故摘要。 */
+const summaryText = computed(() => incident.value?.summary || forensics.report?.explanation || '')
 
 function backToList() {
-  void router.push('/incidents')
+  void router.push('/incidents');
 }
 
 function onSelectEvidence(id: string) {
-  activeEvidenceId.value = id
+  activeEvidenceId.value = id;
 }
 
 function onReviewSubmitted(updated: Incident) {
   if (updated && store.detail && store.detail.id === updated.id) {
-    store.detail = updated
+    store.detail = updated;
   }
 }
 
 async function startDiagnosis() {
-  if (!incident.value || diagnosing.value || !canDiagnose.value) return
-  diagnosing.value = true
-  diagnoseError.value = ''
+  if (!incident.value || diagnosing.value || !canDiagnose.value) return;
+  diagnosing.value = true;
+  diagnoseError.value = '';
   try {
-    const task = await api.incidents.diagnose(incidentId.value, 'agent')
+    const task = await api.incidents.diagnose(incidentId.value, 'agent');
     if (task?.status === 'FAILED') {
-      diagnoseError.value = task.error || '诊断任务派发失败'
+      diagnoseError.value = task.error || '诊断任务派发失败';
     } else {
-      ElMessage.success('诊断已提交，Agent 正在取证')
+      ElMessage.success('诊断已提交，Agent 正在取证');
     }
-    await store.fetchIncidentDetail(incidentId.value, { silent: true })
-    await forensics.loadForensics(Number(incidentId.value), { silent: true })
-    forensicsError.value = forensics.error
-    startPollingIfNeeded()
+    await store.fetchIncidentDetail(incidentId.value, { silent: true });
+    await forensics.loadForensics(Number(incidentId.value), { silent: true });
+    forensicsError.value = forensics.error;
+    startPollingIfNeeded();
   } catch (e) {
-    diagnoseError.value = toMessage(e)
+    diagnoseError.value = toMessage(e);
   } finally {
-    diagnosing.value = false
+    diagnosing.value = false;
   }
 }
 
 async function load() {
-  if (!incidentId.value) return
-  stopPolling()
-  diagnoseError.value = ''
-  forensicsError.value = ''
-  activeEvidenceId.value = null
-  await store.fetchIncidentDetail(incidentId.value)
-  await forensics.loadForensics(Number(incidentId.value))
-  forensicsError.value = forensics.error
-  startPollingIfNeeded()
+  if (!incidentId.value) return;
+  stopPolling();
+  diagnoseError.value = '';
+  forensicsError.value = '';
+  activeEvidenceId.value = null;
+  await store.fetchIncidentDetail(incidentId.value);
+  await forensics.loadForensics(Number(incidentId.value));
+  forensicsError.value = forensics.error;
+  startPollingIfNeeded();
 }
 
 watch(
   () => incident.value?.status,
   (status) => {
-    if (status === 'INVESTIGATING') schedulePoll()
-    else stopPolling()
+    if (status === 'INVESTIGATING') schedulePoll();
+    else stopPolling();
   }
 )
 
-onMounted(load)
+onMounted(load);
 watch(incidentId, () => {
-  diagnoseError.value = ''
-  void load()
-})
-onUnmounted(stopPolling)
+  diagnoseError.value = '';
+  void load();
+});
+onUnmounted(stopPolling);
 </script>
 
 <template>
   <div class="detail-page">
     <el-alert
       v-if="store.detailError"
-      class="mb-12"
       type="error"
       show-icon
       :closable="false"
@@ -185,43 +190,44 @@ onUnmounted(stopPolling)
     <el-skeleton v-else-if="store.detailLoading" :rows="8" animated />
 
     <template v-else-if="incident">
-      <div class="head">
-        <div class="head-main">
-          <div class="head-title-row">
-            <h2 class="head-title">{{ incident.title }}</h2>
-            <el-tag size="small" :type="severityTagType(incident.severity)">
-              {{ INCIDENT_SEVERITY_LABELS[incident.severity] || incident.severity }}
-            </el-tag>
-            <el-tag size="small" effect="dark" :type="statusTagType(incident.status)">
-              {{ INCIDENT_STATUS_LABELS[incident.status] || incident.status }}
-            </el-tag>
+      <button type="button" class="back" @click="backToList">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+        返回事故列表
+      </button>
+
+      <div class="head-card" data-testid="incident-head">
+        <div class="h-main">
+          <div class="h-tags">
+            <span class="chip" :class="severityClass(incident.severity)">{{ severityText(incident.severity) }}</span>
+            <span class="chip" :class="statusChipClass(incident.status)">
+              <span class="chip-dot"></span>{{ statusText(incident.status) }}
+            </span>
+            <span class="chip chip-mute">{{ sourceText(incident.source) }}</span>
           </div>
-          <div class="head-meta">
-            <span>来源：{{ sourceText(incident.source) }}</span>
-            <span>影响服务：{{ incident.serviceName }}</span>
-            <span>开始时间：{{ incident.startedAt }}</span>
-            <span v-if="incident.resolvedAt">恢复时间：{{ incident.resolvedAt }}</span>
+          <h1>{{ incident.title }}</h1>
+          <div class="h-meta">
+            <span>影响服务 <b class="mono">{{ incident.serviceName }}</b></span>
+            <span>开始时间 <b>{{ incident.startedAt }}</b></span>
+            <span v-if="incident.resolvedAt">恢复时间 <b>{{ incident.resolvedAt }}</b></span>
           </div>
         </div>
-        <div class="head-actions">
-          <el-button :disabled="!auth.canWrite"
+        <div class="h-actions">
+          <button
             v-if="canDiagnose"
-            type="primary"
-            :loading="diagnosing"
+            type="button"
+            class="btn btn-accent btn-sm"
+            :disabled="!auth.canWrite || diagnosing"
             @click="startDiagnosis"
           >
-            {{ auth.canWrite ? '开始诊断' : '只读成员无法发起诊断' }}
-          </el-button>
-          <el-button v-else-if="isInvestigating" type="primary" loading disabled>
-            诊断中…
-          </el-button>
-          <el-button @click="backToList">返回列表</el-button>
+            {{ !auth.canWrite ? '只读成员无法发起诊断' : diagnosing ? '提交中…' : '开始诊断' }}
+          </button>
+          <button v-else-if="isInvestigating" type="button" class="btn btn-sm" disabled>诊断中…</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="backToList">返回列表</button>
         </div>
       </div>
 
       <el-alert
         v-if="diagnoseError"
-        class="mb-12"
         type="error"
         show-icon
         :closable="false"
@@ -231,7 +237,6 @@ onUnmounted(stopPolling)
 
       <el-alert
         v-if="isInvestigating"
-        class="mb-12"
         type="info"
         show-icon
         :closable="false"
@@ -240,7 +245,6 @@ onUnmounted(stopPolling)
 
       <el-alert
         v-if="forensicsError"
-        class="mb-12"
         type="warning"
         show-icon
         :closable="false"
@@ -254,44 +258,54 @@ onUnmounted(stopPolling)
         </template>
       </el-alert>
 
-      <!-- 页内两栏：左侧取证（拓扑 + 漏斗），右侧结论（报告 + 证据账本 + 进度） -->
-      <div class="workbench">
-        <div class="col-left">
+      <!-- 左栏：服务拓扑 → 告警漏斗 → 证据账本；右栏：摘要 → 结论 → 步骤 → 复核 -->
+      <div class="detail-grid">
+        <div class="col">
           <TopologyPanel :topology="forensics.topology" />
           <FunnelPanel :funnel="forensics.funnel" :has-report="forensics.hasReport" />
+          <EvidenceLedger
+            :evidence="forensics.evidence"
+            :report="forensics.report"
+            :highlight-id="activeEvidenceId"
+          />
         </div>
 
-        <div class="col-right">
-          <div v-if="forensics.loading" class="panel forensics-loading">
+        <div class="col">
+          <div v-if="forensics.loading" class="panel">
             <div class="panel-body">
-              <div class="loading-hint">正在加载取证数据…</div>
+              <div class="empty">正在加载取证数据…</div>
               <el-skeleton :rows="2" animated />
             </div>
           </div>
 
-          <el-card shadow="never" class="card">
-            <template #header>
-              <div class="card-head">Current Summary</div>
-            </template>
-            <p v-if="incident.summary" class="summary">{{ incident.summary }}</p>
-            <p v-else-if="forensics.report" class="summary">{{ forensics.report.explanation }}</p>
-            <p v-else class="summary-empty">暂无摘要，完成诊断后将在此展示当前结论。</p>
-            <el-descriptions
-              v-if="incident.rootCause || incident.nextSteps"
-              :column="1"
-              size="small"
-              class="mt-12"
-            >
-              <el-descriptions-item v-if="incident.rootCause" label="根因">
-                {{ incident.rootCause }}
-              </el-descriptions-item>
-              <el-descriptions-item v-if="incident.nextSteps" label="处置建议">
-                {{ incident.nextSteps }}
-              </el-descriptions-item>
-            </el-descriptions>
-          </el-card>
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v12H4z" /><path d="M8 9h8M8 13h5" /></svg>
+                当前摘要
+              </h2>
+            </div>
+            <div class="panel-body">
+              <p v-if="summaryText" class="summary-text">{{ summaryText }}</p>
+              <p v-else class="summary-empty">暂无摘要，完成诊断后将在此展示当前结论。</p>
+              <div v-if="incident.rootCause" class="kv-row"><span>根因</span><b>{{ incident.rootCause }}</b></div>
+              <div v-if="incident.nextSteps" class="kv-row"><span>处置建议</span><b>{{ incident.nextSteps }}</b></div>
+            </div>
+          </section>
 
-          <ReportCard :report="forensics.report" @select-evidence="onSelectEvidence" />
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l2.6 6.2 6.4.5-4.9 4.2 1.5 6.3L12 17l-5.6 3.2 1.5-6.3L3 9.7l6.4-.5z" /></svg>
+                诊断结论
+              </h2>
+            </div>
+            <div class="panel-body">
+              <ReportCard :report="forensics.report" @select-evidence="onSelectEvidence" />
+            </div>
+          </section>
+
+          <StepsTimeline :steps="forensics.steps" @select-evidence="onSelectEvidence" />
 
           <ReviewPanel
             :incident="incident"
@@ -299,31 +313,28 @@ onUnmounted(stopPolling)
             @submitted="onReviewSubmitted"
           />
 
-          <StepsTimeline :steps="forensics.steps" @select-evidence="onSelectEvidence" />
-
-          <EvidenceLedger
-            :evidence="forensics.evidence"
-            :report="forensics.report"
-            :highlight-id="activeEvidenceId"
-          />
-
-          <el-card shadow="never" class="card">
-            <template #header>
-              <div class="card-head">原始告警（{{ store.alerts.length }}）</div>
-            </template>
-            <el-table :data="store.alerts" size="small" empty-text="暂无关联告警">
-              <el-table-column prop="alertName" label="告警名" min-width="200" show-overflow-tooltip />
-              <el-table-column prop="source" label="来源" width="120" />
-              <el-table-column label="状态" width="100">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="row.status === 'firing' ? 'danger' : 'success'">
-                    {{ row.status === 'firing' ? '触发' : '已恢复' }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="receivedAt" label="接收时间" width="170" />
-            </el-table>
-          </el-card>
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16v12H4zM8 10h8M8 14h5" /></svg>
+                原始告警（{{ store.alerts.length }}）
+              </h2>
+            </div>
+            <div class="panel-body">
+              <el-table :data="store.alerts" size="small" empty-text="暂无关联告警">
+                <el-table-column prop="alertName" label="告警名" min-width="180" show-overflow-tooltip />
+                <el-table-column prop="source" label="来源" width="110" />
+                <el-table-column label="状态" width="90">
+                  <template #default="{ row }">
+                    <span class="chip" :class="row.status === 'firing' ? 'chip-fail' : 'chip-done'">
+                      {{ row.status === 'firing' ? '触发' : '已恢复' }}
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="receivedAt" label="接收时间" width="160" />
+              </el-table>
+            </div>
+          </section>
         </div>
       </div>
     </template>
@@ -333,26 +344,7 @@ onUnmounted(stopPolling)
 </template>
 
 <style scoped>
-.detail-page { display: flex; flex-direction: column; gap: 12px; }
-.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.head-main { min-width: 0; }
-.head-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.head-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--text); }
-.head-meta { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-.workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-.col-left, .col-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.card { background: var(--panel); border-color: var(--line); }
-.card-head { font-size: 13px; font-weight: 600; color: var(--text); }
-.summary { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--text); }
-.summary-empty { margin: 0; font-size: 12px; color: var(--muted); }
-.forensics-loading { padding: 2px 0; }
-.loading-hint { margin-bottom: 6px; font-size: 12px; color: var(--muted); }
 .alert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.alert-msg { color: var(--muted); font-size: 12px; word-break: break-all; }
-.mb-12 { margin-bottom: 12px; }
-.mt-12 { margin-top: 12px; }
-@media (max-width: 1100px) {
-  .workbench { grid-template-columns: minmax(0, 1fr); }
-}
+.alert-msg { color: var(--text-3); font-size: 12px; word-break: break-all; }
+.panel-title .ico { color: var(--accent); }
 </style>

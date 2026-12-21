@@ -20,12 +20,16 @@ const GAP_X = 24
 const GAP_Y = 30
 const MARGIN = 20
 
+/**
+ * 节点配色跟随主题令牌：根因/受影响/健康分别取状态色的描边与文字，
+ * 填充用状态色的 soft 底，保证浅色主题下不糊。
+ */
 const COLORS: Record<string, { stroke: string; fill: string; text: string }> = {
-  root: { stroke: '#ef4444', fill: 'rgba(239,68,68,.12)', text: '#fecaca' },
-  affected: { stroke: '#f59e0b', fill: 'rgba(245,158,11,.10)', text: '#fde68a' },
-  suspect: { stroke: '#f59e0b', fill: 'rgba(245,158,11,.10)', text: '#fde68a' },
-  healthy: { stroke: '#10b981', fill: 'rgba(16,185,129,.08)', text: '#a7f3d0' },
-  unknown: { stroke: '#64748b', fill: 'rgba(100,116,139,.10)', text: '#cbd5e1' }
+  root: { stroke: 'var(--err)', fill: 'var(--err-soft)', text: 'var(--err-ink)' },
+  affected: { stroke: 'var(--warn)', fill: 'var(--warn-soft)', text: 'var(--warn-ink)' },
+  suspect: { stroke: 'var(--warn)', fill: 'var(--warn-soft)', text: 'var(--warn-ink)' },
+  healthy: { stroke: 'var(--ok)', fill: 'var(--ok-soft)', text: 'var(--ok-ink)' },
+  unknown: { stroke: 'var(--line-3)', fill: 'var(--tint-2)', text: 'var(--text-3)' }
 }
 
 function color(status: string) {
@@ -227,11 +231,11 @@ const unavailableReason = computed(() => {
         </span>
       </h2>
       <div class="topo-legend" aria-label="图例">
-        <span><i style="background:#ef4444"></i>根因</span>
-        <span><i style="background:#f59e0b"></i>受影响</span>
-        <span><i style="background:#f59e0b"></i>告警线索</span>
-        <span><i style="background:#10b981"></i>健康</span>
-        <span><i style="background:#64748b"></i>未知</span>
+        <span><i class="lg-err"></i>根因</span>
+        <span><i class="lg-warn"></i>受影响</span>
+        <span><i class="lg-warn"></i>告警线索</span>
+        <span><i class="lg-ok"></i>健康</span>
+        <span><i class="lg-line"></i>未知</span>
       </div>
     </div>
 
@@ -260,17 +264,17 @@ const unavailableReason = computed(() => {
           >
             <defs>
               <marker id="fn-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0 0 L10 5 L0 10 z" fill="#3b5a80" />
+                <path d="M0 0 L10 5 L0 10 z" class="arrow-line" />
               </marker>
               <marker id="fn-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0 0 L10 5 L0 10 z" fill="#ef4444" />
+                <path d="M0 0 L10 5 L0 10 z" class="arrow-hot" />
               </marker>
             </defs>
             <g v-for="e in layout.edges" :key="e.key">
               <path
                 :d="e.d"
                 fill="none"
-                :stroke="e.hot ? '#ef4444' : '#2b4464'"
+                :class="e.hot ? 'edge-hot' : 'edge-line'"
                 :stroke-width="e.hot ? 1.8 : 1.3"
                 :marker-end="e.hot ? 'url(#fn-arrow-hot)' : 'url(#fn-arrow)'"
               >
@@ -295,7 +299,7 @@ const unavailableReason = computed(() => {
                 :stroke-dasharray="n.status === 'suspect' ? '5 3' : undefined"
               />
               <text x="12" y="18" :fill="color(n.status).text" font-size="11.5" font-weight="600" class="mono">{{ n.service }}</text>
-              <text x="12" y="33" fill="#8498b1" font-size="9.5" class="mono">{{ nodeSubtitle(n) }}</text>
+              <text x="12" y="33" font-size="9.5" class="mono node-sub">{{ nodeSubtitle(n) }}</text>
               <text x="12" y="47" :fill="color(n.status).stroke" font-size="10" font-weight="600">{{ statusLabel(n.status) }}</text>
             </g>
           </svg>
@@ -322,10 +326,10 @@ const unavailableReason = computed(() => {
 .topo-version {
   margin-left: 6px;
   padding: 1px 7px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  border: 1px solid var(--accent-line);
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.08);
-  color: var(--cyan);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.6;
@@ -336,10 +340,19 @@ const unavailableReason = computed(() => {
   font-size: 11.5px;
 }
 .topo-link {
-  color: var(--cyan);
+  color: var(--accent-ink);
   text-decoration: none;
 }
 .topo-link:hover {
   text-decoration: underline;
 }
+.lg-err { background: var(--err); }
+.lg-warn { background: var(--warn); }
+.lg-ok { background: var(--ok); }
+.lg-line { background: var(--line-3); }
+.edge-line { stroke: var(--line-2); }
+.edge-hot { stroke: var(--err); }
+.arrow-line { fill: var(--line-3); }
+.arrow-hot { fill: var(--err); }
+.node-sub { fill: var(--text-3); }
 </style>

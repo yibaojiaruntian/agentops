@@ -302,8 +302,8 @@ watch(() => auth.currentOrg?.id, load)
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px dashed rgba(56, 189, 248, 0.3);
-  background: rgba(56, 189, 248, 0.05);
+  border: 1px dashed var(--accent-line);
+  background: var(--accent-soft);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -323,7 +323,7 @@ watch(() => auth.currentOrg?.id, load)
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 700;
-  color: var(--cyan);
+  color: var(--accent-ink);
   letter-spacing: 1px;
 }
 .invite-link {

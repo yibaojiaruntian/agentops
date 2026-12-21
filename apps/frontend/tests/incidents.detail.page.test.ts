@@ -122,7 +122,7 @@ describe('IncidentsDetailPage 事故详情', () => {
     expect(text).toContain('order-service')
     expect(text).toContain('2026-12-18 10:00:00')
     expect(text).toContain('待诊断')
-    expect(text).toContain('Current Summary')
+    expect(text).toContain('当前摘要')
     expect(text).toContain('暂无摘要')
     expect(text).toContain('调查步骤时间线')
     expect(text).toContain('该事故尚无调查步骤；完成诊断或导入历史样本后，这里将逐步回放工具调用过程。')
@@ -130,6 +130,40 @@ describe('IncidentsDetailPage 事故详情', () => {
     expect(text).not.toContain('诊断引擎接入将在 M3 完成')
     expect(text).toContain('HighLatency')
     expect(text).toContain('原始告警（1）')
+    wrapper.unmount()
+  })
+
+  it('头部卡集中等级、状态、来源、服务与开始时间', async () => {
+    mockFetch({ code: 0, message: 'ok', data: { incident: incident(), alerts: [] } })
+
+    const { wrapper } = await mountPage()
+    const head = wrapper.find('[data-testid="incident-head"]')
+    expect(head.exists()).toBe(true)
+    const text = head.text()
+    expect(text).toContain('高')
+    expect(text).toContain('待诊断')
+    expect(text).toContain('Webhook')
+    expect(text).toContain('order-service')
+    expect(text).toContain('2026-12-18 10:00:00')
+    wrapper.unmount()
+  })
+
+  it('两栏结构：左栏含拓扑与证据账本，右栏摘要先于诊断结论', async () => {
+    mockFetch({ code: 0, message: 'ok', data: { incident: incident(), alerts: [] } })
+
+    const { wrapper } = await mountPage()
+    const cols = wrapper.findAll('.detail-grid > .col')
+    expect(cols.length).toBe(2)
+
+    const left = cols[0]!.text()
+    expect(left).toContain('服务拓扑')
+    expect(left).toContain('证据账本')
+
+    const right = cols[1]!.text()
+    expect(right).toContain('当前摘要')
+    expect(right).toContain('诊断结论')
+    // 摘要必须出现在结论之前
+    expect(right.indexOf('当前摘要')).toBeLessThan(right.indexOf('诊断结论'))
     wrapper.unmount()
   })
 

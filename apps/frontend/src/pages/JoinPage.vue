@@ -149,132 +149,79 @@ onMounted(loadPreview)
   align-items: center;
   justify-content: center;
   padding: 32px 20px;
-  background:
-    radial-gradient(circle at 12% 18%, rgba(56, 189, 248, 0.16), transparent 42%),
-    radial-gradient(circle at 86% 82%, rgba(99, 102, 241, 0.14), transparent 44%),
-    #070d18;
+  background: var(--bg);
 }
 .join-card {
   width: min(460px, 100%);
-  padding: 28px 30px 26px;
-  border-radius: 20px;
-  border: 1px solid rgba(56, 189, 248, 0.18);
-  background: rgba(12, 21, 36, 0.9);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  padding: 26px 28px 24px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
-.join-brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  margin-bottom: 24px;
-}
+.join-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
 .join-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   font-weight: 800;
-  color: #04111f;
-  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  font-size: 13px;
+  color: var(--on-accent);
+  background: var(--accent);
 }
-.join-title {
-  font-size: 15px;
-  font-weight: 750;
-  color: #eaf3ff;
-}
-.join-sub {
-  font-size: 11px;
-  color: #8498b1;
-}
-.join-heading {
-  margin: 0 0 8px;
-  font-size: 21px;
-  font-weight: 720;
-  color: #eaf3ff;
-}
-.join-desc {
-  margin: 0 0 18px;
-  font-size: 12.5px;
-  line-height: 1.75;
-  color: #94a8c2;
-}
-.join-desc b {
-  color: #93c5fd;
-}
+.join-title { font-size: 13px; font-weight: 800; color: var(--text); }
+.join-sub { font-size: 10.5px; color: var(--text-3); }
+.join-heading { margin: 0 0 8px; font-size: 19px; font-weight: 800; color: var(--text); }
+.join-desc { margin: 0 0 16px; font-size: 12.5px; line-height: 1.75; color: var(--text-3); }
+.join-desc b { color: var(--text-2); }
 .join-org {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 11px;
-  border: 1px solid rgba(56, 189, 248, 0.16);
-  background: rgba(16, 27, 43, 0.8);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--panel-2);
   margin-bottom: 12px;
 }
 .join-org-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
   display: grid;
   place-items: center;
-  background: rgba(56, 189, 248, 0.14);
-  color: #38bdf8;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-weight: 700;
 }
-.join-org-name {
-  font-size: 12.5px;
-  font-weight: 650;
-  color: #eaf3ff;
-}
-.join-org-role {
-  font-size: 11px;
-  color: #8498b1;
-}
+.join-org-name { font-size: 12.5px; font-weight: 700; color: var(--text); }
+.join-org-role { font-size: 11px; color: var(--text-3); }
 .join-account {
   padding: 9px 11px;
-  border-radius: 10px;
-  background: rgba(7, 13, 24, 0.7);
-  border: 1px solid rgba(56, 189, 248, 0.14);
+  border-radius: var(--radius-sm);
+  background: var(--tint);
+  border: 1px solid var(--line);
   margin-bottom: 14px;
   font-size: 12px;
-  color: #dce7f5;
+  color: var(--text);
 }
-.join-account-label {
-  font-size: 10.5px;
-  color: #8498b1;
-  margin-bottom: 3px;
-}
-.join-account--guest {
-  color: #fcd34d;
-  font-size: 12px;
-}
-.join-error {
-  margin-bottom: 12px;
-}
-.join-submit {
-  width: 100%;
-  height: 42px;
-  border-radius: 11px;
-  font-weight: 650;
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
-  border: none;
-}
+.join-account-label { font-size: 10.5px; color: var(--text-3); margin-bottom: 3px; }
+.join-account--guest { color: var(--warn-ink); font-size: 12px; }
+.join-error { margin-bottom: 12px; }
+.join-submit { width: 100%; height: 40px; border-radius: var(--radius); font-weight: 650; }
 .join-later {
   display: block;
   width: 100%;
   margin-top: 12px;
   background: transparent;
   border: 0;
-  color: #8498b1;
+  color: var(--text-3);
   font-size: 12px;
   cursor: pointer;
+  font-family: inherit;
 }
-.join-later:hover {
-  color: #eaf3ff;
-}
-.join-hint {
-  color: #8498b1;
-  font-size: 12.5px;
-}
+.join-later:hover { color: var(--text-2); }
+.join-hint { color: var(--text-3); font-size: 12.5px; }
 </style>
