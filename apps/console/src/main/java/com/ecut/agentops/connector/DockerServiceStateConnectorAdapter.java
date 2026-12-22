@@ -82,7 +82,7 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
             ConnectorContext promCtx = contextResolver == null
                     ? null : contextResolver.resolve(context == null ? null : context.orgId(), PrometheusConnectorAdapter.TYPE);
             if (promCtx == null) {
-                metricError = "当前工作空间未配置 Prometheus 连接器";
+                metricError = "当前组织未配置 Prometheus 连接器";
             } else {
                 Query.QueryResult upResult = prometheus.execute(new Query.QueryRequest(
                         service, "up", List.of(), start, end, null, null, request.incidentId()), promCtx);

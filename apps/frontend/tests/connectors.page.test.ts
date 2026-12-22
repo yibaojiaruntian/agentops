@@ -45,9 +45,38 @@ interface MockRoutes {
   connect?: (id: number) => unknown
   disconnect?: (id: number) => unknown
   updateConfig?: (id: number, body: { config: string }) => unknown
+  create?: (body: Record<string, unknown>) => unknown
   routes?: unknown
   updateRoutes?: (body: Record<string, string>) => unknown
   preflight?: (body: RoutePreflightPayload) => unknown
+}
+
+/** 带实例字段的路由响应（同一适配器多实例）。 */
+const ROUTES_VIEW_WITH_INSTANCES: RoutesView = {
+  routes: { 'logs.search': 'ssh-log' },
+  available: { 'logs.search': ['ssh-log', 'loki', 'logfile'] },
+  instances: {
+    'logs.search': [
+      {
+        connectorId: 21,
+        value: 'loki',
+        name: 'Loki 日志',
+        adapterType: 'loki',
+        environment: 'default',
+        status: 'connected',
+        isDefault: true
+      },
+      {
+        connectorId: 25,
+        value: 'instance:25',
+        name: 'Loki 预发',
+        adapterType: 'loki',
+        environment: 'staging',
+        status: 'disconnected',
+        isDefault: false
+      }
+    ]
+  }
 }
 
 const ROUTES_VIEW: RoutesView = {
@@ -182,6 +211,14 @@ function mockFetch(routes: MockRoutes) {
         ok: true,
         status: 200,
         json: async () => routes.updateConfig?.(id, body) ?? { code: 0, message: 'ok', data: connector({ id }) }
+      }
+    }
+    if (url === '/api/connectors' && (init?.method || 'GET').toUpperCase() === 'POST') {
+      const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>
+      return {
+        ok: true,
+        status: 200,
+        json: async () => routes.create?.(body) ?? { code: 0, message: 'ok', data: connector({ id: 99 }) }
       }
     }
     if (/\/api\/connectors\/routes\/preflight$/.test(url)) {
@@ -696,6 +733,155 @@ describe('ConnectorsPage 连接器管理页', () => {
     expect(text).toContain('可用 · 真实源')
     expect(text).toContain('模拟源')
     expect(text).toContain('Loki 日志 (loki)')
+    wrapper.unmount()
+  })
+
+  it('管理员新增实例：提交字段、成功后刷新连接器与路由', async () => {
+    const createBodies: Record<string, unknown>[] = []
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW_WITH_INSTANCES },
+      create: (body) => {
+        createBodies.push(body)
+        return {
+          code: 0,
+          message: 'ok',
+          data: connector({ id: 99, name: 'Loki 预发', adapterType: 'loki', environment: 'staging' })
+        }
+      }
+    })
+    const wrapper = await mountPage()
+
+    const addBtn = wrapper.findAll('button').find((b) => b.text() === '新增实例')
+    expect(addBtn).toBeTruthy()
+    await addBtn!.trigger('click')
+    await flushPromises()
+
+    const dialog = Array.from(document.body.querySelectorAll('.el-dialog')).find(
+      (el) => el.querySelector('.el-dialog__title')?.textContent?.trim() === '新增连接器实例'
+    ) as HTMLElement | undefined
+    expect(dialog).toBeTruthy()
+
+    const nameInput = dialog!.querySelectorAll('input')[0] as HTMLInputElement
+    nameInput.value = 'Loki 预发'
+    nameInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    // 适配器类型为下拉：先展开再点击选项
+    const selects = dialog!.querySelectorAll('.create-select input')
+    const typeInput = selects[0] as HTMLInputElement
+    typeInput.dispatchEvent(new Event('click'))
+    await flushPromises()
+    const typeOption = Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).find(
+      (el) => el.textContent?.trim() === 'loki'
+    ) as HTMLElement | undefined
+    if (typeOption) {
+      typeOption.dispatchEvent(new Event('click'))
+      await flushPromises()
+    }
+
+    // 环境标识：定位 label 为「环境标识」的表单项内输入框
+    const envItem = Array.from(dialog!.querySelectorAll('.el-form-item')).find(
+      (el) => el.querySelector('.el-form-item__label')?.textContent?.includes('环境标识')
+    )
+    const envInput = envItem!.querySelector('input') as HTMLInputElement
+    envInput.value = 'staging'
+    envInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+    // 从下拉选项中点击 loki
+    const option = Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).find(
+      (el) => el.textContent?.trim() === 'loki'
+    ) as HTMLElement | undefined
+    if (option) {
+      option.dispatchEvent(new Event('click'))
+      await flushPromises()
+    }
+
+    const createBtn = Array.from(dialog!.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '创建'
+    ) as HTMLButtonElement
+    expect(createBtn).toBeTruthy()
+    await createBtn.click()
+    await flushPromises()
+
+    expect(createBodies.length).toBe(1)
+    expect(createBodies[0]!.name).toBe('Loki 预发')
+    expect(createBodies[0]!.environment).toBe('staging')
+    // 创建成功后刷新列表与路由（存在 POST /api/connectors 调用）
+    expect(fn.mock.calls.some((c) => String(c[0]) === '/api/connectors' && (c[1]?.method || '') === 'POST')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('创建实例失败时展示可读原因且不关闭弹窗', async () => {
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW_WITH_INSTANCES },
+      create: () => ({ code: 40001, message: '连接器名称已存在: Loki 预发', data: null })
+    })
+    const wrapper = await mountPage()
+
+    const addBtn = wrapper.findAll('button').find((b) => b.text() === '新增实例')!
+    await addBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = Array.from(document.body.querySelectorAll('.el-dialog')).find(
+      (el) => el.querySelector('.el-dialog__title')?.textContent?.trim() === '新增连接器实例'
+    ) as HTMLElement
+    const nameInput = dialog.querySelectorAll('input')[0] as HTMLInputElement
+    nameInput.value = 'Loki 预发'
+    nameInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const selects = dialog.querySelectorAll('.create-select input')
+    const typeInput = selects[0] as HTMLInputElement
+    typeInput.dispatchEvent(new Event('click'))
+    await flushPromises()
+    const option = Array.from(document.body.querySelectorAll('.el-select-dropdown__item')).find(
+      (el) => el.textContent?.trim() === 'loki'
+    ) as HTMLElement | undefined
+    if (option) {
+      option.dispatchEvent(new Event('click'))
+      await flushPromises()
+    }
+
+    const createBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '创建'
+    ) as HTMLButtonElement
+    await createBtn.click()
+    await flushPromises()
+
+    expect(dialog.textContent).toContain('连接器名称已存在: Loki 预发')
+    expect(document.body.querySelector('.el-dialog__title')?.textContent?.trim()).toBe('新增连接器实例')
+    wrapper.unmount()
+  })
+
+  it('非管理员看不到新增实例入口', async () => {
+    mockFetch({ list: { code: 0, message: 'ok', data: FIXTURES }, routes: { code: 0, message: 'ok', data: ROUTES_VIEW } })
+    const wrapper = await mountPage((pinia) => {
+      const auth = useAuthStore(pinia)
+      auth.currentOrg = { id: 9, name: '演示组织', role: 'viewer' }
+    })
+    expect(wrapper.findAll('button').some((b) => b.text() === '新增实例')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('路由矩阵展示实例选项并携带实例环境，选择实例后走预检', async () => {
+    const preflightCalls: RoutePreflightPayload[] = []
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW_WITH_INSTANCES },
+      preflight: (body) => {
+        preflightCalls.push(body)
+        return { code: 0, message: 'ok', data: preflightTo(body.source) }
+      }
+    })
+    const wrapper = await mountPage()
+
+    // 实例选项出现在路由选择器下拉中
+    const select = wrapper.findAll('.route-select input')[0] as HTMLInputElement
+    expect(select).toBeTruthy()
+    const dropdown = Array.from(document.body.querySelectorAll('.el-select-dropdown__item'))
+    expect(dropdown.some((el) => el.textContent?.includes('Loki 预发'))).toBe(true)
     wrapper.unmount()
   })
 

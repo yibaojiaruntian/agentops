@@ -81,7 +81,7 @@ class ConnectorPreflightTest {
     }
 
     private static ConnectorRoutingService routing(ConnectorRegistry registry, ConnectorMapper mapper) {
-        return new ConnectorRoutingService(registry, config(), new ConnectorRoutingServiceTest.InMemoryRouteMapper());
+        return new ConnectorRoutingService(registry, config(), new ConnectorRoutingServiceTest.InMemoryRouteMapper(), mapper);
     }
 
     @Test

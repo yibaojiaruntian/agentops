@@ -3,9 +3,11 @@ import { defineStore } from 'pinia'
 import { api, toMessage } from '@/api/client'
 import type {
   Connector,
+  CreateConnectorPayload,
   DataQueryResult,
   LogsQueryPayload,
   MetricsQueryPayload,
+  RouteInstanceView,
   RoutePreflightPayload,
   RoutePreflightView,
   RoutesView
@@ -14,14 +16,21 @@ import type {
 function isRoutesView(value: unknown): value is RoutesView {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const v = value as Record<string, unknown>
-  return (
-    !!v.routes &&
-    typeof v.routes === 'object' &&
-    !Array.isArray(v.routes) &&
-    !!v.available &&
-    typeof v.available === 'object' &&
-    !Array.isArray(v.available)
-  )
+  if (
+    !v.routes ||
+    typeof v.routes !== 'object' ||
+    Array.isArray(v.routes) ||
+    !v.available ||
+    typeof v.available !== 'object' ||
+    Array.isArray(v.available)
+  ) {
+    return false
+  }
+  // instances 可选（旧后端无该字段）；存在时必须为对象，否则视为异常响应
+  if (v.instances !== undefined && (!v.instances || typeof v.instances !== 'object' || Array.isArray(v.instances))) {
+    return false
+  }
+  return true
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,6 +52,9 @@ function isRoutePreflightView(value: unknown): value is RoutePreflightView {
   if (!isRecord(target) || typeof target.adapterType !== 'string' || typeof target.configured !== 'boolean') {
     return false
   }
+  // connectorId / environment 可为 null 或缺失（旧后端）；出现时必须为数字/字符串
+  if (target.connectorId != null && typeof target.connectorId !== 'number') return false
+  if (target.environment != null && typeof target.environment !== 'string') return false
   const probe = value.targetProbe
   if (!isRecord(probe) || typeof probe.available !== 'boolean') return false
   for (const key of ['current', 'candidate'] as const) {
@@ -123,6 +135,23 @@ export const useConnectorsStore = defineStore('connectors', () => {
     } finally {
       routeBusyCap.value = null
     }
+  }
+
+  /** 某能力可选的连接器实例（旧响应无 instances 时返回空数组）。 */
+  function routeInstances(capability: string): RouteInstanceView[] {
+    const all = routes.value?.instances
+    const list = all ? all[capability] : undefined
+    return Array.isArray(list) ? list : []
+  }
+
+  /**
+   * 创建连接器实例：成功后刷新连接器列表与路由（新实例需要出现在路由选项中）。
+   * 失败抛错，由页面展示可读原因，不做本地乐观插入。
+   */
+  async function createInstance(payload: CreateConnectorPayload): Promise<Connector> {
+    const created = await api.connectors.create(payload)
+    await Promise.all([fetchConnectors(), fetchRoutes()])
+    return created
   }
 
   /** 路由切换预检（只读）：校验响应形状后返回对比结果，不修改本地路由。 */
@@ -227,6 +256,8 @@ export const useConnectorsStore = defineStore('connectors', () => {
     fetchRoutes,
     updateRoute,
     preflightRoute,
+    routeInstances,
+    createInstance,
     connect,
     disconnect,
     updateConfig,

@@ -193,6 +193,94 @@ class AuthAndIsolationTest {
                 .andExpect(jsonPath("$.message").value("未知能力: no.such"));
     }
 
+    @Test
+    void createInstanceRequiresAdminAndRejectsUnknownAdapter() throws Exception {
+        String alice = register("alice12");
+        Long aliceOrg = orgOf(alice);
+        String bob = register("bob12");
+        mvc.perform(post("/api/orgs/" + aliceOrg + "/members")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"bob12\",\"role\":\"viewer\"}"))
+                .andExpect(status().isOk());
+
+        // 非管理员被拒绝
+        mvc.perform(post("/api/connectors")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Loki 预发\",\"adapterType\":\"loki\",\"environment\":\"staging\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+
+        // 未登录 401
+        mvc.perform(post("/api/connectors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Loki 预发\",\"adapterType\":\"loki\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+
+        // 管理员可创建第二个同适配器实例
+        mvc.perform(post("/api/connectors")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Loki 预发\",\"adapterType\":\"loki\",\"environment\":\"staging\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.adapterType").value("loki"))
+                .andExpect(jsonPath("$.data.environment").value("staging"));
+
+        // 未注册适配器 40001
+        mvc.perform(post("/api/connectors")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"未知实例\",\"adapterType\":\"no-such-adapter\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("适配器不存在: no-such-adapter"));
+
+        // 重名 40001
+        mvc.perform(post("/api/connectors")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Loki 预发\",\"adapterType\":\"loki\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("连接器名称已存在: Loki 预发"));
+    }
+
+    @Test
+    void instanceRouteRejectsCrossOrgInstanceId() throws Exception {
+        String alice = register("alice13");
+        Long aliceOrg = orgOf(alice);
+        String bob = register("bob13");
+        Long bobOrg = orgOf(bob);
+
+        // bob 在自己组织创建 Loki 实例
+        String created = mvc.perform(post("/api/connectors")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(bobOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Loki 预发\",\"adapterType\":\"loki\",\"environment\":\"staging\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long instanceId = Long.parseLong(created.replaceAll("(?s).*?\"id\":(\\d+).*", "$1"));
+
+        // alice 在自己的组织绑定 bob 的实例应 40001
+        mvc.perform(put("/api/connectors/routes")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"logs.search\":\"instance:" + instanceId + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("连接器实例不存在: instance:" + instanceId));
+    }
+
     private String registerWithInvite(String username, String code) throws Exception {
         var res = mvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

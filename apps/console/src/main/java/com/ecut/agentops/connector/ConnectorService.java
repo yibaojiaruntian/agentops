@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -37,9 +38,9 @@ public class ConnectorService {
     public static final int DEFAULT_SAMPLE_LIMIT = 3;
     public static final int MAX_SAMPLE_LIMIT = 10;
 
-    /** 切换预检：目标适配器与连接器解析结果（不含任何配置值）。 */
+    /** 切换预检：目标适配器与连接器实例解析结果（不含任何配置值）。 */
     public record PreflightTarget(String adapterType, String name, String provider, String connectorStatus,
-                                  boolean mock, boolean configured) {
+                                  boolean mock, boolean configured, Long connectorId, String environment) {
     }
 
     /** 切换预检：目标适配器连通性探测结果。 */
@@ -53,6 +54,11 @@ public class ConnectorService {
 
     /** 切换预检实际使用的示例参数。 */
     public record PreflightSample(String service, String metric, Integer limit) {
+    }
+
+    /** 预检目标解析结果：目标适配器、实例行与配置快照。 */
+    private record PreflightTargetInfo(ConnectorAdapter adapter, Connector row, ConnectorContext context,
+                                       String name, String environment) {
     }
 
     /** 切换预检结果：只读，不修改路由或连接器状态。 */
@@ -99,6 +105,8 @@ public class ConnectorService {
                 c.setName(def.name());
                 c.setCategory(def.category());
                 c.setProvider(def.provider());
+                c.setAdapterType(def.adapterType());
+                c.setEnvironment("default");
                 c.setStatus(def.status());
                 c.setConfig(initialConfig(def));
                 c.setCreatedAt(now);
@@ -111,6 +119,9 @@ public class ConnectorService {
                 c.setName(def.name());
                 c.setCategory(def.category());
                 c.setProvider(def.provider());
+                c.setAdapterType(def.adapterType());
+                c.setEnvironment(existing.getEnvironment() == null || existing.getEnvironment().isBlank()
+                        ? "default" : existing.getEnvironment());
                 // 适配器由骨架升级为真实源时，清掉历史 mock 状态，等待重新探测连接
                 String oldStatus = existing.getStatus();
                 if (Connector.STATUS_MOCK.equals(oldStatus) && !Connector.STATUS_MOCK.equals(def.status())) {
@@ -149,6 +160,68 @@ public class ConnectorService {
             return toJson(cfg, def.configJson());
         }
         return def.configJson();
+    }
+
+    /** 管理员创建连接器实例（同适配器类型可多实例，名称在当前组织内唯一）。 */
+    @Transactional
+    public ConnectorView createInstance(String name, String adapterType, String environment, String configJson) {
+        Long orgId = com.ecut.agentops.auth.AuthContext.orgId();
+        String nm = trimToNull(name);
+        if (nm == null) {
+            throw new IllegalArgumentException("连接器名称不能为空");
+        }
+        if (nm.length() > 128) {
+            throw new IllegalArgumentException("连接器名称过长（最多 128 字符）");
+        }
+        String type = trimToNull(adapterType);
+        if (type == null) {
+            throw new IllegalArgumentException("缺少适配器类型");
+        }
+        type = type.toLowerCase(Locale.ROOT);
+        ConnectorAdapter adapter = registry.findOne(type);
+        if (adapter == null) {
+            throw new IllegalArgumentException("适配器不存在: " + type);
+        }
+        String env = trimToNull(environment);
+        if (env == null) {
+            env = "default";
+        }
+        if (env.length() > 32) {
+            throw new IllegalArgumentException("环境标识过长（最多 32 字符）");
+        }
+        if (connectorMapper.selectByName(orgId, nm) != null) {
+            throw new IllegalArgumentException("连接器名称已存在: " + nm);
+        }
+        String cfg;
+        if (configJson == null || configJson.isBlank()) {
+            BuiltinConnectors.Definition def = builtinConnectors.findByAdapterType(type);
+            cfg = def == null ? "{}" : initialConfig(def);
+        } else {
+            JsonNode parsed;
+            try {
+                parsed = objectMapper.readTree(configJson);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("配置不是合法 JSON: " + e.getMessage());
+            }
+            if (parsed == null || !parsed.isObject()) {
+                throw new IllegalArgumentException("配置必须是 JSON 对象");
+            }
+            cfg = configJson;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Connector c = new Connector();
+        c.setOrgId(orgId);
+        c.setName(nm);
+        c.setCategory(adapter.category());
+        c.setProvider(adapter.provider());
+        c.setAdapterType(type);
+        c.setEnvironment(env);
+        c.setStatus(adapter.mock() ? Connector.STATUS_MOCK : Connector.STATUS_DISCONNECTED);
+        c.setConfig(cfg);
+        c.setCreatedAt(now);
+        c.setUpdatedAt(now);
+        connectorMapper.insert(c);
+        return toView(require(c.getId()));
     }
 
     /** 连接器卡片列表。 */
@@ -237,22 +310,45 @@ public class ConnectorService {
         return toView(require(id));
     }
 
-    /** 按组织 + 适配器类型解析不可变上下文；缺失时抛可读错误。 */
+    /** 按组织 + 适配器类型解析默认实例的不可变上下文；缺失时抛可读错误。 */
     public ConnectorContext requireContext(Long orgId, String adapterType) {
         Connector c = findByAdapterType(orgId, adapterType);
         if (c == null) {
-            throw new NotFoundException("当前工作空间未配置连接器: " + adapterType);
+            throw new NotFoundException("当前组织未配置连接器: " + adapterType);
         }
         return toContext(c, adapterType);
     }
 
-    /** 查找当前组织的内置连接器行；非内置适配器返回 null。 */
+    /**
+     * 查找当前组织某适配器类型的默认实例：显式 adapter_type 匹配且 id 最小的一行。
+     * 旧数据未回填 adapter_type 时，回退按内置名称查找。
+     */
     private Connector findByAdapterType(Long orgId, String adapterType) {
+        List<Connector> rows = connectorMapper.selectByAdapterType(orgId, adapterType);
+        if (rows != null && !rows.isEmpty()) {
+            return rows.get(0);
+        }
         BuiltinConnectors.Definition def = builtinConnectors.findByAdapterType(adapterType);
         if (def == null) {
             return null;
         }
-        return connectorMapper.selectByName(orgId, def.name());
+        Connector legacy = connectorMapper.selectByName(orgId, def.name());
+        if (legacy == null) {
+            return null;
+        }
+        String explicit = trimToNull(legacy.getAdapterType());
+        if (explicit == null || explicit.equalsIgnoreCase(adapterType)) {
+            return legacy;
+        }
+        return null;
+    }
+
+    /** 按组织 + 实例 ID 加载连接器行；跨组织或不存在返回 null。 */
+    private Connector findInstance(Long orgId, Long connectorId) {
+        if (connectorId == null) {
+            return null;
+        }
+        return connectorMapper.selectByIdAndOrg(connectorId, orgId);
     }
 
     /**
@@ -302,8 +398,30 @@ public class ConnectorService {
             throw new NotFoundException("没有支持该能力的连接器: " + capability);
         }
         if (route != null && !route.isBlank() && !"auto".equalsIgnoreCase(route)) {
+            String normalized = route.trim().toLowerCase(Locale.ROOT);
+            if (normalized.startsWith(ConnectorRoutingService.INSTANCE_PREFIX)) {
+                Long instanceId = parseInstanceId(normalized);
+                if (instanceId == null) {
+                    return Query.QueryResult.failure(capability, false,
+                            "连接器实例目标非法: " + route);
+                }
+                Connector instance = findInstance(targetOrg, instanceId);
+                if (instance == null) {
+                    return Query.QueryResult.failure(capability, false,
+                            "当前组织不存在连接器实例: " + normalized);
+                }
+                String instanceAdapterType = adapterTypeOf(instance);
+                ConnectorAdapter instanceAdapter = adapters.stream()
+                        .filter(a -> a.type().equalsIgnoreCase(instanceAdapterType))
+                        .findFirst().orElse(null);
+                if (instanceAdapter == null) {
+                    return Query.QueryResult.failure(capability, false,
+                            "连接器实例的适配器不存在或不支持该能力: " + instance.getName());
+                }
+                return instanceAdapter.execute(request, toContext(instance, instanceAdapterType));
+            }
             ConnectorAdapter chosen = adapters.stream()
-                    .filter(a -> a.type().equalsIgnoreCase(route))
+                    .filter(a -> a.type().equalsIgnoreCase(normalized))
                     .findFirst().orElse(null);
             if (chosen == null) {
                 return Query.QueryResult.failure(capability, false,
@@ -312,7 +430,7 @@ public class ConnectorService {
             ConnectorContext context = contextFor(targetOrg, chosen);
             if (context == null) {
                 return Query.QueryResult.failure(capability, false,
-                        "当前工作空间未配置连接器: " + chosen.type());
+                        "当前组织未配置连接器: " + chosen.type());
             }
             return chosen.execute(request, context);
         }
@@ -338,7 +456,7 @@ public class ConnectorService {
             }
             if (!attempted) {
                 return Query.QueryResult.failure(capability, false,
-                        "当前工作空间未配置支持该能力的连接器: " + capability);
+                        "当前组织未配置支持该能力的连接器: " + capability);
             }
             return lastError;
         }
@@ -359,7 +477,7 @@ public class ConnectorService {
     @Transactional(readOnly = true)
     public Query.QueryResult previewQuery(String capability, String routeSource, Query.QueryRequest request, Long orgId) {
         Long targetOrg = orgId == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : orgId;
-        String route = routingService.validateTarget(capability, routeSource);
+        String route = routingService.validateTarget(targetOrg, capability, routeSource);
         return executeRoute(capability, route, request, targetOrg);
     }
 
@@ -374,7 +492,7 @@ public class ConnectorService {
     @Transactional(readOnly = true)
     public RoutePreflight preflightRoute(Long orgId, String capability, String source, Query.QueryRequest sample) {
         Long targetOrg = orgId == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : orgId;
-        String targetSource = routingService.validateTarget(capability, source);
+        String targetSource = routingService.validateTarget(targetOrg, capability, source);
         String currentSource = routingService.route(targetOrg, capability);
         Query.QueryRequest effective = normalizeSample(capability, sample);
 
@@ -386,30 +504,26 @@ public class ConnectorService {
         Query.QueryResult candidateResult = executeRoute(capability, targetSource, effective, targetOrg);
         long candidateMs = elapsedMs(start);
 
-        ConnectorAdapter targetAdapter;
-        if (!"auto".equals(targetSource)) {
-            targetAdapter = registry.findOne(targetSource);
-        } else {
-            targetAdapter = candidateResult.source() == null ? null : registry.findOne(candidateResult.source());
-        }
-        Connector targetConnector = targetAdapter == null ? null : findByAdapterType(targetOrg, targetAdapter.type());
-        boolean configured = false;
+        PreflightTargetInfo info = resolvePreflightTarget(targetOrg, targetSource, candidateResult);
+        ConnectorAdapter targetAdapter = info.adapter();
+        ConnectorContext targetContext = info.context();
+        boolean configured = targetAdapter != null && targetContext != null;
         PreflightTarget target;
         PreflightProbe probe;
         if (targetAdapter == null) {
-            target = new PreflightTarget(targetSource, targetSource, "", "missing", false, false);
+            target = new PreflightTarget(targetSource, info.name(), "", "missing", false, false, null, null);
             probe = new PreflightProbe(false, "未找到目标适配器: " + targetSource, 0);
         } else {
-            ConnectorContext context = contextFor(targetOrg, targetAdapter);
-            configured = context != null;
-            String status = targetConnector != null ? targetConnector.getStatus()
+            String status = info.row() != null ? info.row().getStatus()
                     : (targetAdapter.mock() ? Connector.STATUS_MOCK : "missing");
-            target = new PreflightTarget(targetAdapter.type(), targetAdapter.displayName(),
-                    targetAdapter.provider(), status, targetAdapter.mock(), configured);
+            Long connectorId = info.row() == null ? null : info.row().getId();
+            target = new PreflightTarget(targetAdapter.type(), info.name(),
+                    targetAdapter.provider(), status, targetAdapter.mock(), configured,
+                    connectorId, info.environment());
             if (!configured) {
-                probe = new PreflightProbe(false, "当前工作空间未配置连接器: " + targetAdapter.type(), 0);
+                probe = new PreflightProbe(false, "当前组织未配置连接器: " + targetAdapter.type(), 0);
             } else {
-                ConnectorAdapter.ProbeResult raw = safeProbe(targetAdapter, context);
+                ConnectorAdapter.ProbeResult raw = safeProbe(targetAdapter, targetContext);
                 probe = new PreflightProbe(raw.available(), raw.error(), raw.elapsedMs());
             }
         }
@@ -426,6 +540,55 @@ public class ConnectorService {
         return new RoutePreflight(capability, currentSource, targetSource, target, probe, current, candidate,
                 new PreflightSample(effective.service(), effective.metric(), effective.limit()),
                 blockingReason == null, blockingReason);
+    }
+
+    /** 解析预检目标：实例目标使用实例配置快照，适配器/auto 使用默认实例。 */
+    private PreflightTargetInfo resolvePreflightTarget(Long orgId, String targetSource,
+                                                       Query.QueryResult candidateResult) {
+        if (targetSource != null && targetSource.startsWith(ConnectorRoutingService.INSTANCE_PREFIX)) {
+            Long id = parseInstanceId(targetSource);
+            Connector row = findInstance(orgId, id);
+            if (row == null) {
+                return new PreflightTargetInfo(null, null, null, targetSource, null);
+            }
+            String adapterType = adapterTypeOf(row);
+            ConnectorAdapter adapter = registry.findOne(adapterType);
+            if (adapter == null) {
+                return new PreflightTargetInfo(null, row, null, row.getName(), envOf(row));
+            }
+            return new PreflightTargetInfo(adapter, row, toContext(row, adapterType),
+                    row.getName(), envOf(row));
+        }
+        ConnectorAdapter adapter;
+        if (!"auto".equals(targetSource)) {
+            adapter = registry.findOne(targetSource);
+        } else {
+            adapter = candidateResult.source() == null ? null : registry.findOne(candidateResult.source());
+        }
+        if (adapter == null) {
+            return new PreflightTargetInfo(null, null, null, targetSource, null);
+        }
+        Connector row = findByAdapterType(orgId, adapter.type());
+        ConnectorContext context = contextFor(orgId, adapter);
+        String name = row != null ? row.getName() : adapter.displayName();
+        return new PreflightTargetInfo(adapter, row, context, name, row == null ? null : envOf(row));
+    }
+
+    private static Long parseInstanceId(String normalizedRoute) {
+        if (normalizedRoute == null || !normalizedRoute.startsWith(ConnectorRoutingService.INSTANCE_PREFIX)) {
+            return null;
+        }
+        String raw = normalizedRoute.substring(ConnectorRoutingService.INSTANCE_PREFIX.length());
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String envOf(Connector c) {
+        String env = trimToNull(c.getEnvironment());
+        return env == null ? "default" : env;
     }
 
     private Query.QueryRequest normalizeSample(String capability, Query.QueryRequest sample) {
@@ -498,18 +661,23 @@ public class ConnectorService {
         return routingService;
     }
 
-    /** 适配器类型：从内置清单里按连接器名反查。 */
+    /** 适配器类型：优先显式列，旧数据回退按内置清单名称反查。 */
     String adapterTypeOf(Connector c) {
+        String explicit = trimToNull(c.getAdapterType());
+        if (explicit != null) {
+            return explicit.toLowerCase(Locale.ROOT);
+        }
         for (BuiltinConnectors.Definition def : builtinConnectors.definitions()) {
             if (def.name().equals(c.getName())) {
                 return def.adapterType();
             }
         }
-        return c.getProvider() == null ? "" : c.getProvider().toLowerCase();
+        return c.getProvider() == null ? "" : c.getProvider().toLowerCase(Locale.ROOT);
     }
 
     ConnectorView toView(Connector c) {
-        ConnectorAdapter adapter = registry.findOne(adapterTypeOf(c));
+        String adapterType = adapterTypeOf(c);
+        ConnectorAdapter adapter = registry.findOne(adapterType);
         ConnectorView view = new ConnectorView();
         view.setId(c.getId());
         view.setName(c.getName());
@@ -517,7 +685,8 @@ public class ConnectorService {
         view.setProvider(c.getProvider());
         view.setStatus(c.getStatus());
         view.setDescription(adapter == null ? "" : adapter.description());
-        view.setAdapterType(adapterTypeOf(c));
+        view.setAdapterType(adapterType);
+        view.setEnvironment(envOf(c));
         view.setCapabilities(adapter == null ? List.of() : List.copyOf(adapter.capabilities()));
         view.setConfigSchema(ConnectorConfigSchemas.forAdapterType(view.getAdapterType()));
         view.setConfig(maskConfig(c.getConfig()));
@@ -616,6 +785,7 @@ public class ConnectorService {
         private String status;
         private String description;
         private String adapterType;
+        private String environment;
         private List<String> capabilities;
         private String config;
         private String createdAt;
@@ -638,6 +808,8 @@ public class ConnectorService {
         public void setDescription(String description) { this.description = description; }
         public String getAdapterType() { return adapterType; }
         public void setAdapterType(String adapterType) { this.adapterType = adapterType; }
+        public String getEnvironment() { return environment; }
+        public void setEnvironment(String environment) { this.environment = environment; }
         public List<String> getCapabilities() { return capabilities; }
         public void setCapabilities(List<String> capabilities) { this.capabilities = capabilities; }
         public String getConfig() { return config; }

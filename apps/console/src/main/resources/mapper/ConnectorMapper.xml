@@ -9,6 +9,8 @@
     <result column="name" property="name"/>
     <result column="category" property="category"/>
     <result column="provider" property="provider"/>
+    <result column="adapter_type" property="adapterType"/>
+    <result column="environment" property="environment"/>
     <result column="status" property="status"/>
     <result column="config" property="config"/>
     <result column="created_at" property="createdAt"/>
@@ -16,21 +18,22 @@
   </resultMap>
 
   <sql id="columns">
-    id, org_id, name, category, provider, status, config, created_at, updated_at
+    id, org_id, name, category, provider, adapter_type, environment, status, config, created_at, updated_at
   </sql>
 
   <insert id="insert" parameterType="com.ecut.agentops.model.Connector"
           useGeneratedKeys="true" keyProperty="id">
-    INSERT INTO connector (org_id, name, category, provider, status, config, created_at, updated_at)
-    VALUES (#{orgId}, #{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
+    INSERT INTO connector (org_id, name, category, provider, adapter_type, environment, status, config, created_at, updated_at)
+    VALUES (#{orgId}, #{name}, #{category}, #{provider}, #{adapterType}, #{environment}, #{status}, #{config}, #{createdAt}, #{updatedAt})
   </insert>
 
   <insert id="upsert" parameterType="com.ecut.agentops.model.Connector">
-    INSERT INTO connector (org_id, name, category, provider, status, config, created_at, updated_at)
-    VALUES (#{orgId}, #{name}, #{category}, #{provider}, #{status}, #{config}, #{createdAt}, #{updatedAt})
+    INSERT INTO connector (org_id, name, category, provider, adapter_type, environment, status, config, created_at, updated_at)
+    VALUES (#{orgId}, #{name}, #{category}, #{provider}, #{adapterType}, #{environment}, #{status}, #{config}, #{createdAt}, #{updatedAt})
     ON DUPLICATE KEY UPDATE
       category = VALUES(category),
       provider = VALUES(provider),
+      adapter_type = VALUES(adapter_type),
       status = VALUES(status),
       config = VALUES(config),
       updated_at = VALUES(updated_at)
@@ -50,6 +53,12 @@
 
   <select id="selectAll" resultMap="ConnectorMap">
     SELECT <include refid="columns"/> FROM connector WHERE org_id = #{orgId} ORDER BY category, id
+  </select>
+
+  <select id="selectByAdapterType" resultMap="ConnectorMap">
+    SELECT <include refid="columns"/> FROM connector
+    WHERE org_id = #{orgId} AND adapter_type = #{adapterType}
+    ORDER BY id
   </select>
 
   <update id="updateStatus">

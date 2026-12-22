@@ -33,6 +33,10 @@ public class ConnectorController {
     public record ConfigRequest(String config) {
     }
 
+    /** 创建连接器实例请求。 */
+    public record CreateRequest(String name, String adapterType, String environment, String config) {
+    }
+
     /** 查询请求。 */
     public record DataQueryRequest(String service, String metric, List<String> keywords,
                                    String start, String end, Integer limit) {
@@ -46,6 +50,23 @@ public class ConnectorController {
     @GetMapping
     public ApiResponse<List<ConnectorService.ConnectorView>> list() {
         return ApiResponse.ok(connectorService.list());
+    }
+
+    /** 创建连接器实例（同适配器类型可多实例，名称在当前组织内唯一）。 */
+    @RequireRole({"admin"})
+    @PostMapping
+    public ApiResponse<ConnectorService.ConnectorView> create(@RequestBody CreateRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        if (req.name() == null || req.name().isBlank()) {
+            throw new IllegalArgumentException("连接器名称不能为空");
+        }
+        if (req.adapterType() == null || req.adapterType().isBlank()) {
+            throw new IllegalArgumentException("缺少适配器类型");
+        }
+        return ApiResponse.ok(connectorService.createInstance(req.name(), req.adapterType(),
+                req.environment(), req.config()));
     }
 
     @GetMapping("/{id}")

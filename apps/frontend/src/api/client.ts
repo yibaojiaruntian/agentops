@@ -13,6 +13,7 @@ import type {
 } from '@/types/incident'
 import type {
   Connector,
+  CreateConnectorPayload,
   DataQueryResult,
   LogsQueryPayload,
   MetricsQueryPayload,
@@ -272,6 +273,8 @@ export const api = {
       apiPut<Connector>('/api/connectors/' + id + '/config', { config }),
     connect: (id: number | string) => apiPost<Connector>('/api/connectors/' + id + '/connect'),
     disconnect: (id: number | string) => apiPost<Connector>('/api/connectors/' + id + '/disconnect'),
+    /** 创建连接器实例（同适配器类型可多实例）；需要管理员角色。 */
+    create: (payload: CreateConnectorPayload) => apiPost<Connector>('/api/connectors', payload),
     queryMetrics: (payload: MetricsQueryPayload) =>
       apiPost<DataQueryResult>('/api/connectors/metrics/query', payload),
     searchLogs: (payload: LogsQueryPayload) =>

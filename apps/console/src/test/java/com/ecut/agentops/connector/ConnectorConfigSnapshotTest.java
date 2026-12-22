@@ -44,6 +44,12 @@ class ConnectorConfigSnapshotTest {
         @Override public synchronized List<Connector> selectAll(Long orgId) {
             return rows.values().stream().filter(c -> orgId.equals(c.getOrgId())).toList();
         }
+        @Override public synchronized List<Connector> selectByAdapterType(Long orgId, String adapterType) {
+            return rows.values().stream()
+                    .filter(c -> orgId.equals(c.getOrgId()) && adapterType.equals(c.getAdapterType()))
+                    .sorted((a, b) -> Long.compare(a.getId(), b.getId()))
+                    .toList();
+        }
         @Override public synchronized int updateStatus(Long id, String status, LocalDateTime updatedAt) {
             Connector c = rows.get(id);
             if (c == null) return 0;

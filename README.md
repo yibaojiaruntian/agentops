@@ -176,6 +176,17 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 - **连接器空状态**：列表为空时保留 `el-empty` 与「暂无连接器」文案，增加「查看接入引导」（跳转 `/onboarding`）与「刷新」。
 - **路由切换界面**：连接器页新增「数据源路由切换」卡片，读取 `GET /api/connectors/routes` 展示各能力标签、当前路由与可选适配器（含 `auto`）；管理员选择新路由时先打开「数据源切换预检」弹窗并调用 `POST /api/connectors/routes/preflight`，仅 `switchable=true` 可点击「确认切换」，确认后才 `PUT /api/connectors/routes` 保存到当前组织并提示成功/失败；预检阻断、预检接口/响应异常或切换失败均保持原路由且不乐观更新，支持重试/取消；非管理员看到只读提示且控件禁用；路由加载失败展示错误与重试。接口返回异常形状时静默不渲染卡片。
 
+### 连接器实例与实例路由（connector-instance-routing）
+
+- **实例模型**：`connector` 表新增显式 `adapter_type`（适配器类型）与 `environment`（环境标识，缺省 `default`），唯一键仍为 `(org_id, name)`，因此同一组织可同时维护同一适配器类型的多个实例（如「Loki 日志」与「Loki 预发」）。内置清单同步为当前组织写入带显式 `adapter_type` 的默认实例，不覆盖已有实例的用户配置、状态与环境。
+- **创建实例接口**：`POST /api/connectors`（`@RequireRole({"admin"})`），请求体 `{ name, adapterType, environment?, config? }`；名称在当前组织内唯一且 ≤128 字符、适配器必须已注册、环境缺省 `default` 且 ≤32 字符、未提供配置时使用该适配器的默认配置模板（提供时必须是合法 JSON 对象）；校验失败返回 40001 且不写入数据库，非管理员 40301。连接器视图新增 `adapterType`（显式列优先，旧数据回退内置名称反查）与 `environment`，仍只返回脱敏后的配置。
+- **路由目标**：`auto` / 适配器类型（解析为该类型**默认实例**，即 `adapter_type` 匹配且 id 最小的一行）/ `instance:<connectorId>`（绑定具体实例）。`GET /api/connectors/routes` 保留 `routes` 与 `available`，新增 `instances`（每能力可用实例：connectorId、目标值、名称、适配器类型、环境、连接器状态、是否默认）；默认实例的目标值仍为适配器类型以兼容既有路由值，非默认实例为 `instance:<id>`。`PUT /api/connectors/routes` 接受三种目标，实例必须属于当前组织且其适配器支持该能力，否则返回 40001 且路由不变。
+- **执行语义**：查询、探活与预检按目标实例的不可变配置快照执行；`auto` 按真实适配器优先级使用各适配器的默认实例；显式实例不存在、不属于当前组织、适配器不支持该能力或执行失败均返回可读错误，**不换源、不换实例、不回退其他组织或 Mock**。预检响应的 `target` 新增 `connectorId` 与 `environment`。
+- **前端**：连接器页顶部为管理员提供「新增实例」弹窗（实例名称、适配器类型、环境标识、可选配置 JSON），创建成功后刷新连接器列表与路由；路由矩阵的选择器在适配器类型选项之外展示非默认实例（实例名 + 适配器类型 + 环境），选择后仍先走预检弹窗，弹窗展示目标实例名称、ID 与环境；非管理员保持只读。
+- **迁移**：已有库执行 `infra/db/migrate-connector-instance.sql`（幂等：加三列 + 按内置名称回填 `adapter_type`，用户自定义实例保持原值）。
+- **端到端实测**（2026-12-22，本机控制台 8088 + MySQL 8）：创建第二实例「Loki 预发」（`loki`/`staging`，配置指向不可达端口）→ 路由视图出现 `loki`（默认，value=`loki`）与 `instance:370`（staging）→ 绑定 `logs.search` 到该实例后查询错误只指向实例配置（`无法连接 http://127.0.0.1:19999`），未回退同适配器另一实例；该实例预检 `switchable=false`、`target.connectorId=370`、`environment=staging`；跨组织实例与非法实例 id 均返回 400 + 40001；默认实例预检 `switchable=true`（试查 3 条）→ 切到 `loki` 后查询 `source=loki`、`mock=false`、`matchCount=201`。
+- **费用**：0 元（不调用大模型）。
+
 ### 连接器页信息架构（connector-catalog-ia）
 
 - **路由矩阵置顶**：连接器页顶部展示当前组织 5 个能力的「数据源路由切换」矩阵，每行含能力中文名 + capability、当前路由选择器（选项展示中文名 + adapterType，保留 `auto`）、源状态标签（`可用 · 真实源` / `未连接 · 真实源` / `模拟源` / `未接入` / `自动选择`）。仅管理员可切换，非管理员只读。
@@ -236,12 +247,13 @@ ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
 | PATCH | `/api/diagnoses/{id}/status` | 诊断任务状态流转 |
 | POST | `/api/webhook/alertmanager` | 接收外部告警（指纹去重 + 活动事故合并 + resolved） |
 | GET | `/api/alerts?incidentId=` | 按事故查询原始告警 |
-| GET | `/api/connectors` | 连接器卡片列表 |
+| GET | `/api/connectors` | 连接器卡片列表（含显式 `adapterType` 与 `environment`） |
+| POST | `/api/connectors` | 创建连接器实例（同适配器类型可多实例；管理员） |
 | GET | `/api/connectors/{id}` | 连接器详情 |
 | PUT | `/api/connectors/{id}/config` | 保存连接器配置（非法 JSON 返回 40001） |
 | POST | `/api/connectors/{id}/connect` | 连接（触发真实连通性探测并回写状态） |
 | POST | `/api/connectors/{id}/disconnect` | 断开 |
-| GET | `/api/connectors/routes` | 当前能力路由与可选适配器 |
+| GET | `/api/connectors/routes` | 当前能力路由、可选适配器与可选实例（`instances`） |
 | PUT | `/api/connectors/routes` | 运行时切换能力路由（适配器类型或 auto；非法返回 40001） |
 | POST | `/api/connectors/routes/preflight` | 路由切换预检（只读：目标探活 + 当前/目标试查对比；管理员） |
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |

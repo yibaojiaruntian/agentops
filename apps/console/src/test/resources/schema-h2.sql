@@ -58,15 +58,17 @@ CREATE TABLE IF NOT EXISTS user (
 );
 
 CREATE TABLE IF NOT EXISTS connector (
-  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
-  name       VARCHAR(128) NOT NULL,
-  category   VARCHAR(32)  NOT NULL,
-  provider   VARCHAR(64)  NOT NULL,
-  status     VARCHAR(32)  NOT NULL DEFAULT 'disconnected',
-  org_id     BIGINT       NOT NULL DEFAULT 1,
-  config     CLOB,
-  created_at TIMESTAMP    NOT NULL,
-  updated_at TIMESTAMP    NOT NULL,
+  id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name         VARCHAR(128) NOT NULL,
+  category     VARCHAR(32)  NOT NULL,
+  provider     VARCHAR(64)  NOT NULL,
+  adapter_type VARCHAR(64)  NOT NULL DEFAULT '',
+  environment  VARCHAR(32)  NOT NULL DEFAULT 'default',
+  status       VARCHAR(32)  NOT NULL DEFAULT 'disconnected',
+  org_id       BIGINT       NOT NULL DEFAULT 1,
+  config       CLOB,
+  created_at   TIMESTAMP    NOT NULL,
+  updated_at   TIMESTAMP    NOT NULL,
   CONSTRAINT uk_connector_org_name UNIQUE (org_id, name)
 );
 
@@ -74,6 +76,7 @@ CREATE TABLE IF NOT EXISTS connector_route (
   org_id       BIGINT      NOT NULL,
   capability   VARCHAR(64) NOT NULL,
   adapter_type VARCHAR(64) NOT NULL,
+  connector_id BIGINT      NULL,
   updated_at   TIMESTAMP   NOT NULL,
   PRIMARY KEY (org_id, capability)
 );

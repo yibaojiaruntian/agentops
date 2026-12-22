@@ -23,6 +23,9 @@ public interface ConnectorMapper {
 
     List<Connector> selectAll(@Param("orgId") Long orgId);
 
+    /** 按组织 + 显式适配器类型列出实例（按 id 升序，首条/内置名称为默认实例）。 */
+    List<Connector> selectByAdapterType(@Param("orgId") Long orgId, @Param("adapterType") String adapterType);
+
     int updateStatus(@Param("id") Long id,
                      @Param("status") String status,
                      @Param("updatedAt") LocalDateTime updatedAt);

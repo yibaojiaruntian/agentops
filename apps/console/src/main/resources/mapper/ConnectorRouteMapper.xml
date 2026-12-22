@@ -7,11 +7,12 @@
     <result column="org_id" property="orgId"/>
     <result column="capability" property="capability"/>
     <result column="adapter_type" property="adapterType"/>
+    <result column="connector_id" property="connectorId"/>
     <result column="updated_at" property="updatedAt"/>
   </resultMap>
 
   <sql id="columns">
-    org_id, capability, adapter_type, updated_at
+    org_id, capability, adapter_type, connector_id, updated_at
   </sql>
 
   <select id="selectByOrg" resultMap="ConnectorRouteMap">
@@ -24,10 +25,11 @@
   </select>
 
   <insert id="upsert" parameterType="com.ecut.agentops.model.ConnectorRoute">
-    INSERT INTO connector_route (org_id, capability, adapter_type, updated_at)
-    VALUES (#{orgId}, #{capability}, #{adapterType}, #{updatedAt})
+    INSERT INTO connector_route (org_id, capability, adapter_type, connector_id, updated_at)
+    VALUES (#{orgId}, #{capability}, #{adapterType}, #{connectorId}, #{updatedAt})
     ON DUPLICATE KEY UPDATE
       adapter_type = VALUES(adapter_type),
+      connector_id = VALUES(connector_id),
       updated_at = VALUES(updated_at)
   </insert>
 

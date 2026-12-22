@@ -22,10 +22,31 @@ export interface ConnectorConfigField {
   help?: string
 }
 
-/** 当前组织各能力路由与可选适配器。 */
+/** 路由可选的连接器实例（默认实例 value 为适配器类型，非默认实例为 instance:<id>）。 */
+export interface RouteInstanceView {
+  connectorId: number
+  value: string
+  name: string
+  adapterType: string
+  environment: string
+  status: string
+  isDefault: boolean
+}
+
+/** 当前组织各能力路由、可选适配器与可选实例。 */
 export interface RoutesView {
   routes: Record<string, string>
   available: Record<string, string[]>
+  /** 旧响应可能缺少该字段；缺失时按空对象处理。 */
+  instances?: Record<string, RouteInstanceView[]>
+}
+
+/** 创建连接器实例请求。 */
+export interface CreateConnectorPayload {
+  name: string
+  adapterType: string
+  environment?: string
+  config?: string
 }
 
 /** 路由切换预检请求：示例字段可选，缺省由后端使用受控小样本默认值。 */
@@ -46,6 +67,10 @@ export interface RoutePreflightTarget {
   connectorStatus: string
   mock: boolean
   configured: boolean
+  /** 目标连接器实例 ID；未配置或解析不到实例时为 null。 */
+  connectorId?: number | null
+  /** 目标实例环境标识；未配置时为 null。 */
+  environment?: string | null
 }
 
 /** 预检目标连通性探测结果。 */
@@ -97,6 +122,8 @@ export interface Connector {
   status: ConnectorStatus
   description: string
   adapterType: string
+  /** 环境标识（缺省 default）；同一适配器类型的多个实例靠它区分。 */
+  environment?: string
   capabilities: string[]
   /** JSON 字符串，可能包含 *** 掩码；原样回传后端，后端会保留被掩码字段的原值。 */
   config: string

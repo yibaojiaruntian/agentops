@@ -25,6 +25,10 @@ public class Connector {
     private String name;
     private String category;
     private String provider;
+    /** 显式适配器类型（不再依赖内置名称反查）。 */
+    private String adapterType;
+    /** 实例环境标识，默认 default。 */
+    private String environment;
     private String status;
     private String config;
     private LocalDateTime createdAt;
@@ -40,6 +44,10 @@ public class Connector {
     public void setCategory(String category) { this.category = category; }
     public String getProvider() { return provider; }
     public void setProvider(String provider) { this.provider = provider; }
+    public String getAdapterType() { return adapterType; }
+    public void setAdapterType(String adapterType) { this.adapterType = adapterType; }
+    public String getEnvironment() { return environment; }
+    public void setEnvironment(String environment) { this.environment = environment; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public String getConfig() { return config; }

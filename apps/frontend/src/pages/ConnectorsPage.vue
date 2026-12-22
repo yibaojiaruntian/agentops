@@ -8,7 +8,10 @@
           探测失败会直接展示失败原因。
         </p>
       </div>
-      <el-button :loading="store.listLoading" @click="refresh">刷新</el-button>
+      <div class="head-actions">
+        <el-button v-if="auth.isAdmin" type="primary" @click="openCreate">新增实例</el-button>
+        <el-button :loading="store.listLoading" @click="refresh">刷新</el-button>
+      </div>
     </div>
 
     <el-alert
@@ -82,7 +85,17 @@
             @change="(val: string) => onRouteChange(cap, val)"
           >
             <el-option label="自动（按真实源优先级）" value="auto" />
-            <el-option v-for="t in routeOptions(cap)" :key="t" :label="routeOptionLabel(t)" :value="t" />
+            <el-option
+              v-for="opt in routeSelectOptions(cap)"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            >
+              <span>{{ opt.label }}</span>
+              <span v-if="opt.instance" class="opt-hint">
+                {{ opt.instance.environment }}
+              </span>
+            </el-option>
           </el-select>
           <el-tag size="small" effect="plain" class="route-status" :type="routeStatusType(cap)">
             {{ routeStatusText(cap) }}
@@ -343,6 +356,56 @@
       </el-tabs>
     </el-card>
 
+    <el-dialog v-model="createVisible" title="新增连接器实例" width="560px">
+      <el-alert
+        class="mb-12"
+        type="info"
+        :closable="false"
+        show-icon
+        title="同一适配器类型可创建多个实例（如生产与预发），路由可单独绑定到某个实例。"
+      />
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="110px">
+        <el-form-item label="实例名称" prop="name">
+          <el-input v-model="createForm.name" placeholder="如 Loki 预发" autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="适配器类型" prop="adapterType">
+          <el-select v-model="createForm.adapterType" placeholder="选择适配器类型" class="create-select">
+            <el-option
+              v-for="t in adapterTypeOptions"
+              :key="t.value"
+              :label="t.label"
+              :value="t.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="环境标识" prop="environment">
+          <el-input v-model="createForm.environment" placeholder="缺省 default" autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="配置 JSON">
+          <el-input
+            v-model="createForm.config"
+            type="textarea"
+            :rows="6"
+            class="code-area"
+            placeholder="留空则使用该适配器的默认配置模板"
+          />
+        </el-form-item>
+      </el-form>
+      <el-alert
+        v-if="createError"
+        class="mb-12"
+        type="error"
+        show-icon
+        :closable="false"
+        title="创建失败"
+        :description="createError"
+      />
+      <template #footer>
+        <el-button :disabled="creating" @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreate">创建</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="configVisible" title="配置连接器" width="640px">
       <div v-if="configTarget" class="config-meta">
         <span>{{ configTarget.name }}</span>
@@ -432,6 +495,16 @@
             <span class="muted">（{{ preflight.target.adapterType }}）</span>
           </el-descriptions-item>
           <el-descriptions-item label="提供方">{{ preflight.target.provider }}</el-descriptions-item>
+          <el-descriptions-item label="目标实例">
+            <span>{{ preflight.target.name }}</span>
+            <el-tag v-if="preflight.target.connectorId" size="small" effect="plain" class="ml-6">
+              #{{ preflight.target.connectorId }}
+            </el-tag>
+            <el-tag v-if="preflight.target.environment" size="small" type="info" effect="plain" class="ml-6">
+              {{ preflight.target.environment }}
+            </el-tag>
+            <span v-if="!preflight.target.connectorId" class="muted">默认实例</span>
+          </el-descriptions-item>
           <el-descriptions-item label="连接器状态">
             {{ preflight.target.connectorStatus }}
             <el-tag v-if="preflight.target.mock" size="small" type="info" class="ml-6">Mock</el-tag>
@@ -575,6 +648,8 @@ import {
   type Connector,
   type ConnectorDomainKey,
   type ConnectorStatus,
+  type CreateConnectorPayload,
+  type RouteInstanceView,
   type RoutePreflightView
 } from '@/types/connector'
 
@@ -738,6 +813,67 @@ function routeOptions(cap: string): string[] {
   return list
 }
 
+/** 路由选择器选项：适配器类型（默认实例）在前，非默认实例追加为 instance:<id>。 */
+interface RouteSelectOption {
+  value: string
+  label: string
+  instance?: RouteInstanceView
+}
+
+function routeSelectOptions(cap: string): RouteSelectOption[] {
+  const options: RouteSelectOption[] = []
+  const defaultInstanceByType = new Map<string, RouteInstanceView>()
+  for (const inst of store.routeInstances(cap)) {
+    if (inst.isDefault) {
+      defaultInstanceByType.set(inst.adapterType, inst)
+    }
+  }
+  for (const type of routeOptions(cap)) {
+    const inst = defaultInstanceByType.get(type)
+    if (inst) {
+      options.push({ value: type, label: inst.name + ' (' + type + ')', instance: inst })
+      continue
+    }
+    // 旧响应无 instances 时沿用连接器列表里的实例名
+    const row = findConnectorByAdapter(type)
+    options.push({ value: type, label: row ? row.name + ' (' + type + ')' : type })
+  }
+  // 非默认实例：同一适配器的第二及以后实例
+  const current = currentRoute(cap)
+  for (const inst of store.routeInstances(cap)) {
+    if (inst.isDefault) continue
+    options.push({
+      value: inst.value,
+      label: inst.name + ' · ' + inst.adapterType,
+      instance: inst
+    })
+  }
+  // 当前路由值若不在选项中（如旧数据绑定已删除实例），保留展示以免选择框为空
+  if (current && current !== 'auto' && !options.some((o) => o.value === current)) {
+    options.push({ value: current, label: current + '（当前路由）' })
+  }
+  return options
+}
+
+/** 适配器类型选项：来自各能力的可用适配器并集，按类型去重。 */
+const adapterTypeOptions = computed(() => {
+  const r = store.routes
+  const types = new Set<string>()
+  if (r) {
+    for (const list of Object.values(r.available || {})) {
+      for (const t of list || []) types.add(t)
+    }
+  }
+  if (types.size === 0) {
+    for (const c of store.items) {
+      if (c.adapterType) types.add(c.adapterType)
+    }
+  }
+  return Array.from(types)
+    .sort()
+    .map((t) => ({ value: t, label: t }))
+})
+
 /* ---------- 路由切换预检弹窗 ---------- */
 const preflightVisible = ref(false)
 const preflightLoading = ref(false)
@@ -846,6 +982,59 @@ async function onDisconnect(c: Connector) {
     ElMessage.success(c.name + ' 已断开')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+/* ---------- 新增实例 ---------- */
+const createVisible = ref(false)
+const creating = ref(false)
+const createError = ref('')
+const createFormRef = ref<FormInstance>()
+const createForm = reactive({ name: '', adapterType: '', environment: 'default', config: '' })
+const createRules: FormRules = {
+  name: [
+    { required: true, message: '请填写实例名称', trigger: 'blur' },
+    { max: 128, message: '名称最多 128 字符', trigger: 'blur' }
+  ],
+  adapterType: [{ required: true, message: '请选择适配器类型', trigger: 'change' }],
+  environment: [{ max: 32, message: '环境标识最多 32 字符', trigger: 'blur' }]
+}
+
+function openCreate() {
+  createError.value = ''
+  createForm.name = ''
+  createForm.adapterType = ''
+  createForm.environment = 'default'
+  createForm.config = ''
+  createVisible.value = true
+}
+
+async function submitCreate() {
+  if (creating.value) return
+  const formRefValue = createFormRef.value
+  if (formRefValue) {
+    const valid = await formRefValue.validate().catch(() => false)
+    if (!valid) return
+  }
+  const payload: CreateConnectorPayload = {
+    name: createForm.name.trim(),
+    adapterType: createForm.adapterType.trim()
+  }
+  const env = createForm.environment.trim()
+  if (env) payload.environment = env
+  const cfg = createForm.config.trim()
+  if (cfg) payload.config = cfg
+
+  creating.value = true
+  createError.value = ''
+  try {
+    const created = await store.createInstance(payload)
+    ElMessage.success('已创建实例 ' + created.name)
+    createVisible.value = false
+  } catch (e) {
+    createError.value = toMessage(e)
+  } finally {
+    creating.value = false
   }
 }
 
@@ -1013,6 +1202,9 @@ onMounted(refresh)
 .connectors-page { display: flex; flex-direction: column; gap: 14px; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .head-text { min-width: 0; }
+.head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.opt-hint { float: right; color: var(--el-text-color-secondary); font-size: 12px; }
+.create-select { width: 100%; }
 .head-title { margin: 0 0 4px; font-size: 15px; font-weight: 650; color: var(--text); }
 .head-desc { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; max-width: 720px; }
 .grid { margin: 0 !important; }

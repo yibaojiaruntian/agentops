@@ -130,6 +130,76 @@ describe('api client 连接器接口', () => {
     expect(res.available['logs.search']).toEqual(['ssh-log', 'logfile'])
   })
 
+  it('路由响应可携带实例列表与 instance:<id> 目标值', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        routes: { 'logs.search': 'instance:25' },
+        available: { 'logs.search': ['loki', 'logfile'] },
+        instances: {
+          'logs.search': [
+            {
+              connectorId: 21,
+              value: 'loki',
+              name: 'Loki 日志',
+              adapterType: 'loki',
+              environment: 'default',
+              status: 'connected',
+              isDefault: true
+            },
+            {
+              connectorId: 25,
+              value: 'instance:25',
+              name: 'Loki 预发',
+              adapterType: 'loki',
+              environment: 'staging',
+              status: 'disconnected',
+              isDefault: false
+            }
+          ]
+        }
+      }
+    })
+    const res = await api.connectors.routes()
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/routes')
+    expect(res.routes['logs.search']).toBe('instance:25')
+    expect(res.instances?.['logs.search']?.[1]?.environment).toBe('staging')
+    expect(res.instances?.['logs.search']?.[0]?.isDefault).toBe(true)
+  })
+
+  it('创建实例使用 POST /api/connectors 并提交名称/适配器/环境', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: { id: 77, name: 'Loki 预发', adapterType: 'loki', environment: 'staging' }
+    })
+    const created = await api.connectors.create({
+      name: 'Loki 预发',
+      adapterType: 'loki',
+      environment: 'staging',
+      config: '{"baseUrl":"http://127.0.0.1:19999"}'
+    })
+    const init = fn.mock.calls[0]![1] as RequestInit
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({
+      name: 'Loki 预发',
+      adapterType: 'loki',
+      environment: 'staging',
+      config: '{"baseUrl":"http://127.0.0.1:19999"}'
+    })
+    expect(created.id).toBe(77)
+    expect(created.environment).toBe('staging')
+  })
+
+  it('创建实例失败时抛出后端 message', async () => {
+    mockFetch({ code: 40001, message: '适配器不存在: no-such', data: null })
+    await expect(
+      api.connectors.create({ name: 'x', adapterType: 'no-such' })
+    ).rejects.toThrow('适配器不存在: no-such')
+  })
+
   it('路由切换使用 PUT /api/connectors/routes 并提交能力映射', async () => {
     const fn = mockFetch({
       code: 0,

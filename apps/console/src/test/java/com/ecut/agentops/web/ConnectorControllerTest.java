@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,7 +36,7 @@ class ConnectorControllerTest {
     private ConnectorService.RoutePreflight sampleResult(boolean switchable, String blockingReason) {
         return new ConnectorService.RoutePreflight(
                 Query.CAP_LOGS, "ssh-log", "loki",
-                new ConnectorService.PreflightTarget("loki", "Loki 日志", "Loki", "connected", false, true),
+                new ConnectorService.PreflightTarget("loki", "Loki 日志", "Loki", "connected", false, true, 1L, "default"),
                 new ConnectorService.PreflightProbe(true, null, 12),
                 new ConnectorService.PreflightQuery("ssh-log", "ssh-log", false, true, null, 1, 1, false, 20),
                 new ConnectorService.PreflightQuery("loki", "loki", false, switchable, switchable ? null : "试查失败: timeout",
@@ -118,6 +119,67 @@ class ConnectorControllerTest {
                 .andExpect(jsonPath("$.message").value("缺少目标数据源"));
 
         Mockito.verifyNoInteractions(connectorService);
+    }
+
+    @Test
+    void createReturnsEnvelopeAndPassesRequestFields() throws Exception {
+        ConnectorService.ConnectorView view = new ConnectorService.ConnectorView();
+        view.setId(77L);
+        view.setName("Loki 预发");
+        view.setAdapterType("loki");
+        view.setEnvironment("staging");
+        view.setStatus("disconnected");
+        Mockito.when(connectorService.createInstance(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+                .thenReturn(view);
+
+        String body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+                java.util.Map.of("name", "Loki 预发", "adapterType", "loki",
+                        "environment", "staging", "config", "{\"baseUrl\":\"http://127.0.0.1:19999\"}"));
+        mvc.perform(post("/api/connectors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.id").value(77))
+                .andExpect(jsonPath("$.data.adapterType").value("loki"))
+                .andExpect(jsonPath("$.data.environment").value("staging"));
+
+        ArgumentCaptor<String> name = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> adapter = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> env = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> config = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(connectorService).createInstance(name.capture(), adapter.capture(),
+                env.capture(), config.capture());
+        assertEquals("Loki 预发", name.getValue());
+        assertEquals("loki", adapter.getValue());
+        assertEquals("staging", env.getValue());
+        assertTrue(config.getValue().contains("19999"));
+    }
+
+    @Test
+    void createRejectsEmptyBodyAndMapsIllegalArgumentTo40001() throws Exception {
+        mvc.perform(post("/api/connectors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("连接器名称不能为空"));
+
+        mvc.perform(post("/api/connectors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"x\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("缺少适配器类型"));
+
+        Mockito.when(connectorService.createInstance(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+                .thenThrow(new IllegalArgumentException("适配器不存在: no-such"));
+        mvc.perform(post("/api/connectors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"x\",\"adapterType\":\"no-such\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("适配器不存在: no-such"));
     }
 
     @Test
