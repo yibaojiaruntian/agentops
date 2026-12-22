@@ -16,6 +16,8 @@ import type {
   DataQueryResult,
   LogsQueryPayload,
   MetricsQueryPayload,
+  RoutePreflightPayload,
+  RoutePreflightView,
   RoutesView
 } from '@/types/connector'
 import type { OnboardingView } from '@/types/onboarding'
@@ -68,6 +70,12 @@ export type {
   DataQueryResult,
   LogsQueryPayload,
   MetricsQueryPayload,
+  RoutePreflightPayload,
+  RoutePreflightQuery,
+  RoutePreflightSample,
+  RoutePreflightTarget,
+  RoutePreflightProbe,
+  RoutePreflightView,
   RoutesView
 } from '@/types/connector'
 export type {
@@ -272,7 +280,10 @@ export const api = {
     routes: () => apiGet<RoutesView>('/api/connectors/routes'),
     /** 切换当前组织路由（能力 -> 适配器类型或 auto）；需要管理员角色。 */
     updateRoutes: (routes: Record<string, string>) =>
-      apiPut<RoutesView>('/api/connectors/routes', routes)
+      apiPut<RoutesView>('/api/connectors/routes', routes),
+    /** 路由切换预检（只读）：目标探测 + 当前/目标试查对比；需要管理员角色。 */
+    preflightRoutes: (payload: RoutePreflightPayload) =>
+      apiPost<RoutePreflightView>('/api/connectors/routes/preflight', payload)
   },
   onboarding: {
     /** 首次引导状态（只读，按当前登录组织）。 */

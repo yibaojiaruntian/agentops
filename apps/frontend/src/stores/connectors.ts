@@ -6,6 +6,8 @@ import type {
   DataQueryResult,
   LogsQueryPayload,
   MetricsQueryPayload,
+  RoutePreflightPayload,
+  RoutePreflightView,
   RoutesView
 } from '@/types/connector'
 
@@ -20,6 +22,38 @@ function isRoutesView(value: unknown): value is RoutesView {
     typeof v.available === 'object' &&
     !Array.isArray(v.available)
   )
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 预检响应形状校验：字段缺失或类型不符时抛出可读错误，不渲染半截结果。 */
+function isRoutePreflightView(value: unknown): value is RoutePreflightView {
+  if (!isRecord(value)) return false
+  if (
+    typeof value.capability !== 'string' ||
+    typeof value.currentSource !== 'string' ||
+    typeof value.targetSource !== 'string' ||
+    typeof value.switchable !== 'boolean'
+  ) {
+    return false
+  }
+  const target = value.target
+  if (!isRecord(target) || typeof target.adapterType !== 'string' || typeof target.configured !== 'boolean') {
+    return false
+  }
+  const probe = value.targetProbe
+  if (!isRecord(probe) || typeof probe.available !== 'boolean') return false
+  for (const key of ['current', 'candidate'] as const) {
+    const q = value[key]
+    if (!isRecord(q) || typeof q.ok !== 'boolean' || typeof q.routeSource !== 'string') return false
+  }
+  const sample = value.sample
+  if (!isRecord(sample) || typeof sample.service !== 'string' || typeof sample.limit !== 'number') {
+    return false
+  }
+  return true
 }
 
 export const useConnectorsStore = defineStore('connectors', () => {
@@ -73,22 +107,31 @@ export const useConnectorsStore = defineStore('connectors', () => {
     }
   }
 
-  async function updateRoute(capability: string, source: string): Promise<RoutesView | null> {
+  /**
+   * 提交路由切换：只有后端返回合法 RoutesView 才更新本地路由；
+   * 失败或响应形状异常一律抛错且保持原路由（不做本地乐观覆盖）。
+   */
+  async function updateRoute(capability: string, source: string): Promise<RoutesView> {
     routeBusyCap.value = capability
     try {
       const updated = await api.connectors.updateRoutes({ [capability]: source })
-      if (isRoutesView(updated)) {
-        routes.value = updated
-      } else if (routes.value) {
-        routes.value = {
-          ...routes.value,
-          routes: { ...routes.value.routes, [capability]: source }
-        }
+      if (!isRoutesView(updated)) {
+        throw new Error('路由响应格式异常')
       }
-      return isRoutesView(updated) ? updated : null
+      routes.value = updated
+      return updated
     } finally {
       routeBusyCap.value = null
     }
+  }
+
+  /** 路由切换预检（只读）：校验响应形状后返回对比结果，不修改本地路由。 */
+  async function preflightRoute(payload: RoutePreflightPayload): Promise<RoutePreflightView> {
+    const result = await api.connectors.preflightRoutes(payload)
+    if (!isRoutePreflightView(result)) {
+      throw new Error('预检响应格式异常')
+    }
+    return result
   }
 
   /** 用接口返回的最新连接器覆盖列表中的同一条记录。 */
@@ -183,6 +226,7 @@ export const useConnectorsStore = defineStore('connectors', () => {
     fetchConnectors,
     fetchRoutes,
     updateRoute,
+    preflightRoute,
     connect,
     disconnect,
     updateConfig,

@@ -31,6 +31,37 @@ public class ConnectorService {
     /** 脱敏占位。 */
     public static final String MASK = "***";
 
+    /** 预检示例请求默认值（控制在很小的查询范围内，避免误触发大查询）。 */
+    public static final String DEFAULT_SAMPLE_SERVICE = "product-service";
+    public static final String DEFAULT_SAMPLE_METRIC = "process_cpu_usage";
+    public static final int DEFAULT_SAMPLE_LIMIT = 3;
+    public static final int MAX_SAMPLE_LIMIT = 10;
+
+    /** 切换预检：目标适配器与连接器解析结果（不含任何配置值）。 */
+    public record PreflightTarget(String adapterType, String name, String provider, String connectorStatus,
+                                  boolean mock, boolean configured) {
+    }
+
+    /** 切换预检：目标适配器连通性探测结果。 */
+    public record PreflightProbe(boolean available, String error, long elapsedMs) {
+    }
+
+    /** 切换预检：当前/目标同一示例请求的试查摘要。 */
+    public record PreflightQuery(String routeSource, String source, boolean mock, boolean ok, String error,
+                                 long itemCount, long matchCount, boolean truncated, long durationMs) {
+    }
+
+    /** 切换预检实际使用的示例参数。 */
+    public record PreflightSample(String service, String metric, Integer limit) {
+    }
+
+    /** 切换预检结果：只读，不修改路由或连接器状态。 */
+    public record RoutePreflight(String capability, String currentSource, String targetSource,
+                                 PreflightTarget target, PreflightProbe targetProbe,
+                                 PreflightQuery current, PreflightQuery candidate,
+                                 PreflightSample sample, boolean switchable, String blockingReason) {
+    }
+
     private final ConnectorMapper connectorMapper;
     private final ConnectorRegistry registry;
     private final BuiltinConnectors builtinConnectors;
@@ -260,11 +291,16 @@ public class ConnectorService {
     @Transactional
     public Query.QueryResult query(String capability, Query.QueryRequest request, Long orgId) {
         Long targetOrg = orgId == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : orgId;
+        String route = routingService.route(targetOrg, capability);
+        return executeRoute(capability, route, request, targetOrg);
+    }
+
+    /** 按指定路由执行一次查询（不持久化路由）；供正常查询与切换预检复用。 */
+    private Query.QueryResult executeRoute(String capability, String route, Query.QueryRequest request, Long targetOrg) {
         List<ConnectorAdapter> adapters = registry.findByCapability(capability);
         if (adapters.isEmpty()) {
             throw new NotFoundException("没有支持该能力的连接器: " + capability);
         }
-        String route = routingService.route(targetOrg, capability);
         if (route != null && !route.isBlank() && !"auto".equalsIgnoreCase(route)) {
             ConnectorAdapter chosen = adapters.stream()
                     .filter(a -> a.type().equalsIgnoreCase(route))
@@ -313,6 +349,148 @@ public class ConnectorService {
             }
         }
         return Query.QueryResult.failure(capability, false, "没有可用的数据源");
+    }
+
+    /** 预检试查：按指定目标路由执行一次示例查询，不改变持久化路由。 */
+    public Query.QueryResult previewQuery(String capability, String routeSource, Query.QueryRequest request) {
+        return previewQuery(capability, routeSource, request, com.ecut.agentops.auth.AuthContext.orgId());
+    }
+
+    @Transactional(readOnly = true)
+    public Query.QueryResult previewQuery(String capability, String routeSource, Query.QueryRequest request, Long orgId) {
+        Long targetOrg = orgId == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : orgId;
+        String route = routingService.validateTarget(capability, routeSource);
+        return executeRoute(capability, route, request, targetOrg);
+    }
+
+    /**
+     * 路由切换预检：解析目标连接器并探活，使用同一示例请求对比当前路由与目标路由的试查摘要。
+     * 全程只读，不修改 connector_route、connector 状态或配置。
+     */
+    public RoutePreflight preflightRoute(String capability, String source, Query.QueryRequest sample) {
+        return preflightRoute(com.ecut.agentops.auth.AuthContext.orgId(), capability, source, sample);
+    }
+
+    @Transactional(readOnly = true)
+    public RoutePreflight preflightRoute(Long orgId, String capability, String source, Query.QueryRequest sample) {
+        Long targetOrg = orgId == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : orgId;
+        String targetSource = routingService.validateTarget(capability, source);
+        String currentSource = routingService.route(targetOrg, capability);
+        Query.QueryRequest effective = normalizeSample(capability, sample);
+
+        long start = System.nanoTime();
+        Query.QueryResult currentResult = executeRoute(capability, currentSource, effective, targetOrg);
+        long currentMs = elapsedMs(start);
+
+        start = System.nanoTime();
+        Query.QueryResult candidateResult = executeRoute(capability, targetSource, effective, targetOrg);
+        long candidateMs = elapsedMs(start);
+
+        ConnectorAdapter targetAdapter;
+        if (!"auto".equals(targetSource)) {
+            targetAdapter = registry.findOne(targetSource);
+        } else {
+            targetAdapter = candidateResult.source() == null ? null : registry.findOne(candidateResult.source());
+        }
+        Connector targetConnector = targetAdapter == null ? null : findByAdapterType(targetOrg, targetAdapter.type());
+        boolean configured = false;
+        PreflightTarget target;
+        PreflightProbe probe;
+        if (targetAdapter == null) {
+            target = new PreflightTarget(targetSource, targetSource, "", "missing", false, false);
+            probe = new PreflightProbe(false, "未找到目标适配器: " + targetSource, 0);
+        } else {
+            ConnectorContext context = contextFor(targetOrg, targetAdapter);
+            configured = context != null;
+            String status = targetConnector != null ? targetConnector.getStatus()
+                    : (targetAdapter.mock() ? Connector.STATUS_MOCK : "missing");
+            target = new PreflightTarget(targetAdapter.type(), targetAdapter.displayName(),
+                    targetAdapter.provider(), status, targetAdapter.mock(), configured);
+            if (!configured) {
+                probe = new PreflightProbe(false, "当前工作空间未配置连接器: " + targetAdapter.type(), 0);
+            } else {
+                ConnectorAdapter.ProbeResult raw = safeProbe(targetAdapter, context);
+                probe = new PreflightProbe(raw.available(), raw.error(), raw.elapsedMs());
+            }
+        }
+        PreflightQuery current = digest(currentSource, currentResult, currentMs);
+        PreflightQuery candidate = digest(targetSource, candidateResult, candidateMs);
+        String blockingReason = null;
+        if (!configured) {
+            blockingReason = probe.error() == null ? "目标连接器未配置" : probe.error();
+        } else if (!probe.available()) {
+            blockingReason = "目标连接器探测失败: " + (probe.error() == null ? "未知原因" : probe.error());
+        } else if (!candidate.ok()) {
+            blockingReason = "试查失败: " + (candidate.error() == null ? "未知原因" : candidate.error());
+        }
+        return new RoutePreflight(capability, currentSource, targetSource, target, probe, current, candidate,
+                new PreflightSample(effective.service(), effective.metric(), effective.limit()),
+                blockingReason == null, blockingReason);
+    }
+
+    private Query.QueryRequest normalizeSample(String capability, Query.QueryRequest sample) {
+        String service = sample == null ? null : trimToNull(sample.service());
+        if (service == null) {
+            service = DEFAULT_SAMPLE_SERVICE;
+        }
+        String metric = sample == null ? null : trimToNull(sample.metric());
+        if (Query.CAP_METRICS.equals(capability) && metric == null) {
+            metric = DEFAULT_SAMPLE_METRIC;
+        }
+        List<String> keywords = new ArrayList<>();
+        if (sample != null && sample.keywords() != null) {
+            for (String k : sample.keywords()) {
+                String t = trimToNull(k);
+                if (t != null && !keywords.contains(t)) {
+                    keywords.add(t);
+                }
+            }
+        }
+        int limit = sample == null || sample.limit() == null ? DEFAULT_SAMPLE_LIMIT : sample.limit();
+        limit = Math.max(1, Math.min(limit, MAX_SAMPLE_LIMIT));
+        return new Query.QueryRequest(service, metric, keywords, null, null, limit, null, null);
+    }
+
+    private ConnectorAdapter.ProbeResult safeProbe(ConnectorAdapter adapter, ConnectorContext context) {
+        long start = System.nanoTime();
+        try {
+            ConnectorAdapter.ProbeResult result = adapter.probe(context);
+            if (result != null) {
+                return result;
+            }
+            return ConnectorAdapter.ProbeResult.failed("探活未返回结果", elapsedMs(start));
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return ConnectorAdapter.ProbeResult.failed(msg, elapsedMs(start));
+        }
+    }
+
+    private static PreflightQuery digest(String routeSource, Query.QueryResult result, long durationMs) {
+        long items = sizeOf(result.series()) + sizeOf(result.logs()) + sizeOf(result.traces())
+                + sizeOf(result.serviceStates()) + sizeOf(result.deployments());
+        // 显式路由失败时 QueryResult.failure 的 source 是能力名，预检展示改用目标路由名
+        String source = result.source();
+        if (result.error() != null && routeSource != null && !"auto".equalsIgnoreCase(routeSource)) {
+            source = routeSource;
+        }
+        return new PreflightQuery(routeSource, source, result.mock(), result.error() == null,
+                result.error(), items, result.matchCount(), result.truncated(), durationMs);
+    }
+
+    private static long sizeOf(List<?> list) {
+        return list == null ? 0 : list.size();
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000L;
     }
 
     /** 暴露路由服务给控制器做运行时切换演示。 */

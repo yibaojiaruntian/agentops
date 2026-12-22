@@ -38,6 +38,11 @@ public class ConnectorController {
                                    String start, String end, Integer limit) {
     }
 
+    /** 路由切换预检请求：示例字段均可选，后端补齐受控默认值。 */
+    public record RoutePreflightRequest(String capability, String source, String service, String metric,
+                                        List<String> keywords, Integer limit) {
+    }
+
     @GetMapping
     public ApiResponse<List<ConnectorService.ConnectorView>> list() {
         return ApiResponse.ok(connectorService.list());
@@ -86,6 +91,27 @@ public class ConnectorController {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
+    }
+
+    /**
+     * 路由切换预检：只读探测目标并对比当前/目标试查结果，不修改路由或连接器状态。
+     * 非法能力/适配器返回 40001；仅管理员可调用。
+     */
+    @RequireRole({"admin"})
+    @PostMapping("/routes/preflight")
+    public ApiResponse<ConnectorService.RoutePreflight> preflightRoutes(@RequestBody RoutePreflightRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        if (req.capability() == null || req.capability().isBlank()) {
+            throw new IllegalArgumentException("缺少能力");
+        }
+        if (req.source() == null || req.source().isBlank()) {
+            throw new IllegalArgumentException("缺少目标数据源");
+        }
+        Query.QueryRequest sample = new Query.QueryRequest(req.service(), req.metric(), req.keywords(),
+                null, null, req.limit(), null, null);
+        return ApiResponse.ok(connectorService.preflightRoute(req.capability(), req.source(), sample));
     }
 
     /** 指标查询。 */

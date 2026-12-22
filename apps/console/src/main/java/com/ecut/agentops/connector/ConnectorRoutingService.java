@@ -125,18 +125,7 @@ public class ConnectorRoutingService {
         Map<String, String> validated = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : changes.entrySet()) {
             String cap = e.getKey() == null ? "" : e.getKey().trim();
-            if (!CAPABILITIES.contains(cap)) {
-                throw new IllegalArgumentException("未知能力: " + cap);
-            }
-            String source = normalize(e.getValue());
-            if (!"auto".equals(source) && !supports(source, cap)) {
-                ConnectorAdapter adapter = registry.findOne(source);
-                if (adapter == null) {
-                    throw new IllegalArgumentException("适配器不存在: " + source);
-                }
-                throw new IllegalArgumentException("适配器 " + source + " 不支持能力 " + cap);
-            }
-            validated.put(cap, source);
+            validated.put(cap, validateTarget(cap, e.getValue()));
         }
         ensureInitialized(org);
         LocalDateTime now = LocalDateTime.now();
@@ -144,6 +133,26 @@ public class ConnectorRoutingService {
             routeMapper.upsert(new ConnectorRoute(org, e.getKey(), e.getValue(), now));
         }
         return view(org);
+    }
+
+    /**
+     * 校验并规范化一个路由目标（能力 + 适配器类型或 auto）。
+     * 供路由修改与切换预检复用，非法能力/适配器抛 IllegalArgumentException。
+     */
+    public String validateTarget(String capability, String source) {
+        String cap = capability == null ? "" : capability.trim();
+        if (!CAPABILITIES.contains(cap)) {
+            throw new IllegalArgumentException("未知能力: " + cap);
+        }
+        String normalized = normalize(source);
+        if (!"auto".equals(normalized) && !supports(normalized, cap)) {
+            ConnectorAdapter adapter = registry.findOne(normalized);
+            if (adapter == null) {
+                throw new IllegalArgumentException("适配器不存在: " + normalized);
+            }
+            throw new IllegalArgumentException("适配器 " + normalized + " 不支持能力 " + cap);
+        }
+        return normalized;
     }
 
     private boolean supports(String adapterType, String capability) {

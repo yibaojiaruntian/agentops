@@ -5,7 +5,13 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import ElementPlus from 'element-plus'
 import ConnectorsPage from '@/pages/ConnectorsPage.vue'
 import { useAuthStore } from '@/stores/auth'
-import type { Connector, ConnectorConfigField, RoutesView } from '@/types/connector'
+import type {
+  Connector,
+  ConnectorConfigField,
+  RoutePreflightPayload,
+  RoutePreflightView,
+  RoutesView
+} from '@/types/connector'
 
 function connector(over: Partial<Connector> = {}): Connector {
   return {
@@ -41,6 +47,7 @@ interface MockRoutes {
   updateConfig?: (id: number, body: { config: string }) => unknown
   routes?: unknown
   updateRoutes?: (body: Record<string, string>) => unknown
+  preflight?: (body: RoutePreflightPayload) => unknown
 }
 
 const ROUTES_VIEW: RoutesView = {
@@ -58,6 +65,80 @@ const ROUTES_VIEW: RoutesView = {
     'service.state': ['docker-state', 'service-state'],
     'deploy.history': ['docker-deploy', 'deploy-history']
   }
+}
+
+function preflightView(over: Partial<RoutePreflightView> = {}): RoutePreflightView {
+  return {
+    capability: 'logs.search',
+    currentSource: 'ssh-log',
+    targetSource: 'loki',
+    target: {
+      adapterType: 'loki',
+      name: 'Loki 日志',
+      provider: 'Loki',
+      connectorStatus: 'connected',
+      mock: false,
+      configured: true
+    },
+    targetProbe: { available: true, error: null, elapsedMs: 12 },
+    current: {
+      routeSource: 'ssh-log',
+      source: 'ssh-log',
+      mock: false,
+      ok: true,
+      error: null,
+      itemCount: 2,
+      matchCount: 5,
+      truncated: false,
+      durationMs: 35
+    },
+    candidate: {
+      routeSource: 'loki',
+      source: 'loki',
+      mock: false,
+      ok: true,
+      error: null,
+      itemCount: 3,
+      matchCount: 5,
+      truncated: false,
+      durationMs: 28
+    },
+    sample: { service: 'product-service', metric: null, limit: 3 },
+    switchable: true,
+    blockingReason: null,
+    ...over
+  }
+}
+
+/** 构造指向指定目标源（如 loki / logfile）的预检结果。 */
+function preflightTo(source: string, over: Partial<RoutePreflightView> = {}): RoutePreflightView {
+  const merged: RoutePreflightView = { ...preflightView(), ...over }
+  return {
+    ...merged,
+    targetSource: source,
+    target: {
+      ...merged.target,
+      adapterType: source,
+      name: source === 'loki' ? 'Loki 日志' : source
+    },
+    candidate: { ...merged.candidate, routeSource: source, source }
+  }
+}
+
+function preflightDialogElement(): HTMLElement | null {
+  return (
+    (Array.from(document.body.querySelectorAll('.el-dialog')).find(
+      (el) => el.querySelector('.el-dialog__title')?.textContent?.trim() === '数据源切换预检'
+    ) as HTMLElement | undefined) ?? null
+  )
+}
+
+function preflightButton(text: string): HTMLButtonElement | undefined {
+  const dialog = preflightDialogElement()
+  if (!dialog) return undefined
+  return Array.from(dialog.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === text
+  ) as HTMLButtonElement | undefined
 }
 
 const PROM_SCHEMA: ConnectorConfigField[] = [
@@ -101,6 +182,14 @@ function mockFetch(routes: MockRoutes) {
         ok: true,
         status: 200,
         json: async () => routes.updateConfig?.(id, body) ?? { code: 0, message: 'ok', data: connector({ id }) }
+      }
+    }
+    if (/\/api\/connectors\/routes\/preflight$/.test(url)) {
+      const body = JSON.parse(String(init?.body || '{}')) as RoutePreflightPayload
+      return {
+        ok: true,
+        status: 200,
+        json: async () => routes.preflight?.(body) ?? { code: 0, message: 'ok', data: null }
       }
     }
     if (/\/api\/connectors\/routes$/.test(url)) {
@@ -610,10 +699,15 @@ describe('ConnectorsPage 连接器管理页', () => {
     wrapper.unmount()
   })
 
-  it('读取当前组织路由并在管理员切换时提交 PUT 并刷新选项', async () => {
+  it('管理员选择路由先预检并展示对比，确认后才 PUT 并提示', async () => {
+    const preflightCalls: RoutePreflightPayload[] = []
     const fn = mockFetch({
       list: { code: 0, message: 'ok', data: FIXTURES },
       routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: (body) => {
+        preflightCalls.push(body)
+        return { code: 0, message: 'ok', data: preflightTo(body.source) }
+      },
       updateRoutes: (body) => ({
         code: 0,
         message: 'ok',
@@ -621,12 +715,6 @@ describe('ConnectorsPage 连接器管理页', () => {
       })
     })
     const wrapper = await mountPage()
-
-    const text = wrapper.text()
-    expect(text).toContain('数据源路由切换')
-    expect(text).toContain('指标查询')
-    expect(text).toContain('日志检索')
-    expect(text).toContain('ssh-log')
 
     const selects = wrapper.findAllComponents({ name: 'ElSelect' })
     const logSelect = selects.find((s) => s.props('modelValue') === 'ssh-log')
@@ -636,19 +724,267 @@ describe('ConnectorsPage 连接器管理页', () => {
     logSelect!.vm.$emit('change', 'logfile')
     await flushPromises()
 
+    // 先调用预检，且在确认前不得提交 PUT
+    expect(preflightCalls).toEqual([{ capability: 'logs.search', source: 'logfile' }])
+    const putBeforeConfirm = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/routes') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(putBeforeConfirm).toBeFalsy()
+
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((d) => d.props('title') === '数据源切换预检')
+    expect(dialog).toBeTruthy()
+    expect(dialog!.props('modelValue')).toBe(true)
+    const html = document.body.innerHTML
+    expect(html).toContain('数据源切换预检')
+    expect(html).toContain('试查对比')
+    expect(html).toContain('product-service')
+    expect(html).toContain('ssh-log')
+    expect(html).toContain('logfile')
+    expect(html).toContain('预检通过，可确认切换')
+
+    // 未确认前界面仍显示原路由，不做乐观更新
+    const selectsDuring = wrapper.findAllComponents({ name: 'ElSelect' })
+    expect(selectsDuring.some((s) => s.props('modelValue') === 'ssh-log')).toBe(true)
+    expect(selectsDuring.some((s) => s.props('modelValue') === 'logfile')).toBe(false)
+
+    const confirm = preflightButton('确认切换')
+    expect(confirm).toBeTruthy()
+    expect(confirm!.disabled).toBe(false)
+    confirm!.click()
+    await flushPromises()
+
     const put = fn.mock.calls.find(
       (c) => String(c[0]).endsWith('/api/connectors/routes') && (c[1]?.method || 'GET') === 'PUT'
     )
     expect(put).toBeTruthy()
     expect(JSON.parse(String(put![1]!.body))).toEqual({ 'logs.search': 'logfile' })
     expect(document.body.innerHTML).toContain('已将日志检索切换为 logfile')
-    expect(wrapper.findAllComponents({ name: 'ElSelect' }).some((s) => s.props('modelValue') === 'logfile')).toBe(true)
+    expect(dialog!.props('modelValue')).toBe(false)
+    expect(
+      wrapper.findAllComponents({ name: 'ElSelect' }).some((s) => s.props('modelValue') === 'logfile')
+    ).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('预检阻断时展示阻断原因并禁用确认，不提交 PUT，取消保持原路由', async () => {
+    const blocked = preflightTo('loki', {
+      switchable: false,
+      blockingReason: '目标连接器探测失败: connection refused',
+      targetProbe: { available: false, error: 'connection refused', elapsedMs: 5 },
+      candidate: {
+        ...preflightView().candidate,
+        ok: false,
+        error: 'connection refused',
+        itemCount: 0,
+        matchCount: 0
+      }
+    })
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: () => ({ code: 0, message: 'ok', data: blocked })
+    })
+    const wrapper = await mountPage()
+
+    const logSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'ssh-log')!
+    logSelect.vm.$emit('change', 'loki')
+    await flushPromises()
+
+    const html = document.body.innerHTML
+    expect(html).toContain('数据源切换预检')
+    expect(html).toContain('试查对比')
+    expect(html).toContain('预检未通过，无法切换')
+    expect(html).toContain('目标连接器探测失败: connection refused')
+    expect(html).toContain('product-service')
+
+    const confirm = preflightButton('确认切换')
+    expect(confirm).toBeTruthy()
+    expect(confirm!.disabled).toBe(true)
+    confirm!.click()
+    await flushPromises()
+    const put = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/routes') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(put).toBeFalsy()
+
+    const cancel = preflightButton('取消')
+    expect(cancel).toBeTruthy()
+    cancel!.click()
+    await flushPromises()
+    const selectsAfter = wrapper.findAllComponents({ name: 'ElSelect' })
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'ssh-log')).toBe(true)
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'loki')).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('预检接口失败展示错误与重试入口，重试成功后确认切换', async () => {
+    let calls = 0
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: (body) => {
+        calls += 1
+        if (calls === 1) {
+          return { code: 50001, message: '预检服务暂不可用', data: null }
+        }
+        return { code: 0, message: 'ok', data: preflightTo(body.source) }
+      },
+      updateRoutes: (body) => ({
+        code: 0,
+        message: 'ok',
+        data: { ...ROUTES_VIEW, routes: { ...ROUTES_VIEW.routes, ...body } }
+      })
+    })
+    const wrapper = await mountPage()
+
+    const logSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'ssh-log')!
+    logSelect.vm.$emit('change', 'logfile')
+    await flushPromises()
+
+    expect(calls).toBe(1)
+    expect(document.body.innerHTML).toContain('预检失败')
+    expect(document.body.innerHTML).toContain('预检服务暂不可用')
+    expect(document.body.innerHTML).not.toContain('试查对比')
+    const confirmDisabled = preflightButton('确认切换')
+    expect(confirmDisabled).toBeTruthy()
+    expect(confirmDisabled!.disabled).toBe(true)
+
+    const retry = preflightButton('重试预检')
+    expect(retry).toBeTruthy()
+    retry!.click()
+    await flushPromises()
+    expect(calls).toBe(2)
+    expect(document.body.innerHTML).toContain('试查对比')
+    expect(document.body.innerHTML).toContain('预检通过，可确认切换')
+
+    const confirm = preflightButton('确认切换')
+    expect(confirm!.disabled).toBe(false)
+    confirm!.click()
+    await flushPromises()
+
+    const put = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/routes') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(put).toBeTruthy()
+    expect(JSON.parse(String(put![1]!.body))).toEqual({ 'logs.search': 'logfile' })
+    expect(document.body.innerHTML).toContain('已将日志检索切换为 logfile')
+
+    wrapper.unmount()
+  })
+
+  it('预检响应格式异常时展示错误且不修改原路由', async () => {
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: () => ({
+        code: 0,
+        message: 'ok',
+        data: { capability: 'logs.search', switchable: true }
+      })
+    })
+    const wrapper = await mountPage()
+
+    const logSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'ssh-log')!
+    logSelect.vm.$emit('change', 'loki')
+    await flushPromises()
+
+    expect(document.body.innerHTML).toContain('预检失败')
+    expect(document.body.innerHTML).toContain('预检响应格式异常')
+    expect(preflightButton('重试预检')).toBeTruthy()
+    expect(preflightButton('确认切换')!.disabled).toBe(true)
+
+    const cancel = preflightButton('取消')
+    cancel!.click()
+    await flushPromises()
+    const put = fn.mock.calls.find(
+      (c) => String(c[0]).endsWith('/api/connectors/routes') && (c[1]?.method || 'GET') === 'PUT'
+    )
+    expect(put).toBeFalsy()
+    const selectsAfter = wrapper.findAllComponents({ name: 'ElSelect' })
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'ssh-log')).toBe(true)
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'loki')).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('确认切换失败时保持原路由与弹窗并展示失败原因，可重试', async () => {
+    let putCalls = 0
+    const fn = mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: (body) => ({ code: 0, message: 'ok', data: preflightTo(body.source) }),
+      updateRoutes: () => {
+        putCalls += 1
+        return { code: 50001, message: '路由更新失败', data: null }
+      }
+    })
+    const wrapper = await mountPage()
+
+    const logSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'ssh-log')!
+    logSelect.vm.$emit('change', 'loki')
+    await flushPromises()
+    preflightButton('确认切换')!.click()
+    await flushPromises()
+
+    expect(putCalls).toBe(1)
+    expect(document.body.innerHTML).toContain('切换失败，原路由保持不变')
+    expect(document.body.innerHTML).toContain('路由更新失败')
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((d) => d.props('title') === '数据源切换预检')
+    expect(dialog!.props('modelValue')).toBe(true)
+    const selectsAfter = wrapper.findAllComponents({ name: 'ElSelect' })
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'ssh-log')).toBe(true)
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'loki')).toBe(false)
+    expect(preflightButton('确认切换')!.disabled).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('切换响应格式异常时保持原路由且不写入本地状态', async () => {
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: (body) => ({ code: 0, message: 'ok', data: preflightTo(body.source) }),
+      updateRoutes: () => ({ code: 0, message: 'ok', data: { routes: null } })
+    })
+    const wrapper = await mountPage()
+
+    const logSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'ssh-log')!
+    logSelect.vm.$emit('change', 'loki')
+    await flushPromises()
+    preflightButton('确认切换')!.click()
+    await flushPromises()
+
+    expect(document.body.innerHTML).toContain('切换失败，原路由保持不变')
+    expect(document.body.innerHTML).toContain('路由响应格式异常')
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((d) => d.props('title') === '数据源切换预检')
+    expect(dialog!.props('modelValue')).toBe(true)
+    const selectsAfter = wrapper.findAllComponents({ name: 'ElSelect' })
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'ssh-log')).toBe(true)
+    expect(selectsAfter.some((s) => s.props('modelValue') === 'loki')).toBe(false)
 
     wrapper.unmount()
   })
 
   it('非管理员看到路由但控件禁用并提示只读', async () => {
-    mockFetch({
+    const fn = mockFetch({
       list: { code: 0, message: 'ok', data: FIXTURES },
       routes: { code: 0, message: 'ok', data: ROUTES_VIEW }
     })
@@ -662,6 +998,7 @@ describe('ConnectorsPage 连接器管理页', () => {
     const selects = wrapper.findAllComponents({ name: 'ElSelect' })
     expect(selects.length).toBeGreaterThan(0)
     expect(selects.every((s) => s.props('disabled') === true)).toBe(true)
+    expect(fn.mock.calls.some((c) => String(c[0]).endsWith('/routes/preflight'))).toBe(false)
 
     wrapper.unmount()
   })

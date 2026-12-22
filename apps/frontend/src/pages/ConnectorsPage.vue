@@ -73,6 +73,7 @@
             <span class="route-cap">{{ cap }}</span>
           </div>
           <el-select
+            :key="routeSelectKey(cap)"
             :model-value="store.routes.routes[cap] || 'auto'"
             size="small"
             class="route-select"
@@ -388,11 +389,175 @@
         <el-button type="primary" :loading="saving" @click="submitConfig">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="preflightVisible"
+      title="数据源切换预检"
+      width="760px"
+      @closed="resetPreflight"
+    >
+      <div class="preflight-summary">
+        <div class="preflight-cap">
+          <span class="route-name">{{ routeCapLabel(preflightCap) }}</span>
+          <span class="route-cap">{{ preflightCap }}</span>
+        </div>
+        <div class="preflight-route">
+          <span class="muted">当前</span>
+          <strong>{{ currentRoute(preflightCap) }}</strong>
+          <span class="preflight-arrow">→</span>
+          <span class="muted">目标</span>
+          <strong>{{ preflightTarget }}</strong>
+        </div>
+      </div>
+
+      <el-alert
+        v-if="preflightError"
+        class="mb-12"
+        type="error"
+        show-icon
+        :closable="false"
+        title="预检失败"
+        :description="preflightError"
+      />
+
+      <div v-else-if="preflightLoading" class="preflight-loading">
+        <el-skeleton :rows="4" animated />
+        <div class="muted preflight-loading-tip">正在探测目标连接器并对比试查结果…</div>
+      </div>
+
+      <template v-else-if="preflight">
+        <el-descriptions :column="2" size="small" border class="preflight-target">
+          <el-descriptions-item label="目标适配器">
+            {{ preflight.target.name }}
+            <span class="muted">（{{ preflight.target.adapterType }}）</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="提供方">{{ preflight.target.provider }}</el-descriptions-item>
+          <el-descriptions-item label="连接器状态">
+            {{ preflight.target.connectorStatus }}
+            <el-tag v-if="preflight.target.mock" size="small" type="info" class="ml-6">Mock</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="配置状态">
+            <el-tag
+              size="small"
+              :type="preflight.target.configured ? 'success' : 'danger'"
+              effect="plain"
+            >
+              {{ preflight.target.configured ? '已配置' : '未配置' }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="目标探测">
+            <el-tag
+              size="small"
+              :type="preflight.targetProbe.available ? 'success' : 'danger'"
+              effect="plain"
+            >
+              {{ preflight.targetProbe.available ? '探测可用' : '探测失败' }}
+            </el-tag>
+            <span class="muted"> {{ preflight.targetProbe.elapsedMs }} ms</span>
+            <div v-if="preflight.targetProbe.error" class="err-text">
+              {{ preflight.targetProbe.error }}
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item label="示例参数">
+            <span>{{ preflight.sample.service }}</span>
+            <span v-if="preflight.sample.metric"> · {{ preflight.sample.metric }}</span>
+            <span> · limit {{ preflight.sample.limit }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <div class="preflight-section-title">试查对比（同一示例请求）</div>
+        <div class="preflight-table">
+          <div class="preflight-tr preflight-th">
+            <span>路由</span>
+            <span>数据源</span>
+            <span>结果</span>
+            <span>条目数</span>
+            <span>命中数</span>
+            <span>截断</span>
+            <span>耗时</span>
+          </div>
+          <div
+            v-for="row in preflightRows"
+            :key="row.key"
+            class="preflight-tr"
+            :class="'preflight-row-' + row.key"
+          >
+            <span class="preflight-route-cell">{{ row.label }}</span>
+            <span>
+              {{ row.data.source }}
+              <span v-if="row.data.routeSource !== row.data.source" class="muted">
+                （路由 {{ row.data.routeSource }}）
+              </span>
+              <el-tag v-if="row.data.mock" size="small" type="info" class="ml-6">Mock</el-tag>
+            </span>
+            <span>
+              <el-tag size="small" :type="row.data.ok ? 'success' : 'danger'" effect="plain">
+                {{ row.data.ok ? '成功' : '失败' }}
+              </el-tag>
+              <div v-if="row.data.error" class="err-text">{{ row.data.error }}</div>
+            </span>
+            <span>{{ row.data.itemCount }}</span>
+            <span>{{ row.data.matchCount }}</span>
+            <span>{{ row.data.truncated ? '是' : '否' }}</span>
+            <span>{{ row.data.durationMs }} ms</span>
+          </div>
+        </div>
+
+        <el-alert
+          v-if="preflight.switchable"
+          class="mt-12"
+          type="success"
+          show-icon
+          :closable="false"
+          title="预检通过，可确认切换"
+        />
+        <el-alert
+          v-else
+          class="mt-12"
+          type="warning"
+          show-icon
+          :closable="false"
+          title="预检未通过，无法切换"
+          :description="preflight.blockingReason || '目标数据源未通过预检'"
+        />
+
+        <el-alert
+          v-if="applyError"
+          class="mt-12"
+          type="error"
+          show-icon
+          :closable="false"
+          title="切换失败，原路由保持不变"
+          :description="applyError"
+        />
+      </template>
+
+      <template #footer>
+        <el-button :disabled="applyingRoute" @click="preflightVisible = false">取消</el-button>
+        <el-button
+          v-if="preflightError"
+          type="primary"
+          :loading="preflightLoading"
+          @click="runPreflight"
+        >
+          重试预检
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="applyingRoute"
+          :disabled="!canConfirmSwitch || applyingRoute"
+          @click="confirmSwitch"
+        >
+          确认切换
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth'
+import { toMessage } from '@/api/client'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -409,7 +574,8 @@ import {
   isKnownMockAdapter,
   type Connector,
   type ConnectorDomainKey,
-  type ConnectorStatus
+  type ConnectorStatus,
+  type RoutePreflightView
 } from '@/types/connector'
 
 const auth = useAuthStore()
@@ -572,13 +738,90 @@ function routeOptions(cap: string): string[] {
   return list
 }
 
-async function onRouteChange(cap: string, source: string) {
+/* ---------- 路由切换预检弹窗 ---------- */
+const preflightVisible = ref(false)
+const preflightLoading = ref(false)
+const preflightError = ref('')
+const preflight = ref<RoutePreflightView | null>(null)
+const preflightCap = ref('')
+const preflightTarget = ref('')
+const applyingRoute = ref(false)
+const applyError = ref('')
+/** 选择框重置计数：未确认切换时不保留选择框的临时新选项显示。 */
+const routeSelectNonce = ref(0)
+let preflightSeq = 0
+
+function routeSelectKey(cap: string): string {
+  return cap + ':' + currentRoute(cap) + ':' + routeSelectNonce.value
+}
+
+const preflightRows = computed(() => {
+  const p = preflight.value
+  if (!p) return []
+  return [
+    { key: 'current', label: '当前路由', data: p.current },
+    { key: 'candidate', label: '目标路由', data: p.candidate }
+  ]
+})
+
+const canConfirmSwitch = computed(() => !!preflight.value && preflight.value.switchable)
+
+function resetPreflight() {
+  preflightSeq += 1
+  preflight.value = null
+  preflightError.value = ''
+  applyError.value = ''
+  preflightLoading.value = false
+  applyingRoute.value = false
+}
+
+async function runPreflight() {
+  const seq = ++preflightSeq
+  preflightLoading.value = true
+  preflightError.value = ''
+  applyError.value = ''
+  preflight.value = null
   try {
-    await store.updateRoute(cap, source)
-    ElMessage.success('已将' + routeCapLabel(cap) + '切换为 ' + source)
+    const result = await store.preflightRoute({
+      capability: preflightCap.value,
+      source: preflightTarget.value
+    })
+    if (seq !== preflightSeq) return
+    preflight.value = result
   } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : String(e))
-    void store.fetchRoutes()
+    if (seq !== preflightSeq) return
+    preflightError.value = toMessage(e)
+  } finally {
+    if (seq === preflightSeq) preflightLoading.value = false
+  }
+}
+
+async function onRouteChange(cap: string, source: string) {
+  if (source === currentRoute(cap)) return
+  preflightCap.value = cap
+  preflightTarget.value = source
+  resetPreflight()
+  // 重建选择框，使其显示仍为当前持久化路由而非刚点的新选项
+  routeSelectNonce.value += 1
+  preflightVisible.value = true
+  await runPreflight()
+}
+
+async function confirmSwitch() {
+  const result = preflight.value
+  if (!result || !result.switchable || applyingRoute.value) return
+  applyingRoute.value = true
+  applyError.value = ''
+  try {
+    await store.updateRoute(preflightCap.value, result.targetSource)
+    ElMessage.success('已将' + routeCapLabel(preflightCap.value) + '切换为 ' + result.targetSource)
+    preflightVisible.value = false
+    resetPreflight()
+  } catch (e) {
+    applyError.value = toMessage(e)
+    ElMessage.error(applyError.value)
+  } finally {
+    applyingRoute.value = false
   }
 }
 
@@ -835,6 +1078,18 @@ onMounted(refresh)
 .section-count { font-size: 11px; color: var(--muted); }
 .category-label { font-size: 11px; color: var(--muted); }
 .card-desc { min-height: 38px; }
+.preflight-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.preflight-cap { display: flex; align-items: baseline; gap: 8px; }
+.preflight-route { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); flex-wrap: wrap; }
+.preflight-arrow { color: var(--muted); }
+.preflight-loading-tip { margin-top: 8px; font-size: 12px; }
+.preflight-section-title { margin: 14px 0 8px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.preflight-table { border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+.preflight-tr { display: grid; grid-template-columns: 72px minmax(110px, 1fr) 92px 56px 56px 44px 64px; gap: 8px; align-items: center; padding: 7px 10px; font-size: 12px; color: var(--text); border-bottom: 1px solid var(--line); }
+.preflight-tr:last-child { border-bottom: none; }
+.preflight-th { font-size: 11px; color: var(--muted); background: color-mix(in srgb, var(--muted) 8%, transparent); }
+.preflight-route-cell { font-weight: 600; }
+.mt-12 { margin-top: 12px; }
 @media (max-width: 720px) {
   .route-table-head { display: none; }
   .route-row { grid-template-columns: 1fr; gap: 6px; }

@@ -28,6 +28,67 @@ export interface RoutesView {
   available: Record<string, string[]>
 }
 
+/** 路由切换预检请求：示例字段可选，缺省由后端使用受控小样本默认值。 */
+export interface RoutePreflightPayload {
+  capability: string
+  source: string
+  service?: string
+  metric?: string
+  keywords?: string[]
+  limit?: number
+}
+
+/** 预检解析到的目标适配器与连接器状态（不含配置值）。 */
+export interface RoutePreflightTarget {
+  adapterType: string
+  name: string
+  provider: string
+  connectorStatus: string
+  mock: boolean
+  configured: boolean
+}
+
+/** 预检目标连通性探测结果。 */
+export interface RoutePreflightProbe {
+  available: boolean
+  error?: string | null
+  elapsedMs: number
+}
+
+/** 预检试查摘要（当前或目标路由）。 */
+export interface RoutePreflightQuery {
+  routeSource: string
+  source: string
+  mock: boolean
+  ok: boolean
+  error?: string | null
+  itemCount: number
+  matchCount: number
+  truncated: boolean
+  durationMs: number
+}
+
+/** 预检实际使用的示例参数。 */
+export interface RoutePreflightSample {
+  service: string
+  metric?: string | null
+  limit: number
+}
+
+/** 路由切换预检结果（只读）。 */
+export interface RoutePreflightView {
+  capability: string
+  currentSource: string
+  targetSource: string
+  target: RoutePreflightTarget
+  targetProbe: RoutePreflightProbe
+  current: RoutePreflightQuery
+  candidate: RoutePreflightQuery
+  sample: RoutePreflightSample
+  switchable: boolean
+  blockingReason?: string | null
+}
+
 export interface Connector {
   id: number
   name: string

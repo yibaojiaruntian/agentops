@@ -122,6 +122,20 @@ class LokiConnectorAdapterTest {
     }
 
     @Test
+    void probeFailureHasReadableReasonWhenConnectionRefused() throws Exception {
+        int port;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        ConnectorAdapter.ProbeResult r = adapter.probe(ctx("http://127.0.0.1:" + port, Map.of()));
+        assertFalse(r.available());
+        assertNotNull(r.error());
+        assertTrue(r.error().contains("Loki 不可达"), r.error());
+        assertTrue(r.error().contains("无法连接"), r.error());
+        assertFalse(r.error().contains("null"), r.error());
+    }
+
+    @Test
     void probeReturnsFailureWhenNotReady() throws Exception {
         String base = startStub(503, "not ready", null, null, null);
         ConnectorAdapter.ProbeResult r = adapter.probe(ctx(base, Map.of()));

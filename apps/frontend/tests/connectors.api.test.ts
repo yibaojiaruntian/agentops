@@ -143,4 +143,55 @@ describe('api client 连接器接口', () => {
     expect(JSON.parse(String(init.body))).toEqual({ 'logs.search': 'logfile' })
     expect(res.routes['logs.search']).toBe('logfile')
   })
+
+  it('路由切换预检使用 POST /api/connectors/routes/preflight 并提交能力与目标源', async () => {
+    const preflight = {
+      capability: 'logs.search',
+      currentSource: 'ssh-log',
+      targetSource: 'loki',
+      target: {
+        adapterType: 'loki',
+        name: 'Loki 日志',
+        provider: 'Loki',
+        connectorStatus: 'connected',
+        mock: false,
+        configured: true
+      },
+      targetProbe: { available: true, error: null, elapsedMs: 12 },
+      current: {
+        routeSource: 'ssh-log',
+        source: 'ssh-log',
+        mock: false,
+        ok: true,
+        error: null,
+        itemCount: 2,
+        matchCount: 5,
+        truncated: false,
+        durationMs: 35
+      },
+      candidate: {
+        routeSource: 'loki',
+        source: 'loki',
+        mock: false,
+        ok: true,
+        error: null,
+        itemCount: 3,
+        matchCount: 5,
+        truncated: false,
+        durationMs: 28
+      },
+      sample: { service: 'product-service', metric: null, limit: 3 },
+      switchable: true,
+      blockingReason: null
+    }
+    const fn = mockFetch({ code: 0, message: 'ok', data: preflight })
+    const res = await api.connectors.preflightRoutes({ capability: 'logs.search', source: 'loki' })
+    const init = fn.mock.calls[0]![1] as RequestInit
+    expect(fn.mock.calls[0]![0]).toBe('/api/connectors/routes/preflight')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({ capability: 'logs.search', source: 'loki' })
+    expect(res.switchable).toBe(true)
+    expect(res.current.routeSource).toBe('ssh-log')
+    expect(res.candidate.itemCount).toBe(3)
+  })
 })

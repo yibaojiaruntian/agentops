@@ -156,6 +156,43 @@ class AuthAndIsolationTest {
                 .andExpect(jsonPath("$.code").value(40301));
     }
 
+    @Test
+    void routePreflightRequiresAdminAndRejectsUnknownCapability() throws Exception {
+        String alice = register("alice11");
+        Long aliceOrg = orgOf(alice);
+        String bob = register("bob11");
+        mvc.perform(post("/api/orgs/" + aliceOrg + "/members")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"bob11\",\"role\":\"viewer\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/connectors/routes/preflight")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"capability\":\"logs.search\",\"source\":\"loki\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+
+        mvc.perform(post("/api/connectors/routes/preflight")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"capability\":\"logs.search\",\"source\":\"loki\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+
+        // 管理员可通过权限拦截，非法能力由服务层返回 40001
+        mvc.perform(post("/api/connectors/routes/preflight")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"capability\":\"no.such\",\"source\":\"loki\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("未知能力: no.such"));
+    }
+
     private String registerWithInvite(String username, String code) throws Exception {
         var res = mvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

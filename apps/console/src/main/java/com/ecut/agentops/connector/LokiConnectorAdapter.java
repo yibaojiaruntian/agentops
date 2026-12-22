@@ -73,8 +73,12 @@ public class LokiConnectorAdapter implements ConnectorAdapter {
                     ? ProbeResult.ok(elapsed)
                     : ProbeResult.failed(redact("Loki 返回 " + res.statusCode(), context), elapsed);
         } catch (Exception e) {
+            String reason = e.getMessage();
+            if (reason == null || reason.isBlank()) {
+                reason = "无法连接 " + base + "（Loki 未启动或隧道未建立）";
+            }
             return ProbeResult.failed(
-                    redact("Loki 不可达: " + e.getMessage(), context),
+                    redact("Loki 不可达: " + reason, context),
                     System.currentTimeMillis() - start);
         }
     }

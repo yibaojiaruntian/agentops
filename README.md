@@ -151,7 +151,7 @@ npm run dev
 - 路由语义：
   - 显式路由（如 `ssh-log`、`logfile`、`log-trace`）只调用指定适配器；失败返回可读 `error`，**不静默换源、不回退 Mock**。
   - `auto` 按 `priority()` 优先尝试真实适配器，全部失败返回真实错误；只有该能力**没有任何真实适配器**时才使用 Mock 并标 `mock=true`。
-- 运行时切换接口：`GET /api/connectors/routes` 查看当前路由与可选适配器；`PUT /api/connectors/routes` 传 `{"logs.search":"logfile"}` 切换。路由按组织持久化到 `connector_route` 表，重启后保持且不同组织互不影响；已有库执行 `infra/db/migrate-connector-route.sql`（幂等）。默认值只在组织首次初始化时从 `connectors.routes` 复制，之后不覆盖用户修改。
+- 运行时切换接口：`GET /api/connectors/routes` 查看当前路由与可选适配器；`PUT /api/connectors/routes` 传 `{"logs.search":"logfile"}` 切换；切换前可用 `POST /api/connectors/routes/preflight` 做只读预检（目标探活 + 当前/目标同一示例请求试查对比，返回 `switchable/blockingReason`，不修改路由与连接器状态）。路由按组织持久化到 `connector_route` 表，重启后保持且不同组织互不影响；已有库执行 `infra/db/migrate-connector-route.sql`（幂等）。默认值只在组织首次初始化时从 `connectors.routes` 复制，之后不覆盖用户修改。
 - 可复现演示（控制台与隧道已启动时）：
 
 ```powershell
@@ -174,7 +174,7 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 - **首次引导状态**：`GET /api/onboarding` 按当前登录组织只读返回 `completed / connectors / topology`：`connectors.ready` = 至少一个 `connected` 真实连接器（Mock 不计）；`topology.ready` = 最新版本节点数 > 0 且（默认组织 1 或来源不是 `seed`），非默认组织的种子拓扑视为未完成并提示编辑或部署同步。接口不写入数据库、不触发拓扑种子，也不返回任何配置值。
 - **首次引导页**：前端路由 `/onboarding`（导航「开始使用」）展示连接器与拓扑两步状态、计数（已连接/总数、版本/节点/边/来源）、提示与跳转按钮，完成时展示「接入已完成」横幅，并给出「查看事故 / 接入告警（通知记录）」下一步入口；加载失败可重试。
 - **连接器空状态**：列表为空时保留 `el-empty` 与「暂无连接器」文案，增加「查看接入引导」（跳转 `/onboarding`）与「刷新」。
-- **路由切换界面**：连接器页新增「数据源路由切换」卡片，读取 `GET /api/connectors/routes` 展示各能力标签、当前路由与可选适配器（含 `auto`）；管理员切换时调用 `PUT /api/connectors/routes` 立即保存到当前组织并提示成功/失败，非管理员看到只读提示且控件禁用；路由加载失败展示错误与重试。接口返回异常形状时静默不渲染卡片。
+- **路由切换界面**：连接器页新增「数据源路由切换」卡片，读取 `GET /api/connectors/routes` 展示各能力标签、当前路由与可选适配器（含 `auto`）；管理员选择新路由时先打开「数据源切换预检」弹窗并调用 `POST /api/connectors/routes/preflight`，仅 `switchable=true` 可点击「确认切换」，确认后才 `PUT /api/connectors/routes` 保存到当前组织并提示成功/失败；预检阻断、预检接口/响应异常或切换失败均保持原路由且不乐观更新，支持重试/取消；非管理员看到只读提示且控件禁用；路由加载失败展示错误与重试。接口返回异常形状时静默不渲染卡片。
 
 ### 连接器页信息架构（connector-catalog-ia）
 
@@ -197,6 +197,19 @@ ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
 ```
 
 回退时将 `adapter_type` 改为 `ssh-log`（或界面切回），并把 `ssh-log` 连接器配置的 `sshTarget` 更新为当前服务器地址。
+- **费用**：0 元（不调用大模型）。
+
+### 路由切换预检与试查对比（route-switch-preflight）
+
+- **只读预检接口**：`POST /api/connectors/routes/preflight`（`@RequireRole({"admin"})`），请求体 `{ capability, source, service?, metric?, keywords?, limit? }`：
+  - 示例字段均可选，缺省 `service=product-service`、`metrics.query` 缺省 `metric=process_cpu_usage`、`limit=3`（夹紧 1..10），`keywords` 去空去重，不携带事故上下文/时间窗；
+  - 响应 `data` 包含 `capability / currentSource / targetSource`、`target`（适配器类型/名称/提供方/连接器状态/Mock/是否已配置）、`targetProbe`（available/error/elapsedMs）、`current` 与 `candidate` 试查摘要（routeSource/source/mock/ok/error/itemCount/matchCount/truncated/durationMs）、`sample`、`switchable`、`blockingReason`；不返回任何连接器配置值或密钥；
+  - 判定优先级：目标未配置 → 探活失败 → 试查失败；目标已配置、探测可用且试查无错误才 `switchable=true`（Mock 适配器按其自身探活/Mock 结果判定）；显式目标按目标源解析适配器，`auto` 按试查实际命中的适配器解析；
+  - 全程只读：只调用 `probe`/`execute`，不写 `connector_route` 与 `connector`；非法能力/适配器返回 40001，非管理员 40301；既有显式路由失败不回退语义不变。
+- **前端预检弹窗**：管理员在路由矩阵选择新路由后不再立即 PUT，先展示「数据源切换预检」弹窗：目标适配器状态/配置状态/探测结果、同一示例请求的当前与目标试查对比表（数据源、结果、条目数、命中数、截断、耗时、错误）、阻断原因与示例参数；仅预检通过时启用「确认切换」，失败/阻断/响应形状异常展示可读错误与「重试预检」，取消或关闭保持原路由；确认后 PUT 失败保持弹窗与原路由并显示失败原因；store 移除异常响应时的本地乐观覆盖，只有合法 `RoutesView` 才更新本地路由。
+- **端到端实测**（2026-12-22，默认组织 id=1）：
+  - 成功：`logs.search` 当前 `loki` → 目标 `ssh-log`，目标探测 available、当前/目标试查均成功（itemCount 3/3），`switchable=true`；预检前后路由与连接器列表哈希一致；非法能力/适配器返回 HTTP 400 + 40001；
+  - 阻断：停止 `ops-loki` 后目标 `loki` 探测失败、`switchable=false`、`blockingReason` 为 `目标连接器探测失败: Loki 不可达: 无法连接 http://127.0.0.1:13100（Loki 未启动或隧道未建立）`，原路由不变；恢复容器后 `/ready` 返回 200。
 - **费用**：0 元（不调用大模型）。
 
 ### 实时日志缺口与边界
@@ -230,6 +243,7 @@ ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
 | POST | `/api/connectors/{id}/disconnect` | 断开 |
 | GET | `/api/connectors/routes` | 当前能力路由与可选适配器 |
 | PUT | `/api/connectors/routes` | 运行时切换能力路由（适配器类型或 auto；非法返回 40001） |
+| POST | `/api/connectors/routes/preflight` | 路由切换预检（只读：目标探活 + 当前/目标试查对比；管理员） |
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |
 | POST | `/api/connectors/logs/search` | 日志关键字检索 |
 | GET | `/api/onboarding` | 首次引导状态（按当前组织只读汇总连接器与拓扑就绪情况） |
@@ -506,6 +520,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`org-invitations-onboarding`（组织邀请表与接口、邀请码/邀请链接加入、注册页创建/加入二选一、组织成员页邀请管理、新组织初始化与拓扑懒初始化修复，规格 `org-invitations` 并更新 `organization-auth`）。
 已完成：`connector-runtime-context`（适配器无状态化、不可变 `ConnectorContext`、按组织持久化路由与并发隔离测试，规格更新 `connector-registry` / `datasource-query`）。
 已完成：`connector-onboarding-forms`（连接器配置 schema 表单、首次引导页与连接器空状态引导、多源路由切换界面，规格更新 `connector-registry` 并新增 `workspace-onboarding`）。
+已完成：`route-switch-preflight`（路由切换只读预检接口、当前/目标试查对比、前端预检弹窗与失败保持原路由，规格更新 `connector-registry`）。
 当前 change：无。
 
 ## 认证与组织（organization-auth）
