@@ -36,21 +36,21 @@
       "baseUrl": "http://127.0.0.1:19093"
     },
     "loki": {
-      "baseUrl": "http://127.0.0.1:3100"
+      "baseUrl": "http://127.0.0.1:13100"
     },
     "logs": {
       "rootDir": "D:/graduation thesis/cascade-fault-lab/logs",
-      "sshTarget": "root@118.31.108.178",
+      "sshTarget": "root@118.31.111.236",
       "remoteRoot": "/opt/cascade-fault-lab/logs"
     },
     "docker": {
-      "sshTarget": "root@118.31.108.178"
+      "sshTarget": "root@118.31.111.236"
     }
   },
   "connectors": {
     "routes": {
       "metrics.query": "prometheus",
-      "logs.search": "ssh-log",
+      "logs.search": "loki",
       "trace.query": "log-trace",
       "service.state": "docker-state",
       "deploy.history": "docker-deploy"
@@ -69,7 +69,7 @@
   "topology": {
     "discovery": {
       "enabled": true,
-      "sshTarget": "root@118.31.108.178",
+      "sshTarget": "root@118.31.111.236",
       "remoteCommand": "docker ps --format '{{.Names}}'",
       "excludeNames": [
         "mysql",

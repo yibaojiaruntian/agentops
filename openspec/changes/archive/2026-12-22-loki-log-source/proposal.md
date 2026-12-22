@@ -8,9 +8,9 @@
 
 ## What Changes
 
-- 本地控制面新增 Loki（Docker，loopback 3100，文件系统存储，7 天保留，健康检查）。
+- 本地控制面新增 Loki（Docker，宿主 loopback 13100 映射容器 3100，文件系统存储，7 天保留，健康检查）。
 - 数据面服务器新增单个轻量采集器 Fluent Bit 容器：只读挂载日志目录，解析 JSON 日志，按 `service` 打标签，带磁盘缓冲，经 SSH 反向隧道推送至本机 Loki；不修改任何业务服务及日志配置。
-- SSH 隧道脚本增加反向转发 `-R 127.0.0.1:3100:127.0.0.1:3100`，仅绑定服务器 loopback。
+- SSH 隧道脚本增加反向转发 `-R 127.0.0.1:3100:127.0.0.1:13100`，仅绑定服务器 loopback。
 - 新增 `LokiConnectorAdapter`（类型 `loki`，能力 `logs.search`，真实源）：`probe` 调 `/ready`，`execute` 调 `/loki/api/v1/query_range`，支持服务标签映射、额外选择器、多关键字、时间窗、最新 N 条截断、可选租户与 Bearer 令牌。
 - 配置 schema 增加 `loki` 字段：`baseUrl`（必填）、`tenant`、`bearerToken`（密钥）、`serviceLabel`、`extraSelector`；内置连接器清单新增「Loki 日志」。
 - 默认日志源切换为 `loki`（端到端验证通过后执行），`ssh-log` 与 `logfile` 保留为可显式切换的回退源；现有组织路由不强制覆写，通过路由界面/接口切换。

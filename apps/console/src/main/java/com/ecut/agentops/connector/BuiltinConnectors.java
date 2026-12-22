@@ -40,7 +40,7 @@ public class BuiltinConnectors {
                 new Definition("Loki 日志", Connector.CATEGORY_LOG, "Loki",
                         Connector.STATUS_DISCONNECTED, LokiConnectorAdapter.TYPE,
                         "通过控制面本地 Loki 集中检索实验床结构化日志（采集器只读采集并按服务、关键字与时间窗查询）",
-                        "{\"baseUrl\":\"http://127.0.0.1:3100\"}"),
+                        "{\"baseUrl\":\"http://127.0.0.1:13100\"}"),
                 new Definition("日志文件检索", Connector.CATEGORY_LOG, "LogFile",
                         Connector.STATUS_DISCONNECTED, LogFileConnectorAdapter.TYPE,
                         "检索本地日志/样本目录（离线回放与评测用），支持关键字与时间窗口过滤",

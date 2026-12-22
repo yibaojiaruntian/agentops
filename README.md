@@ -105,8 +105,8 @@ npm run dev
 | --- | --- | --- | --- |
 | `prometheus` | Prometheus | `metrics.query` | 真实（需 Prometheus 可达） |
 | `logfile` | LogFile | `logs.search` | 真实（读本机日志/样本，用于离线回放与评测） |
-| `ssh-log` | SshLog | `logs.search` | 真实（只读 SSH 实时检索服务器日志，默认日志源；Loki 验证通过后作为显式回退源） |
-| `loki` | Loki | `logs.search` | 真实（控制面本地 Docker Loki，服务器 Fluent Bit 只读采集并经 SSH 反向隧道推送） |
+| `loki` | Loki | `logs.search` | 真实（默认日志源：控制面本地 Docker Loki，服务器 Fluent Bit 只读采集并经 SSH 反向隧道推送） |
+| `ssh-log` | SshLog | `logs.search` | 真实（显式回退源：只读 SSH 实时检索服务器日志，Loki 不可用时手动切回） |
 | `log-trace` | LogTrace | `trace.query` | 真实（读取事故样本中由服务日志重建的 `traces.json`） |
 | `docker-state` | Docker | `service.state` | 真实（只读 SSH `docker inspect` + Prometheus 窗口指标） |
 | `docker-deploy` | Docker | `deploy.history` | 真实（只读 SSH `docker inspect` 容器创建/启动事实） |
@@ -120,18 +120,18 @@ npm run dev
 ```json
 "datasources": {
   "prometheus": { "baseUrl": "http://127.0.0.1:19093" },
-  "loki": { "baseUrl": "http://127.0.0.1:3100" },
+  "loki": { "baseUrl": "http://127.0.0.1:13100" },
   "logs": {
     "rootDir": "D:/graduation thesis/cascade-fault-lab/logs",
-    "sshTarget": "root@118.31.108.178",
+    "sshTarget": "root@118.31.111.236",
     "remoteRoot": "/opt/cascade-fault-lab/logs"
   },
-  "docker": { "sshTarget": "root@118.31.108.178" }
+  "docker": { "sshTarget": "root@118.31.111.236" }
 },
 "connectors": {
   "routes": {
     "metrics.query": "prometheus",
-    "logs.search": "ssh-log",
+    "logs.search": "loki",
     "trace.query": "log-trace",
     "service.state": "docker-state",
     "deploy.history": "docker-deploy"
@@ -142,7 +142,7 @@ npm run dev
 - Prometheus 有两条可达路径，**都经 SSH 隧道只读服务器 TSDB，服务器侧零改动**：
   - `http://127.0.0.1:19090` —— SSH 端口转发直连服务器 Prometheus（`ssh -N -L 127.0.0.1:19090:127.0.0.1:9090 root@<服务器IP>`）。本机 `user.project.json` 当前覆盖为这条，不依赖任何本机 Docker 组件。
   - `http://127.0.0.1:19093` —— 本地控制面 Prometheus（`ops-monitoring/`）经 `remote_read` 读同一份 TSDB，需要 Docker Desktop 在跑。
-- 日志默认由 `ssh-log` 在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
+- 日志默认由 `loki` 从控制面本地 Loki 按服务标签、关键字与时间窗检索（服务器 Fluent Bit 只读采集经 SSH 反向隧道推送，详见下文 Loki 章节）；`ssh-log` 保留为显式回退源，在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
 
 ### 数据源路由与适配器切换（业务无感知）
@@ -184,19 +184,28 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 
 ### Loki 日志后端（本地带 Docker，服务器只读采集器）
 
-- **链路**：实验床 `/opt/cascade-fault-lab/logs/<service>/app.log`（JSON Lines）→ 服务器 Fluent Bit 只读采集（`/logs:ro`，JSON 解析时间戳，`service` 作为 Loki 标签，tail DB + 文件缓冲）→ 服务器 `127.0.0.1:3100`（SSH 反向隧道 `-R 127.0.0.1:3100:127.0.0.1:3100`，仅服务器 loopback）→ 本机 Docker Loki `127.0.0.1:3100`（文件系统存储，7 天保留）→ 控制台 `loki` 适配器查询。
+- **链路**：实验床 `/opt/cascade-fault-lab/logs/<service>/app.log`（JSON Lines）→ 服务器 Fluent Bit 只读采集（`/logs:ro`，JSON 解析时间戳，`service` 作为 Loki 标签，tail DB + 文件缓冲）→ 服务器 `127.0.0.1:3100`（SSH 反向隧道 `-R 127.0.0.1:3100:127.0.0.1:13100`，仅服务器 loopback）→ 本机 Docker Loki `127.0.0.1:13100`（容器内 3100，文件系统存储，7 天保留）→ 控制台 `loki` 适配器查询。
 - **部署资产**：`infra/logging/`（`docker-compose.yml` + `loki-config.yml` + `collector/` Fluent Bit 配置 + `deploy-collector.ps1`），说明见 `infra/logging/README.md`。隧道保活脚本 `ops-monitoring/tunnel.ps1` 已同时维护 Prometheus 正向转发与 Loki 反向转发。
 - **适配器 `loki`**：`probe` 请求 `GET {baseUrl}/ready`；`execute` 请求 `GET /loki/api/v1/query_range`，服务标签选择器（可由 `serviceLabel` 改名，`extraSelector` 附加）、多关键字不区分大小写任一命中、默认回看 1 小时、取最新 `limit+1` 条判断截断并按时间正序返回；`tenant` → `X-Scope-OrgID`，`bearerToken` → `Authorization: Bearer`，错误消息对令牌脱敏。
-- **切换与回退**：模板默认 `logs.search` 暂保持 `ssh-log`；在服务器采集器部署与端到端验证通过后，再将默认组织与模板切到 `loki`，`ssh-log` 保留可显式切回。显式路由到 `loki` 时若 Loki 不可达返回可读错误，不静默换源。
+- **切换与回退**：模板默认与默认组织（id=1）的 `logs.search` 均已切到 `loki`，`ssh-log` 保留可显式切回（连接器页或 `PUT /api/connectors/routes`）。显式路由到 `loki` 时若 Loki 不可达返回可读错误，不静默换源；服务器 IP 变更后需同步更新 `datasources.*.sshTarget`、模板与 `ops-monitoring/tunnel.ps1`，已有组织的 `ssh-log` 连接器配置需在连接器页或接口更新。
+- **既有库迁移与回退命令**：已有库先执行 `infra/db/migrate-connector-route.sql`（幂等）；其他尚未切换的组织可在连接器页把 `logs.search` 切到 `loki`，或执行幂等 SQL：
+
+```sql
+INSERT INTO connector_route (org_id, capability, adapter_type, updated_at)
+VALUES (1, 'logs.search', 'loki', NOW())
+ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
+```
+
+回退时将 `adapter_type` 改为 `ssh-log`（或界面切回），并把 `ssh-log` 连接器配置的 `sshTarget` 更新为当前服务器地址。
 - **费用**：0 元（不调用大模型）。
 
 ### 实时日志缺口与边界
 
 - **旧缺口**：取证采集只落 `metrics.csv / traces.json / docker_stats.csv / experiment.log`，原始日志留在服务器；本地 `logfile` 读到的可能是旧样本，实时事故会“案发现场不是最新”。
-- **当前填法**：新增 `ssh-log` 作为默认日志源，诊断内 `query_logs` 时按需只读 SSH 取服务器当前日志，不向数据面新增任何常驻组件；服务器 IP 或路径变更只需改配置与路由。
+- **当前填法**：默认由 `loki` 经服务器只读 Fluent Bit 采集器 + SSH 反向隧道落本机 Loki，诊断内 `query_logs` 走 Loki 集中检索；`ssh-log` 保留为按需只读 SSH 的显式回退源；服务器 IP 或路径变更只需改配置、连接器配置与路由。
 - **真实边界**：依赖 SSH 可达（命令失败/超时 15 秒返回可读错误，不静默回退旧本地日志）；无集中索引，单次只查当前目录 `.log` 且最多 2000/3000 行尾部；调用链仍以事故取证样本的 `traces.json` 为准，若事故尚未取证则返回未找到样本，不借用其他事故样本。现已新增 `loki` 适配器与本地 Loki 采集链路（见上节），`ssh-log` 保留为实时回退；生产环境可在同一路由机制下接入托管 Loki/ELK 并切换，无需改诊断工具与业务代码。
 
-> **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `118.31.108.178`（2026-12-20 确认可达）。地址变更后需要同步更新 `config/project.template.json`（本机 `user.project.json` 可覆盖）与 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
+> **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `118.31.111.236`（2026-12-22 确认可达）。地址变更后需要同步更新 `config/project.template.json`（本机 `user.project.json` 可覆盖）与 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
 
 ## 接口清单（M1–M2）
 
@@ -299,7 +308,7 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 "topology": {
   "discovery": {
     "enabled": true,
-    "sshTarget": "root@118.31.108.178",
+    "sshTarget": "root@118.31.111.236",
     "remoteCommand": "docker ps --format '{{.Names}}'",
     "excludeNames": ["mysql", "redis", "rabbitmq", "prometheus"]
   }

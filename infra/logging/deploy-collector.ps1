@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File infra/logging/deploy-collector.ps1
 #   powershell -ExecutionPolicy Bypass -File infra/logging/deploy-collector.ps1 -Server root@<ip>
 param(
-    [string]$Server = 'root@118.31.108.178',
+    [string]$Server = 'root@118.31.111.236',
     [string]$RemoteDir = '/opt/agentops-log-collector'
 )
 
@@ -24,9 +24,14 @@ Write-Host "[2/4] 上传采集器配置到 $RemoteDir"
 & ssh -o BatchMode=yes $Server "mkdir -p '$RemoteDir'"
 if ($LASTEXITCODE -ne 0) { throw '创建远程目录失败' }
 $files = @('fluent-bit.conf', 'parsers.conf', 'docker-compose.collector.yml')
-foreach ($name in $files) {
-    & scp -q (Join-Path $collectorDir $name) "$Server$RemoteDir/$name"
-    if ($LASTEXITCODE -ne 0) { throw "上传失败: $name" }
+Push-Location $collectorDir
+try {
+    foreach ($name in $files) {
+        & scp -q $name "${Server}:$RemoteDir/$name"
+        if ($LASTEXITCODE -ne 0) { throw "上传失败: $name" }
+    }
+} finally {
+    Pop-Location
 }
 
 Write-Host '[3/4] 启动采集器容器'
