@@ -30,6 +30,10 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     public static final String TYPE = "prometheus";
     public static final String PROVIDER = "Prometheus";
 
+    /** 标签键名规则（PromQL 标签名）。 */
+    private static final java.util.regex.Pattern LABEL_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3)).build();
@@ -92,8 +96,8 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
         }
         try {
             List<Query.Series> series = request.start() == null
-                    ? instantQuery(request, base)
-                    : rangeQuery(request, base);
+                    ? instantQuery(request, base, labelsOf(context))
+                    : rangeQuery(request, base, labelsOf(context));
             return Query.QueryResult.ofSeries(TYPE, series, false);
         } catch (Exception e) {
             return Query.QueryResult.failure(TYPE, false, "Prometheus 查询失败: " + e.getMessage());
@@ -105,21 +109,28 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
         if (request == null || request.metric() == null || request.metric().isBlank()) {
             return "";
         }
-        // 只回显下发的 PromQL，不含 baseUrl 或令牌
-        return buildPromQl(request);
+        // 只回显下发的 PromQL（含映射换算后的选择器），不含 baseUrl 或令牌
+        return buildPromQl(request, labelsOf(context));
+    }
+
+    /** 本次上下文的标签映射（无映射时为空）。 */
+    private static java.util.Map<String, String> labelsOf(ConnectorContext context) {
+        return context == null ? java.util.Map.of() : context.labels();
     }
 
     /** 即时查询。 */
-    private List<Query.Series> instantQuery(Query.QueryRequest request, String base) throws IOException, InterruptedException {
-        String promql = buildPromQl(request);
+    private List<Query.Series> instantQuery(Query.QueryRequest request, String base,
+                                            java.util.Map<String, String> labels) throws IOException, InterruptedException {
+        String promql = buildPromQl(request, labels);
         String url = base + "/api/v1/query?query=" + enc(promql);
         JsonNode data = fetch(url, base);
         return parseSeries(data);
     }
 
     /** 区间查询。 */
-    private List<Query.Series> rangeQuery(Query.QueryRequest request, String base) throws IOException, InterruptedException {
-        String promql = buildPromQl(request);
+    private List<Query.Series> rangeQuery(Query.QueryRequest request, String base,
+                                          java.util.Map<String, String> labels) throws IOException, InterruptedException {
+        String promql = buildPromQl(request, labels);
         long start = request.start().atZone(ZoneId.systemDefault()).toEpochSecond();
         long end = request.end().atZone(ZoneId.systemDefault()).toEpochSecond();
         long step = Math.max(1, (end - start) / 100);
@@ -129,13 +140,39 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
         return parseSeries(data);
     }
 
-    /** 构造 PromQL：指定服务时按 service 标签过滤。 */
+    /** 构造 PromQL：指定服务时按标签过滤（有映射用映射，无映射沿用 service 标签）。 */
     String buildPromQl(Query.QueryRequest request) {
+        return buildPromQl(request, java.util.Map.of());
+    }
+
+    /** 构造 PromQL：有标签映射时按映射拼选择器，无映射时行为与变更前逐字一致。 */
+    String buildPromQl(Query.QueryRequest request, java.util.Map<String, String> labels) {
         String metric = request.metric().trim();
-        if (request.service() != null && !request.service().isBlank()) {
-            return metric + "{service=\"" + request.service().trim() + "\"}";
+        if (request.service() == null || request.service().isBlank()) {
+            return metric;
         }
-        return metric;
+        if (labels != null && !labels.isEmpty()) {
+            StringBuilder selector = new StringBuilder();
+            for (java.util.Map.Entry<String, String> e : labels.entrySet()) {
+                if (!LABEL_NAME.matcher(e.getKey()).matches()) {
+                    throw new IllegalArgumentException("标签键不合法: " + e.getKey());
+                }
+                if (selector.length() > 0) {
+                    selector.append(',');
+                }
+                selector.append(e.getKey()).append("=\"").append(escapeLabelValue(e.getValue())).append("\"");
+            }
+            return metric + "{" + selector + "}";
+        }
+        return metric + "{service=\"" + request.service().trim() + "\"}";
+    }
+
+    /** Prometheus 标签值转义：反斜杠、双引号与换行。 */
+    static String escapeLabelValue(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
     }
 
     private JsonNode fetch(String url, String base) throws IOException, InterruptedException {

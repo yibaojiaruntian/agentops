@@ -17,8 +17,10 @@ public record ConnectorContext(
         Long connectorId,
         String connectorName,
         String adapterType,
-        Map<String, String> config
+        Map<String, String> config,
+        Map<String, String> labels
 ) {
+
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -27,6 +29,12 @@ public record ConnectorContext(
             "(?i).*(password|secret|token|apikey|api_key|credential|privatekey|private_key).*");
 
     public static final String MASK = "***";
+
+    /** 兼容既有 5 参构造：标签映射为空。 */
+    public ConnectorContext(Long orgId, Long connectorId, String connectorName,
+                            String adapterType, Map<String, String> config) {
+        this(orgId, connectorId, connectorName, adapterType, config, Map.of());
+    }
 
     public ConnectorContext {
         Map<String, String> copy = new LinkedHashMap<>();
@@ -38,11 +46,33 @@ public record ConnectorContext(
             });
         }
         config = Collections.unmodifiableMap(copy);
+
+        Map<String, String> labelCopy = new LinkedHashMap<>();
+        if (labels != null) {
+            labels.forEach((k, v) -> {
+                if (k != null && v != null && !v.isBlank()) {
+                    labelCopy.put(k, v);
+                }
+            });
+        }
+        labels = Collections.unmodifiableMap(labelCopy);
+    }
+
+    /** 本次调用实际应用的服务标签（无映射时为空）。 */
+    public boolean hasLabels() {
+        return !labels.isEmpty();
     }
 
     /** 从 connector 表保存的 JSON 配置构造上下文；标量统一转为字符串。 */
     public static ConnectorContext fromJson(Long orgId, Long connectorId, String connectorName,
                                             String adapterType, String configJson) {
+        return fromJson(orgId, connectorId, connectorName, adapterType, configJson, Map.of());
+    }
+
+    /** 附带服务标签映射快照的上下文构造。 */
+    public static ConnectorContext fromJson(Long orgId, Long connectorId, String connectorName,
+                                            String adapterType, String configJson,
+                                            Map<String, String> labels) {
         Map<String, String> values = new LinkedHashMap<>();
         if (configJson != null && !configJson.isBlank()) {
             try {
@@ -63,7 +93,12 @@ public record ConnectorContext(
                 // 配置不是合法 JSON 时按空配置处理，由适配器返回可读的缺失配置错误
             }
         }
-        return new ConnectorContext(orgId, connectorId, connectorName, adapterType, values);
+        return new ConnectorContext(orgId, connectorId, connectorName, adapterType, values, labels);
+    }
+
+    /** 用同一配置与标签快照换一个连接器实例（保留快照语义）。 */
+    public ConnectorContext withLabels(Map<String, String> newLabels) {
+        return new ConnectorContext(orgId, connectorId, connectorName, adapterType, config, newLabels);
     }
 
     /** 读取配置值；缺失或空白时返回 defaultValue。 */
@@ -100,6 +135,7 @@ public record ConnectorContext(
                 + ", connectorId=" + connectorId
                 + ", connectorName=" + connectorName
                 + ", adapterType=" + adapterType
-                + ", config={" + cfg + "}}";
+                + ", config={" + cfg + "}"
+                + ", labels={" + String.join(", ", labels.keySet()) + "}}";
     }
 }

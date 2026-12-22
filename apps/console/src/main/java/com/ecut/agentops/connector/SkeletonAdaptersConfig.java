@@ -38,12 +38,4 @@ public class SkeletonAdaptersConfig {
                 Set.of(Query.CAP_ALERTS));
     }
 
-    /** 拓扑/服务目录查询骨架（未接入真实拓扑源，返回 mock=true 空拓扑）。 */
-    @Bean
-    public SkeletonConnectorAdapter serviceCatalogConnectorAdapter() {
-        return new SkeletonConnectorAdapter("service-catalog", "ServiceCatalog",
-                Connector.CATEGORY_MONITORING, "拓扑与服务目录",
-                "查询外部拓扑与服务目录的骨架适配器（未接入真实拓扑源，返回 Mock 占位）",
-                Set.of(Query.CAP_TOPOLOGY));
-    }
 }

@@ -23,6 +23,11 @@ import type {
 } from '@/types/connector'
 import type { OnboardingView } from '@/types/onboarding'
 import type {
+  LabelMappingView,
+  SaveLabelMappingPayload,
+  ServiceCatalogView
+} from '@/types/serviceCatalog'
+import type {
   DiagnosisReport,
   DiagnosisStep,
   EvidenceItem,
@@ -291,6 +296,18 @@ export const api = {
   onboarding: {
     /** 首次引导状态（只读，按当前登录组织）。 */
     status: () => apiGet<OnboardingView>('/api/onboarding')
+  },
+  serviceCatalog: {
+    /** 服务目录（来自受管拓扑 active 节点，含映射摘要与来源版本）。 */
+    catalog: () => apiGet<ServiceCatalogView>('/api/service-catalog'),
+    /** 某服务的全部标签映射（跨适配器）。 */
+    mappings: (serviceName: string) =>
+      apiGet<LabelMappingView[]>('/api/service-catalog/services/' + encodeURIComponent(serviceName) + '/mappings'),
+    /** 保存映射（upsert；admin/editor）。 */
+    save: (payload: SaveLabelMappingPayload) =>
+      apiPost<LabelMappingView>('/api/service-catalog/mappings', payload),
+    /** 删除映射（仅管理员）。 */
+    remove: (id: number | string) => apiDelete<null>('/api/service-catalog/mappings/' + id)
   },
   topology: {
     /** 当前受管拓扑版本与最近一次部署同步状态。 */

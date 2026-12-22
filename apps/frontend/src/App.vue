@@ -27,6 +27,7 @@ const nav = computed(() => {
     { to: '/onboarding', label: '开始使用' },
     { to: '/incidents', label: '事故列表' },
     { to: '/topology', label: '服务拓扑' },
+    { to: '/service-catalog', label: '服务目录' },
     { to: '/connectors', label: '连接器' },
     { to: '/notifications', label: '通知记录' }
   ]

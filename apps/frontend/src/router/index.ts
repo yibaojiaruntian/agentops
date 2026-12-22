@@ -11,6 +11,7 @@ export const router = createRouter({
     { path: '/incidents', name: 'incidents', component: () => import('@/pages/IncidentsPage.vue'), meta: { title: '事故列表', requiresAuth: true } },
     { path: '/incidents/:id', name: 'incident-detail', component: () => import('@/pages/IncidentsDetailPage.vue'), meta: { title: '事故详情', requiresAuth: true } },
     { path: '/topology', name: 'topology', component: () => import('@/pages/TopologyPage.vue'), meta: { title: '服务拓扑', requiresAuth: true } },
+    { path: '/service-catalog', name: 'service-catalog', component: () => import('@/pages/ServiceCatalogPage.vue'), meta: { title: '服务目录', requiresAuth: true } },
     { path: '/connectors', name: 'connectors', component: () => import('@/pages/ConnectorsPage.vue'), meta: { title: '连接器', requiresAuth: true } },
     { path: '/notifications', name: 'notifications', component: () => import('@/pages/NotificationsPage.vue'), meta: { title: '通知记录', requiresAuth: true } },
     { path: '/org', name: 'org-members', component: () => import('@/pages/OrgMembersPage.vue'), meta: { title: '组织与成员', requiresAuth: true } }

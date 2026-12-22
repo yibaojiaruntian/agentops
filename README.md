@@ -145,6 +145,17 @@ npm run dev
 - 日志默认由 `loki` 从控制面本地 Loki 按服务标签、关键字与时间窗检索（服务器 Fluent Bit 只读采集经 SSH 反向隧道推送，详见下文 Loki 章节）；`ssh-log` 保留为显式回退源，在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
 
+### 服务目录与标签映射（service-catalog-label-mapping）
+
+- **服务目录不新建表**：`GET /api/service-catalog` 从当前组织受管拓扑**最新版本的 active 节点**派生服务条目（规范服务名、显示名、kind、来源、是否锁定、首末发现时间），并携带该目录来源的版本号与版本来源；服务身份以受管拓扑节点为**唯一真相源**，不产生第二份名单。无拓扑版本时返回空目录并给出说明，不伪造服务。
+- **标签映射独立建表**：`service_label_mapping`（`org_id + service_name + adapter_type + label_key → label_value`，四列唯一键，支持同一服务同适配器多标签，如 K8s 的 `namespace` + `app`）。接口：`GET /api/service-catalog`（目录+映射摘要）、`GET /api/service-catalog/services/{name}/mappings`、`POST /api/service-catalog/mappings`（admin/editor，upsert）、`DELETE /api/service-catalog/mappings/{id}`（admin，跨组织按不存在处理）。标签键须为合法标签名，值非空且不含引号/换行/反斜杠；保存与删除**不生成新拓扑版本**。
+- **查询期生效**：`ConnectorContext` 新增不可变 `labels` 快照，`ConnectorService` 在执行适配器前按 `orgId + adapterType + serviceName` 解析映射并构进本次调用的上下文。Prometheus 有映射时拼 `metric{app="order",namespace="prod"}`，Loki 有映射时按映射构造选择器；**无映射时行为逐字不变**（Prometheus 仍 `service="X"`、Loki 仍用 `serviceLabel`）。映射解析结果进入溯源 `labelsApplied`，换算后的选择器体现在 `query`，因此"规范服务名 → 实际标签值"可追溯。
+- **service.topology 转正**：新增 `ManagedTopologyConnectorAdapter`（type `service-topology`、真实源、`priority=50`），读取受管拓扑版本返回 active 节点与两端 active 的边，`mock=false`，溯源带版本号与来源；移除 `service-catalog` 骨架 bean（`alerts.query` 骨架保留）。组织无拓扑版本时返回可读错误，不返回伪造拓扑。
+- **前端**：新增「服务目录」页（导航与路由 `/service-catalog`），展示目录来源版本与服务列表，映射按适配器分组；admin/editor 可新增/修改映射、admin 可删除（删除带二次确认），非 admin/editor 只读；保留既有服务拓扑页作为版本账本与差异确认界面，不合并。
+- **迁移**：已有库执行 `infra/db/migrate-service-label-mapping.sql`（幂等建表）。
+- **端到端实测**（2026-12-22，默认组织 1，控制台 8088）：目录返回版本 `v4（deploy_sync）`、**7 个服务**（含 1 个 `discovered` 节点）；保存 `order-service` 的 `prometheus/app=order` 与 `prometheus/namespace=prod` 两条映射后，查询下发 `process_cpu_usage{app="order",namespace="prod"}`、溯源 `labelsApplied={"namespace":"prod","app":"order"}`；**无映射的 `product-service` 仍下发 `process_cpu_usage{service="product-service"}` 且 `labelsApplied={}`**；非法标签值返回 400 + 40001；跨组织删除映射返回 404 + 40401；`service.topology` 返回 `mock=false`、7 节点 7 边、溯源 `受管拓扑版本 v4（deploy_sync）`；预检 `service.topology` `switchable=true`、`candItems=14`（节点+边），预检 `alerts.query` `candItems=1`（占位告警，`mock=true`）。
+- **费用**：0 元（不调用大模型）。
+
 ### 能力契约与查询溯源（capability-contract-provenance）
 
 - **能力清单（7 项）**：`metrics.query`（时序）、`logs.search`（日志与命中计数）、`trace.query`（调用链条目）、`service.state`（服务状态）、`deploy.history`（部署条目）、`alerts.query`（活动告警条目：指纹/告警名/服务/级别/状态/开始时间/摘要/标签）、`service.topology`（拓扑节点与依赖边）。`Query.CAPABILITIES` 是唯一真相源，路由服务直接引用它，避免两处漂移；能力清单扩展后 `ensureInitialized` 只补缺失能力（`auto`），不覆盖既有路由。
@@ -272,6 +283,10 @@ ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
 | POST | `/api/connectors/metrics/query` | 指标时序查询 |
 | POST | `/api/connectors/logs/search` | 日志关键字检索 |
 | GET | `/api/onboarding` | 首次引导状态（按当前组织只读汇总连接器与拓扑就绪情况） |
+| GET | `/api/service-catalog` | 服务目录（受管拓扑 active 节点派生 + 标签映射摘要 + 来源版本） |
+| GET | `/api/service-catalog/services/{name}/mappings` | 某服务的全部标签映射 |
+| POST | `/api/service-catalog/mappings` | 保存标签映射（upsert；admin/editor） |
+| DELETE | `/api/service-catalog/mappings/{id}` | 删除标签映射（admin；跨组织按不存在处理） |
 | GET | `/api/incidents/{id}/report` | 最新诊断报告（含证据、排除项、未获取项、来源标注） |
 | GET | `/api/incidents/{id}/steps` | 调查步骤时间线（按轮次，含 `origin` 来源：agent / reconstructed） |
 | POST | `/api/incidents/{id}/review` | 提交人工复核（`accepted` 采纳 / `deviated` 有偏差 + 备注），返回更新后的事故 |

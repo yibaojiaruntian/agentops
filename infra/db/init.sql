@@ -111,6 +111,19 @@ CREATE TABLE IF NOT EXISTS connector_route (
   PRIMARY KEY (org_id, capability)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 服务标签映射（规范服务名 → 各适配器实际标签；唯一键四列组合支持同一服务同适配器多标签）
+CREATE TABLE IF NOT EXISTS service_label_mapping (
+  id           BIGINT       NOT NULL AUTO_INCREMENT,
+  org_id       BIGINT       NOT NULL DEFAULT 1,
+  service_name VARCHAR(128) NOT NULL,
+  adapter_type VARCHAR(64)  NOT NULL,
+  label_key    VARCHAR(64)  NOT NULL,
+  label_value  VARCHAR(256) NOT NULL,
+  updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_service_label_mapping (org_id, service_name, adapter_type, label_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 6.6 证据条目（supports: support 支持 / rule_out 排除）
 CREATE TABLE IF NOT EXISTS evidence (
   id            BIGINT       NOT NULL AUTO_INCREMENT,

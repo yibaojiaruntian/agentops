@@ -183,6 +183,17 @@ CREATE TABLE IF NOT EXISTS topology_sync_state (
   last_message    VARCHAR(500)
 );
 
+CREATE TABLE IF NOT EXISTS service_label_mapping (
+  id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+  org_id       BIGINT       NOT NULL DEFAULT 1,
+  service_name VARCHAR(128) NOT NULL,
+  adapter_type VARCHAR(64)  NOT NULL,
+  label_key    VARCHAR(64)  NOT NULL,
+  label_value  VARCHAR(256) NOT NULL,
+  updated_at   TIMESTAMP    NOT NULL,
+  CONSTRAINT uk_service_label_mapping UNIQUE (org_id, service_name, adapter_type, label_key)
+);
+
 
 CREATE TABLE IF NOT EXISTS organization (
   id            BIGINT AUTO_INCREMENT PRIMARY KEY,

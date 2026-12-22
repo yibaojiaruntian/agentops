@@ -88,7 +88,8 @@ public class LokiConnectorAdapter implements ConnectorAdapter {
         try {
             String service = DockerInspectSupport.requireService(request.service());
             // 只回显下发的 LogQL 选择器，不含 baseUrl、tenant 或令牌
-            return buildLogQl(service, request.keywords(), serviceLabel(context), extraSelector(context));
+            return buildLogQl(service, request.keywords(), serviceLabel(context), extraSelector(context),
+                    labelsOf(context));
         } catch (Exception e) {
             return "";
         }
@@ -109,7 +110,7 @@ public class LokiConnectorAdapter implements ConnectorAdapter {
         try {
             String serviceLabel = serviceLabel(context);
             String extraSelector = extraSelector(context);
-            String logQl = buildLogQl(service, request.keywords(), serviceLabel, extraSelector);
+            String logQl = buildLogQl(service, request.keywords(), serviceLabel, extraSelector, labelsOf(context));
             LocalDateTime end = request.end() == null ? LocalDateTime.now() : request.end();
             LocalDateTime start = request.start() == null ? end.minus(DEFAULT_LOOKBACK) : request.start();
             if (end.isBefore(start)) {
@@ -130,12 +131,34 @@ public class LokiConnectorAdapter implements ConnectorAdapter {
 
     /** 构造 LogQL：服务标签选择器 + 可选附加选择器 + 任一关键字命中的不区分大小写行过滤。 */
     static String buildLogQl(String service, List<String> keywords, String serviceLabel, String extraSelector) {
-        String label = serviceLabel == null || serviceLabel.isBlank() ? "service" : serviceLabel.trim();
-        if (!LABEL_NAME.matcher(label).matches()) {
-            throw new IllegalArgumentException("serviceLabel 不合法: " + label);
-        }
+        return buildLogQl(service, keywords, serviceLabel, extraSelector, java.util.Map.of());
+    }
+
+    /**
+     * 构造 LogQL。有服务标签映射时按映射拼选择器（多标签），无映射时沿用 serviceLabel（行为与变更前一致）。
+     */
+    static String buildLogQl(String service, List<String> keywords, String serviceLabel, String extraSelector,
+                             java.util.Map<String, String> labels) {
         StringBuilder sb = new StringBuilder();
-        sb.append('{').append(label).append("=\"").append(escapeLabelValue(service)).append('"');
+        if (labels != null && !labels.isEmpty()) {
+            StringBuilder selector = new StringBuilder();
+            for (java.util.Map.Entry<String, String> e : labels.entrySet()) {
+                if (!LABEL_NAME.matcher(e.getKey()).matches()) {
+                    throw new IllegalArgumentException("标签键不合法: " + e.getKey());
+                }
+                if (selector.length() > 0) {
+                    selector.append(", ");
+                }
+                selector.append(e.getKey()).append("=\"").append(escapeLabelValue(e.getValue())).append('"');
+            }
+            sb.append('{').append(selector);
+        } else {
+            String label = serviceLabel == null || serviceLabel.isBlank() ? "service" : serviceLabel.trim();
+            if (!LABEL_NAME.matcher(label).matches()) {
+                throw new IllegalArgumentException("serviceLabel 不合法: " + label);
+            }
+            sb.append('{').append(label).append("=\"").append(escapeLabelValue(service)).append('"');
+        }
         String extra = extraSelector == null ? "" : extraSelector.trim();
         if (!extra.isEmpty()) {
             if (!EXTRA_SELECTOR.matcher(extra).matches()) {
@@ -241,6 +264,11 @@ public class LokiConnectorAdapter implements ConnectorAdapter {
             builder.header("Authorization", "Bearer " + token);
         }
         return builder;
+    }
+
+    /** 本次上下文的标签映射（无映射时为空）。 */
+    private static java.util.Map<String, String> labelsOf(ConnectorContext context) {
+        return context == null ? java.util.Map.of() : context.labels();
     }
 
     private static String baseUrl(ConnectorContext context) {

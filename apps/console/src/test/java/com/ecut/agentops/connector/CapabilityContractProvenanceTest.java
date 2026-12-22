@@ -70,11 +70,9 @@ class CapabilityContractProvenanceTest {
     }
 
     @Test
-    void skeletonAdaptersServeAlertsAndTopologyWithMockFlag() {
+    void skeletonAdaptersServeAlertsWithMockFlag() {
         assertTrue(registry.findOne("alert-source") != null, "告警源骨架适配器已注册");
-        assertTrue(registry.findOne("service-catalog") != null, "服务目录骨架适配器已注册");
         assertTrue(registry.findOne("alert-source").mock());
-        assertTrue(registry.findOne("service-catalog").mock());
         assertTrue(registry.findOne("alert-source").priority() >= 900, "骨架优先级低于真实适配器");
 
         connectorService.syncBuiltins(2L);
@@ -85,14 +83,24 @@ class CapabilityContractProvenanceTest {
         assertEquals(1, alerts.alerts().size());
         assertEquals("MockAlert", alerts.alerts().get(0).alertName());
         assertEquals("product-service", alerts.alerts().get(0).service());
+    }
 
-        Query.QueryResult topology = connectorService.query(Query.CAP_TOPOLOGY,
-                Query.QueryRequest.of("product-service", null), 2L);
-        assertTrue(topology.mock());
-        assertNull(topology.error());
-        assertNotNull(topology.topology());
-        assertTrue(topology.topology().nodes().isEmpty(), "骨架不伪造拓扑节点");
-        assertTrue(topology.topology().edges().isEmpty(), "骨架不伪造拓扑边");
+    @Test
+    void topologyCapabilityIsRealAfterPromotion() {
+        // service.topology 已由骨架转正为读受管拓扑账本的真实适配器
+        assertNull(registry.findOne("service-catalog"), "服务目录骨架适配器已移除");
+        ConnectorAdapter real = registry.findOne("service-topology");
+        assertNotNull(real, "服务拓扑真实适配器已注册");
+        assertFalse(real.mock());
+        assertTrue(real.priority() < 900, "真实适配器优先级高于骨架");
+
+        connectorService.syncBuiltins(2L);
+        // 组织 2 尚无拓扑版本时返回可读错误，不伪造
+        Query.QueryResult noVersion = connectorService.query(Query.CAP_TOPOLOGY,
+                Query.QueryRequest.of("gateway-service", null), 2L);
+        assertFalse(noVersion.mock(), "真实源不返回 mock");
+        assertNotNull(noVersion.error());
+        assertTrue(noVersion.error().contains("受管拓扑版本"), noVersion.error());
     }
 
     @Test
@@ -180,6 +188,17 @@ class CapabilityContractProvenanceTest {
                 Query.CAP_LOGS, "loki", null);
         assertNotNull(logs.candidate().provenance());
         assertEquals("loki", logs.candidate().provenance().adapterType());
+    }
+
+    @Test
+    void preflightDigestCountsNewPayloads() {
+        connectorService.syncBuiltins(2L);
+        // alerts.query 骨架返回 1 条占位告警，预检摘要必须计入
+        ConnectorService.RoutePreflight alerts = connectorService.preflightRoute(2L,
+                Query.CAP_ALERTS, "alert-source", null);
+        assertEquals(1, alerts.candidate().itemCount(), "告警占位应计入条目数");
+        assertTrue(alerts.candidate().mock());
+        assertTrue(alerts.switchable());
     }
 
     @Test

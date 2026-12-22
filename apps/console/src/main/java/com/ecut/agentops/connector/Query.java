@@ -144,8 +144,21 @@ public final class Query {
             long latencyMs,
             boolean partial,
             String partialReason,
-            String fetchedAt
+            String fetchedAt,
+            Map<String, String> labelsApplied
     ) {
+        /** 兼容既有 11 参构造：实际应用标签为空。 */
+        public Provenance(String adapterType, Long connectorId, String connectorName, String environment,
+                          String query, String timeRange, boolean timeRangeDefaulted, long latencyMs,
+                          boolean partial, String partialReason, String fetchedAt) {
+            this(adapterType, connectorId, connectorName, environment, query, timeRange,
+                    timeRangeDefaulted, latencyMs, partial, partialReason, fetchedAt, Map.of());
+        }
+
+        public Provenance {
+            labelsApplied = labelsApplied == null ? Map.of() : Map.copyOf(labelsApplied);
+        }
+
         /** 不输出配置值；查询描述本身由适配器保证不含配置。 */
         @Override
         public String toString() {
@@ -159,7 +172,8 @@ public final class Query {
                     + ", latencyMs=" + latencyMs
                     + ", partial=" + partial
                     + ", partialReason=" + partialReason
-                    + ", fetchedAt=" + fetchedAt + "}";
+                    + ", fetchedAt=" + fetchedAt
+                    + ", labelsApplied=" + labelsApplied.keySet() + "}";
         }
     }
 

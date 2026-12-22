@@ -79,6 +79,8 @@ public class ConnectorService {
     private final BuiltinConnectors builtinConnectors;
     private final ProjectConfig projectConfig;
     private final ConnectorRoutingService routingService;
+    /** 服务标签映射解析器；未注入时按无映射处理（适配器沿用默认口径）。 */
+    private ServiceLabelResolver labelResolver;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public ConnectorService(ConnectorMapper connectorMapper,
@@ -91,6 +93,33 @@ public class ConnectorService {
         this.builtinConnectors = builtinConnectors;
         this.projectConfig = projectConfig;
         this.routingService = routingService;
+    }
+
+    /** 注入标签映射解析器（Spring 装配；测试可直接设置）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLabelResolver(ServiceLabelResolver labelResolver) {
+        this.labelResolver = labelResolver;
+    }
+
+    /** 解析该组织该适配器对该服务的标签映射；无解析器或无映射返回空。 */
+    private java.util.Map<String, String> resolveLabels(Long orgId, String adapterType, String service) {
+        if (labelResolver == null || service == null || service.isBlank()) {
+            return java.util.Map.of();
+        }
+        try {
+            java.util.Map<String, String> labels = labelResolver.resolve(orgId, adapterType, service);
+            return labels == null ? java.util.Map.of() : labels;
+        } catch (Exception e) {
+            // 映射解析失败不应中断查询：退回默认口径
+            return java.util.Map.of();
+        }
+    }
+
+    /** 为本次调用构造带标签映射快照的上下文。 */
+    private ConnectorContext toContextWithLabels(Connector c, String adapterType, String service) {
+        ConnectorContext base = toContext(c, adapterType);
+        java.util.Map<String, String> labels = resolveLabels(base.orgId(), adapterType, service);
+        return labels.isEmpty() ? base : base.withLabels(labels);
     }
 
     /** 启动时把内置清单同步到当前组织（代码为准）。 */
@@ -363,9 +392,13 @@ public class ConnectorService {
      * 非内置自定义适配器与 Mock 适配器没有持久化行时，构造空配置上下文，不读取全局配置。
      */
     private ConnectorContext contextFor(Long orgId, ConnectorAdapter adapter) {
+        return contextFor(orgId, adapter, null);
+    }
+
+    private ConnectorContext contextFor(Long orgId, ConnectorAdapter adapter, String service) {
         Connector c = findByAdapterType(orgId, adapter.type());
         if (c != null) {
-            return toContext(c, adapter.type());
+            return toContextWithLabels(c, adapter.type(), service);
         }
         BuiltinConnectors.Definition def = builtinConnectors.findByAdapterType(adapter.type());
         if (def != null && !adapter.mock()) {
@@ -425,7 +458,7 @@ public class ConnectorService {
                             "连接器实例的适配器不存在或不支持该能力: " + instance.getName());
                 }
                 return runWithProvenance(instanceAdapter, instance, request,
-                        toContext(instance, instanceAdapterType));
+                        toContextWithLabels(instance, instanceAdapterType, request == null ? null : request.service()));
             }
             ConnectorAdapter chosen = adapters.stream()
                     .filter(a -> a.type().equalsIgnoreCase(normalized))
@@ -434,7 +467,7 @@ public class ConnectorService {
                 return Query.QueryResult.failure(capability, false,
                         "路由的适配器不存在或不支持该能力: " + route);
             }
-            ConnectorContext context = contextFor(targetOrg, chosen);
+            ConnectorContext context = contextFor(targetOrg, chosen, request == null ? null : request.service());
             if (context == null) {
                 return Query.QueryResult.failure(capability, false,
                         "当前组织未配置连接器: " + chosen.type());
@@ -450,7 +483,7 @@ public class ConnectorService {
             Query.QueryResult lastError = null;
             boolean attempted = false;
             for (ConnectorAdapter adapter : real) {
-                ConnectorContext context = contextFor(targetOrg, adapter);
+                ConnectorContext context = contextFor(targetOrg, adapter, request == null ? null : request.service());
                 if (context == null) {
                     continue;
                 }
@@ -470,7 +503,7 @@ public class ConnectorService {
         }
         for (ConnectorAdapter adapter : adapters) {
             if (adapter.mock()) {
-                ConnectorContext context = contextFor(targetOrg, adapter);
+                ConnectorContext context = contextFor(targetOrg, adapter, request == null ? null : request.service());
                 return runWithProvenance(adapter, findByAdapterType(targetOrg, adapter.type()), request, context);
             }
         }
@@ -508,6 +541,7 @@ public class ConnectorService {
         String timeRange = describeTimeRange(request);
         boolean defaulted = request != null && (request.start() == null || request.end() == null);
 
+        java.util.Map<String, String> labelsApplied = context == null ? java.util.Map.of() : context.labels();
         Query.Provenance provenance = new Query.Provenance(
                 adapter.type(),
                 row == null ? null : row.getId(),
@@ -519,7 +553,8 @@ public class ConnectorService {
                 latencyMs,
                 partial,
                 partialReason,
-                LocalDateTime.now().toString());
+                LocalDateTime.now().toString(),
+                labelsApplied);
         return result.withProvenance(provenance);
     }
 
@@ -700,7 +735,12 @@ public class ConnectorService {
 
     private static PreflightQuery digest(String routeSource, Query.QueryResult result, long durationMs) {
         long items = sizeOf(result.series()) + sizeOf(result.logs()) + sizeOf(result.traces())
-                + sizeOf(result.serviceStates()) + sizeOf(result.deployments());
+                + sizeOf(result.serviceStates()) + sizeOf(result.deployments())
+                + sizeOf(result.alerts())
+                + (result.topology() == null ? 0 : sizeOf(result.topology().nodes()));
+        if (result.topology() != null) {
+            items += sizeOf(result.topology().edges());
+        }
         // 显式路由失败时 QueryResult.failure 的 source 是能力名，预检展示改用目标路由名
         String source = result.source();
         if (result.error() != null && routeSource != null && !"auto".equalsIgnoreCase(routeSource)) {
