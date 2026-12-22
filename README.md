@@ -145,6 +145,19 @@ npm run dev
 - 日志默认由 `loki` 从控制面本地 Loki 按服务标签、关键字与时间窗检索（服务器 Fluent Bit 只读采集经 SSH 反向隧道推送，详见下文 Loki 章节）；`ssh-log` 保留为显式回退源，在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
 
+### 能力契约与查询溯源（capability-contract-provenance）
+
+- **能力清单（7 项）**：`metrics.query`（时序）、`logs.search`（日志与命中计数）、`trace.query`（调用链条目）、`service.state`（服务状态）、`deploy.history`（部署条目）、`alerts.query`（活动告警条目：指纹/告警名/服务/级别/状态/开始时间/摘要/标签）、`service.topology`（拓扑节点与依赖边）。`Query.CAPABILITIES` 是唯一真相源，路由服务直接引用它，避免两处漂移；能力清单扩展后 `ensureInitialized` 只补缺失能力（`auto`），不覆盖既有路由。
+- **结果信封（加法式）**：统一结果保留既有字段（`source`/`mock`/`series`/`logs`/`traces`/`serviceStates`/`deployments`/`matchCount`/`truncated`/`error`），新增 `alerts`、`topology` 载荷与 `provenance`；既有静态工厂（`ofSeries`/`ofLogs`/`ofTraces`/`ofServiceStates`/`ofDeployments`）与 10 参构造保持可用，新增 `ofAlerts`/`ofTopology`/`withProvenance`/`withPartial`。
+- **溯源字段**：`adapterType`、`connectorId`、`connectorName`、`environment`、`query`（下发的 PromQL/LogQL/SSH 命令摘要）、`timeRange` 与 `timeRangeDefaulted`（时间窗是否由后端补齐默认窗口）、`latencyMs`、`partial` 与 `partialReason`、`fetchedAt`。`query` 由适配器 `describeQuery` 生成，只含查询条件，**不含任何配置值或密钥**（`Provenance.toString()` 亦不输出配置）。
+- **实例绑定**：`ConnectorService.executeRoute` 是唯一知道"实际用了哪个实例"的位置，统一包装溯源——`instance:<id>` 用该实例行、适配器类型/`auto` 用解析出的默认实例行；因此溯源天然携带实例 ID 与环境，与上一变更的实例模型对接。
+- **部分失败**：组合能力（`docker-state` = docker inspect + Prometheus 窗口指标）在指标子查询失败时置 `partial=true` 与 `partialReason` 并**保留已获取的容器事实**，不再整体报错；全部成功则不标部分失败。
+- **未接真实源能力**：`alerts.query` 与 `service.topology` 先由骨架适配器提供（`alert-source` / `service-catalog`，`mock()=true`、`priority=900` 低于一切真实适配器），返回占位告警与空拓扑，**绝不伪造真实数据**；`auto` 仅在无真实适配器时命中它们，前端路由矩阵对这两项标注「未接真实源」。
+- **Agent 工具**：新增 `query_alerts` → `alerts.query`、`get_topology` → `service.topology`（共 7 个工具，全部经 Java 工具网关）；工具摘要统一保留 `provenance`，证据账本定位标识优先使用 `query` 与 `timeRange`（部分失败时附原因），使每条证据可回溯到具体实例与查询条件。
+- **接口**：`GET /api/connectors/routes` 现返回 7 项能力与实例列表；`POST /api/connectors/routes/preflight` 对 7 项能力均可用，`current`/`candidate` 试查摘要均携带 `provenance`；连接器查询接口与工具网关响应都包含 `alerts`/`topology`/`provenance`。
+- **端到端实测**（2026-12-22，默认组织 1，控制台 8088）：路由返回 **7 项能力**；`logs.search`（真实源 `loki`）溯源 `adapterType=loki`、`connectorId=305`、`environment=default`、`query={service="product-service"}`、`timeRange=默认窗口`、`defaulted=true`、`latencyMs=96`；`query_alerts` 返回 `mock=true`、1 条占位告警（`MockAlert`）、溯源 `alert-source`；`get_topology` 返回 `mock=true`、0 节点 0 边；预检 `alerts.query` `switchable=true`、`candidate.provenance.adapterType=alert-source`；预检 `logs.search` 溯源带实例与环境；`get_service_state` 返回容器事实且 `partial=false`。
+- **费用**：0 元（不调用大模型）。
+
 ### 数据源路由与适配器切换（业务无感知）
 
 - 调用方只按**能力**查询（`logs.search` / `trace.query` / `service.state` / `deploy.history` / `metrics.query`），不感知具体适配器；新增数据源只需实现 `ConnectorAdapter` 并注册，再改路由。
@@ -382,7 +395,7 @@ Python POST /diagnose  (后台线程执行)
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/incidents/{id}/diagnoses` | 提交诊断（`{"method":"agent"}`），建任务并派发到 Python；Python 不可达时任务与事故置 FAILED 并记录错误 |
-| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` → 连接器能力查询，保留 `mock` 标注；请求头 `X-Incident-Id` 透传事故上下文 |
+| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` / `query_alerts` / `get_topology` → 连接器能力查询，保留 `mock` 标注与 `provenance` 溯源；请求头 `X-Incident-Id` 透传事故上下文 |
 | POST | `/api/internal/runs/{taskId}/steps` | 内部回调：写一步调查步骤（需头 `X-Internal-Token`） |
 | POST | `/api/internal/runs/{taskId}/complete` | 内部回调：落库报告/证据、更新事故摘要与状态、任务 COMPLETED/FAILED（重复回调幂等） |
 | POST | `/api/agent` 的 `GET /diagnose/{taskId}`（Python 8000） | 查询 Python 侧任务状态（`taskId` 或提交返回的 `traceId`） |
@@ -402,6 +415,8 @@ Python POST /diagnose  (后台线程执行)
 | `get_service_state` | 服务状态骨架（经 Java 工具网关） | 摘要化 `serviceStates`，保留 `mock: true` |
 | `get_trace` | 调用链骨架（经 Java 工具网关） | 透传 `traceId`，摘要化 `traces`，保留 `mock: true` |
 | `get_deploy_history` | 部署历史骨架（经 Java 工具网关） | 摘要化 `deployments`，保留 `mock: true` |
+| `query_alerts` | 告警源骨架（经 Java 工具网关） | 摘要化 `alerts`（指纹/告警名/服务/级别/状态），保留 `mock: true` |
+| `get_topology` | 拓扑与服务目录骨架（经 Java 工具网关） | 摘要化 `topology` 节点与边，保留 `mock: true` |
 
 > **5 个工具全部走 `POST /api/agent/tools/{tool}` 同一条链路**：Python 只负责 schema、摘要与账本，数据访问与 `mock` 标注由 Java 连接器适配器负责；换源时只需替换/新增 Java 适配器，agent 侧无感知。
 
@@ -437,7 +452,7 @@ $res.Content
 - **时间线回放**：步骤按轮次展示，每步含 `origin` 标签（实时工具调用 / 由历史报告还原）、命令块（工具名 + 摘要）与证据引用胶囊；支持「从头回放 / 下一步 / 播放 / 展开全部」。点击证据引用会高亮并滚动到证据账本对应条目，报告卡片中的证据编号胶囊同样可点击联动。
 - **术语高亮**：报告正文对根因服务名与故障类型术语做安全高亮（分段渲染，不使用 `v-html`）。
 - **人工复核**：`POST /api/incidents/{id}/review`，结论 `accepted`（采纳）/ `deviated`（有偏差，必须填写备注），落库到事故的 `review_status / review_note / reviewer / reviewed_at` 四列，缺省复核人 `console`；无诊断报告时不可复核；复核结论独立于诊断报告在详情页展示。
-- **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` 也改为经 Java 工具网关调用（服务状态与部署历史由骨架适配器返回 `mock: true` 占位），5 个工具同一条链路。
+- **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` / `query_alerts` / `get_topology` 也改为经 Java 工具网关调用（无真实源的能力由骨架适配器返回 `mock: true` 占位），7 个工具同一条链路，工具观察统一保留 `provenance` 溯源。
 - **诊断入口（前端补全）**：事故详情页在事故状态为 `NEW` / `TRIAGED` 时显示「开始诊断」按钮，点击以 `method=agent` 调用 `POST /api/incidents/{id}/diagnoses`；`INVESTIGATING` 期间显示禁用的「诊断中…」与进度提示，并每 3 秒静默轮询事故详情与取证数据（报告/证据/拓扑/漏斗/步骤），到达 `COMPLETED` / `FAILED` 后自动停止；Python 不可达返回 `status=FAILED` 任务时直接展示 `error`。终态事故不提供重复提交入口（后端状态机拒绝）。
 
 ## 通知与评测（M5）

@@ -26,12 +26,14 @@ import java.util.Map;
 public class AgentToolController {
 
     /** 工具名 → 连接器能力标识。 */
-    private static final Map<String, String> TOOL_CAPABILITY = Map.of(
-            "query_metrics", Query.CAP_METRICS,
-            "query_logs", Query.CAP_LOGS,
-            "get_trace", Query.CAP_TRACE,
-            "get_service_state", Query.CAP_SERVICE_STATE,
-            "get_deploy_history", Query.CAP_DEPLOY_HISTORY
+    private static final Map<String, String> TOOL_CAPABILITY = Map.ofEntries(
+            Map.entry("query_metrics", Query.CAP_METRICS),
+            Map.entry("query_logs", Query.CAP_LOGS),
+            Map.entry("get_trace", Query.CAP_TRACE),
+            Map.entry("get_service_state", Query.CAP_SERVICE_STATE),
+            Map.entry("get_deploy_history", Query.CAP_DEPLOY_HISTORY),
+            Map.entry("query_alerts", Query.CAP_ALERTS),
+            Map.entry("get_topology", Query.CAP_TOPOLOGY)
     );
 
     private final ConnectorService connectorService;
@@ -79,6 +81,9 @@ public class AgentToolController {
         m.put("deployments", result.deployments());
         m.put("matchCount", result.matchCount());
         m.put("truncated", result.truncated());
+        m.put("alerts", result.alerts());
+        m.put("topology", result.topology());
+        m.put("provenance", result.provenance());
         if (result.error() != null) {
             m.put("error", result.error());
         }

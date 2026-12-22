@@ -29,10 +29,8 @@ import java.util.stream.Collectors;
 @Service
 public class ConnectorRoutingService {
 
-    /** 已知能力清单（顺序用于展示）。 */
-    public static final List<String> CAPABILITIES = List.of(
-            Query.CAP_METRICS, Query.CAP_LOGS, Query.CAP_TRACE,
-            Query.CAP_SERVICE_STATE, Query.CAP_DEPLOY_HISTORY);
+    /** 已知能力清单（顺序用于展示）；与 `Query.CAPABILITIES` 保持单一真相源。 */
+    public static final List<String> CAPABILITIES = Query.CAPABILITIES;
 
     /** 实例路由目标前缀。 */
     public static final String INSTANCE_PREFIX = "instance:";

@@ -53,6 +53,65 @@ class AgentToolAndInternalControllerTest {
     }
 
     @Test
+    void queryAlertsMapsToCapabilityAndKeepsMockFlag() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_ALERTS), Mockito.any(), Mockito.anyLong()))
+                .thenReturn(Query.QueryResult.ofAlerts("alert-source",
+                        java.util.List.of(new Query.AlertItem("fp-1", "HighCpu", "product-service",
+                                "critical", "firing", "2026-12-22T10:00:00",
+                                "CPU 持续高于阈值", java.util.Map.of("mock", "true"))), true));
+
+        mvc.perform(post("/api/agent/tools/query_alerts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.tool").value("query_alerts"))
+                .andExpect(jsonPath("$.data.capability").value(Query.CAP_ALERTS))
+                .andExpect(jsonPath("$.data.mock").value(true))
+                .andExpect(jsonPath("$.data.alerts[0].alertName").value("HighCpu"))
+                .andExpect(jsonPath("$.data.alerts[0].service").value("product-service"));
+    }
+
+    @Test
+    void getTopologyMapsToCapabilityAndKeepsMockFlag() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TOPOLOGY), Mockito.any(), Mockito.anyLong()))
+                .thenReturn(Query.QueryResult.ofTopology("service-catalog",
+                        new Query.TopologyPayload(
+                                java.util.List.of(new Query.TopologyNode("gateway-service", "service", java.util.Map.of())),
+                                java.util.List.of(new Query.TopologyEdge("gateway-service", "order-service", "calls", java.util.Map.of())),
+                                "service-catalog"), true));
+
+        mvc.perform(post("/api/agent/tools/get_topology")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"gateway-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tool").value("get_topology"))
+                .andExpect(jsonPath("$.data.capability").value(Query.CAP_TOPOLOGY))
+                .andExpect(jsonPath("$.data.mock").value(true))
+                .andExpect(jsonPath("$.data.topology.nodes[0].service").value("gateway-service"))
+                .andExpect(jsonPath("$.data.topology.edges[0].to").value("order-service"));
+    }
+
+    @Test
+    void toolResponseCarriesProvenance() throws Exception {
+        Query.Provenance provenance = new Query.Provenance("loki", 21L, "Loki 日志", "default",
+                "service=\"product-service\"", "默认窗口", true, 42, false, null, "2026-12-22T10:00:00");
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_LOGS), Mockito.any(), Mockito.anyLong()))
+                .thenReturn(Query.QueryResult.ofLogs("loki", java.util.List.of(), 0, false)
+                        .withProvenance(provenance));
+
+        mvc.perform(post("/api/agent/tools/query_logs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.provenance.adapterType").value("loki"))
+                .andExpect(jsonPath("$.data.provenance.connectorId").value(21))
+                .andExpect(jsonPath("$.data.provenance.environment").value("default"))
+                .andExpect(jsonPath("$.data.provenance.timeRangeDefaulted").value(true))
+                .andExpect(jsonPath("$.data.provenance.partial").value(false));
+    }
+
+    @Test
     void getTraceReturnsMockFlagFromConnector() throws Exception {
         Mockito.when(connectorService.query(Mockito.eq(Query.CAP_TRACE), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofTraces("trace", java.util.List.of(), true));

@@ -38,6 +38,14 @@ public interface ConnectorAdapter {
     /** 执行查询：只使用本次传入的上下文。 */
     Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context);
 
+    /**
+     * 可公开的查询描述（下发的查询语句/选择器/命令摘要），用于结果溯源。
+     * 只描述查询条件，MUST NOT 包含任何配置值或密钥；未实现时返回空串。
+     */
+    default String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        return "";
+    }
+
     /** 探测结果。 */
     record ProbeResult(boolean available, String error, long elapsedMs) {
 

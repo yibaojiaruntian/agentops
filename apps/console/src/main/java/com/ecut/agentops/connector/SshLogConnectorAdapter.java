@@ -57,6 +57,17 @@ public class SshLogConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        try {
+            String service = DockerInspectSupport.requireService(request.service());
+            // 只回显远程命令摘要（目录、服务、关键字），不含 sshTarget 主机
+            return buildCommand(remoteRoot(context), service, request.keywords());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             String service = DockerInspectSupport.requireService(request.service());

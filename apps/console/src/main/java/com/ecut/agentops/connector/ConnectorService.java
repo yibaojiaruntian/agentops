@@ -47,9 +47,15 @@ public class ConnectorService {
     public record PreflightProbe(boolean available, String error, long elapsedMs) {
     }
 
-    /** 切换预检：当前/目标同一示例请求的试查摘要。 */
+    /** 切换预检：当前/目标同一示例请求的试查摘要（含溯源，便于界面展示实例与查询条件）。 */
     public record PreflightQuery(String routeSource, String source, boolean mock, boolean ok, String error,
-                                 long itemCount, long matchCount, boolean truncated, long durationMs) {
+                                 long itemCount, long matchCount, boolean truncated, long durationMs,
+                                 Query.Provenance provenance) {
+        /** 兼容既有 9 参构造：溯源为 null。 */
+        public PreflightQuery(String routeSource, String source, boolean mock, boolean ok, String error,
+                              long itemCount, long matchCount, boolean truncated, long durationMs) {
+            this(routeSource, source, mock, ok, error, itemCount, matchCount, truncated, durationMs, null);
+        }
     }
 
     /** 切换预检实际使用的示例参数。 */
@@ -418,7 +424,8 @@ public class ConnectorService {
                     return Query.QueryResult.failure(capability, false,
                             "连接器实例的适配器不存在或不支持该能力: " + instance.getName());
                 }
-                return instanceAdapter.execute(request, toContext(instance, instanceAdapterType));
+                return runWithProvenance(instanceAdapter, instance, request,
+                        toContext(instance, instanceAdapterType));
             }
             ConnectorAdapter chosen = adapters.stream()
                     .filter(a -> a.type().equalsIgnoreCase(normalized))
@@ -432,7 +439,7 @@ public class ConnectorService {
                 return Query.QueryResult.failure(capability, false,
                         "当前组织未配置连接器: " + chosen.type());
             }
-            return chosen.execute(request, context);
+            return runWithProvenance(chosen, findByAdapterType(targetOrg, chosen.type()), request, context);
         }
         List<ConnectorAdapter> real = adapters.stream()
                 .filter(a -> !a.mock())
@@ -448,7 +455,8 @@ public class ConnectorService {
                     continue;
                 }
                 attempted = true;
-                Query.QueryResult result = adapter.execute(request, context);
+                Query.QueryResult result = runWithProvenance(adapter, findByAdapterType(targetOrg, adapter.type()),
+                        request, context);
                 if (result.error() == null) {
                     return result;
                 }
@@ -463,10 +471,72 @@ public class ConnectorService {
         for (ConnectorAdapter adapter : adapters) {
             if (adapter.mock()) {
                 ConnectorContext context = contextFor(targetOrg, adapter);
-                return adapter.execute(request, context);
+                return runWithProvenance(adapter, findByAdapterType(targetOrg, adapter.type()), request, context);
             }
         }
         return Query.QueryResult.failure(capability, false, "没有可用的数据源");
+    }
+
+    /**
+     * 执行一次适配器查询并附加溯源：实际使用的实例（可为 null：Mock/无持久化行）、
+     * 生效时间窗与是否由后端补齐、可公开查询描述、耗时与部分失败标记。
+     * 只写入条件与元信息，绝不写入任何配置值或密钥。
+     */
+    private Query.QueryResult runWithProvenance(ConnectorAdapter adapter, Connector row,
+                                                Query.QueryRequest request, ConnectorContext context) {
+        long start = System.nanoTime();
+        Query.QueryResult result;
+        try {
+            result = adapter.execute(request, context);
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            result = Query.QueryResult.failure(adapter.type(), adapter.mock(), "执行失败: " + msg);
+        }
+        long latencyMs = elapsedMs(start);
+
+        // 适配器可能已给出部分失败原因（组合能力），保留它并补齐其余溯源字段
+        Query.Provenance existing = result.provenance();
+        boolean partial = existing != null && existing.partial();
+        String partialReason = existing == null ? null : existing.partialReason();
+
+        String query;
+        try {
+            query = adapter.describeQuery(request, context);
+        } catch (Exception e) {
+            query = "";
+        }
+        String timeRange = describeTimeRange(request);
+        boolean defaulted = request != null && (request.start() == null || request.end() == null);
+
+        Query.Provenance provenance = new Query.Provenance(
+                adapter.type(),
+                row == null ? null : row.getId(),
+                row == null ? null : row.getName(),
+                row == null ? null : envOf(row),
+                query,
+                timeRange,
+                defaulted,
+                latencyMs,
+                partial,
+                partialReason,
+                LocalDateTime.now().toString());
+        return result.withProvenance(provenance);
+    }
+
+    /** 规范化时间窗描述：两端齐全时给出闭区间，否则标注由后端补齐默认窗口。 */
+    private static String describeTimeRange(Query.QueryRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String start = request.start() == null ? null : request.start().toString();
+        String end = request.end() == null ? null : request.end().toString();
+        if (start == null && end == null) {
+            return "默认窗口";
+        }
+        if (start == null || end == null) {
+            return (start == null ? "(默认开始)" : start) + " ~ " + (end == null ? "(默认结束)" : end);
+        }
+        return start + " ~ " + end;
     }
 
     /** 预检试查：按指定目标路由执行一次示例查询，不改变持久化路由。 */
@@ -637,7 +707,8 @@ public class ConnectorService {
             source = routeSource;
         }
         return new PreflightQuery(routeSource, source, result.mock(), result.error() == null,
-                result.error(), items, result.matchCount(), result.truncated(), durationMs);
+                result.error(), items, result.matchCount(), result.truncated(), durationMs,
+                result.provenance());
     }
 
     private static long sizeOf(List<?> list) {

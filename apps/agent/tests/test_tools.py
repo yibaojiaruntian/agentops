@@ -20,6 +20,89 @@ def test_registered_tools_present():
             'get_deploy_history'} <= names
 
 
+def test_alerts_and_topology_tools_registered():
+    """告警查询与拓扑查询工具必须注册并声明参数 schema。"""
+    names = {s['function']['name'] for s in get_schemas()}
+    assert {'query_alerts', 'get_topology'} <= names
+    for name in ('query_alerts', 'get_topology'):
+        schema = next(s for s in get_schemas() if s['function']['name'] == name)
+        assert schema['function']['parameters']['type'] == 'object'
+
+
+def test_alerts_tool_calls_gateway_and_keeps_mock_flag(monkeypatch):
+    recorded = []
+    data = {'tool': 'query_alerts', 'mock': True, 'source': 'alert-source',
+            'alerts': [{'fingerprint': 'fp-1', 'alertName': 'HighCpu',
+                        'service': 'product-service', 'severity': 'critical',
+                        'status': 'firing', 'startsAt': '2026-12-22T10:00:00',
+                        'summary': 'CPU 持续高于阈值'}]}
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    out = mod.query_alerts('product-service')
+    assert recorded and recorded[0][0].endswith('/api/agent/tools/query_alerts')
+    parsed = json.loads(out)
+    assert parsed['mock'] is True
+    assert parsed['alertCount'] == 1
+    assert parsed['alerts'][0]['alertName'] == 'HighCpu'
+
+
+def test_topology_tool_calls_gateway_and_keeps_mock_flag(monkeypatch):
+    recorded = []
+    data = {'tool': 'get_topology', 'mock': True, 'source': 'service-catalog',
+            'topology': {'nodes': [], 'edges': [], 'source': 'service-catalog'}}
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    out = mod.get_topology('gateway-service')
+    assert recorded and recorded[0][0].endswith('/api/agent/tools/get_topology')
+    parsed = json.loads(out)
+    assert parsed['mock'] is True
+    assert parsed['nodeCount'] == 0
+    assert parsed['edgeCount'] == 0
+
+
+def test_summary_preserves_provenance(monkeypatch):
+    """溯源必须原样保留到工具观察里，供模型与复核看到证据来源与条件。"""
+    recorded = []
+    data = {'tool': 'query_logs', 'mock': False, 'source': 'loki',
+            'logs': [], 'matchCount': 0, 'truncated': False,
+            'provenance': {'adapterType': 'loki', 'connectorId': 21,
+                           'connectorName': 'Loki 日志', 'environment': 'default',
+                           'query': 'service="product-service"', 'timeRange': '默认窗口',
+                           'timeRangeDefaulted': True, 'latencyMs': 37,
+                           'partial': False, 'fetchedAt': '2026-12-22T10:00:00'}}
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    out = mod.query_logs('product-service', 'error')
+    parsed = json.loads(out)
+    assert 'provenance' in parsed
+    assert parsed['provenance']['connectorId'] == 21
+    assert parsed['provenance']['environment'] == 'default'
+    assert parsed['provenance']['query'] == 'service="product-service"'
+    assert parsed['provenance']['timeRangeDefaulted'] is True
+
+
+def test_summary_keeps_partial_failure_visible(monkeypatch):
+    recorded = []
+    data = {'tool': 'get_service_state', 'mock': False, 'source': 'docker-state',
+            'serviceStates': [{'service': 'product-service', 'status': 'running',
+                               'restartCount': 0, 'cpuPercent': 12.0, 'memoryMb': 200.0}],
+            'provenance': {'adapterType': 'docker-state', 'partial': True,
+                           'partialReason': 'Prometheus 指标暂不可用: 连接超时'}}
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    out = mod.get_service_state('product-service')
+    parsed = json.loads(out)
+    assert parsed['provenance']['partial'] is True
+    assert '连接超时' in parsed['provenance']['partialReason']
+
+
+def test_summary_without_provenance_stays_valid(monkeypatch):
+    """旧网关无溯源字段时摘要仍可用，不引入 provenance 键。"""
+    recorded = []
+    data = {'tool': 'query_logs', 'mock': False, 'source': 'logfile',
+            'logs': [], 'matchCount': 0}
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    out = mod.query_logs('product-service', '')
+    parsed = json.loads(out)
+    assert 'provenance' not in parsed
+
+
 def test_execute_unknown_tool_returns_available_list():
     out = execute('no_such_tool', {})
     assert 'Error' in out

@@ -52,6 +52,16 @@ public class DockerDeployHistoryConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        try {
+            String service = DockerInspectSupport.requireService(request.service());
+            return "docker inspect " + service + "（镜像/创建/启动/重启事实）";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             String service = DockerInspectSupport.requireService(request.service());

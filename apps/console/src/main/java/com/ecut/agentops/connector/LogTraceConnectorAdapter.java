@@ -61,6 +61,15 @@ public class LogTraceConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        String traceId = request == null ? null : request.traceId();
+        String service = request == null ? null : request.service();
+        return "事故取证样本 traces.json"
+                + (traceId == null || traceId.isBlank() ? "" : " traceId=" + traceId)
+                + (service == null || service.isBlank() ? "" : " service=" + service);
+    }
+
+    @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             SampleResolution resolution = resolveSample(request);

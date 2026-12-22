@@ -84,6 +84,17 @@ public class LokiConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        try {
+            String service = DockerInspectSupport.requireService(request.service());
+            // 只回显下发的 LogQL 选择器，不含 baseUrl、tenant 或令牌
+            return buildLogQl(service, request.keywords(), serviceLabel(context), extraSelector(context));
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         String service;
         try {

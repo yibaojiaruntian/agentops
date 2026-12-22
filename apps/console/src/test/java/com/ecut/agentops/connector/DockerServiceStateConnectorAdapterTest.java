@@ -80,13 +80,18 @@ class DockerServiceStateConnectorAdapterTest {
     }
 
     @Test
-    void missingSameOrgPrometheusConfigReturnsPartialWithError() {
+    void missingSameOrgPrometheusConfigMarksPartialWithReason() {
         DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
                 (t, c) -> INSPECT, prometheus(1.0, 0.2), (orgId, type) -> null);
         Query.QueryResult r = adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@test"));
-        assertNotNull(r.error());
-        assertTrue(r.error().contains("未配置 Prometheus 连接器"), r.error());
+        // 容器事实已拿到、指标子查询失败：如实标注部分失败并保留已获取的数据
+        assertNull(r.error(), "部分失败不再整体报错");
+        assertNotNull(r.provenance());
+        assertTrue(r.provenance().partial());
+        assertTrue(r.provenance().partialReason().contains("未配置 Prometheus 连接器"),
+                r.provenance().partialReason());
         assertEquals(1, r.serviceStates().size());
+        assertEquals("gateway-service", r.serviceStates().get(0).service());
     }
 
     @Test

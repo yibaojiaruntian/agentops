@@ -28,4 +28,22 @@ public class SkeletonAdaptersConfig {
                 "查询服务部署与配置变更的骨架适配器（未接入真实源，返回 Mock 占位）",
                 Set.of(Query.CAP_DEPLOY_HISTORY));
     }
+
+    /** 告警源查询骨架（未接入真实告警源，返回 mock=true 占位告警）。 */
+    @Bean
+    public SkeletonConnectorAdapter alertSourceConnectorAdapter() {
+        return new SkeletonConnectorAdapter("alert-source", "AlertSource",
+                Connector.CATEGORY_INCIDENT, "告警源查询",
+                "查询活动告警与告警规则的骨架适配器（未接入真实告警源，返回 Mock 占位）",
+                Set.of(Query.CAP_ALERTS));
+    }
+
+    /** 拓扑/服务目录查询骨架（未接入真实拓扑源，返回 mock=true 空拓扑）。 */
+    @Bean
+    public SkeletonConnectorAdapter serviceCatalogConnectorAdapter() {
+        return new SkeletonConnectorAdapter("service-catalog", "ServiceCatalog",
+                Connector.CATEGORY_MONITORING, "拓扑与服务目录",
+                "查询外部拓扑与服务目录的骨架适配器（未接入真实拓扑源，返回 Mock 占位）",
+                Set.of(Query.CAP_TOPOLOGY));
+    }
 }

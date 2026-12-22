@@ -74,6 +74,9 @@
           <div class="route-label">
             <span class="route-name">{{ routeCapLabel(cap) }}</span>
             <span class="route-cap">{{ cap }}</span>
+            <el-tag v-if="capabilityIsSkeleton(cap)" size="small" type="info" effect="plain" class="ml-6">
+              未接真实源
+            </el-tag>
           </div>
           <el-select
             :key="routeSelectKey(cap)"
@@ -576,6 +579,43 @@
           </div>
         </div>
 
+        <div v-if="preflightProvenance" class="preflight-prov">
+          <div class="preflight-section-title">查询溯源</div>
+          <el-descriptions :column="2" size="small" border>
+            <el-descriptions-item label="适配器">{{ preflightProvenance.adapterType || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="实例">
+              <span v-if="preflightProvenance.connectorName">{{ preflightProvenance.connectorName }}</span>
+              <el-tag v-if="preflightProvenance.connectorId" size="small" effect="plain" class="ml-6">
+                #{{ preflightProvenance.connectorId }}
+              </el-tag>
+              <span v-if="preflightProvenance.environment" class="muted"> · {{ preflightProvenance.environment }}</span>
+              <span v-if="!preflightProvenance.connectorId" class="muted">默认实例</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="查询条件">
+              <span class="mono">{{ preflightProvenance.query || '—' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="时间窗">
+              {{ preflightProvenance.timeRange || '—' }}
+              <el-tag v-if="preflightProvenance.timeRangeDefaulted" size="small" type="info" effect="plain" class="ml-6">
+                后端补齐默认窗口
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="耗时">{{ preflightProvenance.latencyMs ?? 0 }} ms</el-descriptions-item>
+            <el-descriptions-item label="部分失败">
+              <el-tag
+                size="small"
+                :type="preflightProvenance.partial ? 'warning' : 'success'"
+                effect="plain"
+              >
+                {{ preflightProvenance.partial ? '部分失败' : '完整' }}
+              </el-tag>
+              <div v-if="preflightProvenance.partialReason" class="err-text">
+                {{ preflightProvenance.partialReason }}
+              </div>
+            </el-descriptions-item>
+          </el-descriptions>
+        </div>
+
         <el-alert
           v-if="preflight.switchable"
           class="mt-12"
@@ -645,6 +685,8 @@ import {
   connectorStatusLabel,
   countEntries,
   isKnownMockAdapter,
+  isSkeletonAdapter,
+  isSkeletonCapability,
   type Connector,
   type ConnectorDomainKey,
   type ConnectorStatus,
@@ -737,14 +779,18 @@ const ROUTE_CAP_ORDER = [
   'logs.search',
   'trace.query',
   'service.state',
-  'deploy.history'
+  'deploy.history',
+  'alerts.query',
+  'service.topology'
 ]
 const ROUTE_CAP_LABELS: Record<string, string> = {
   'metrics.query': '指标查询',
   'logs.search': '日志检索',
   'trace.query': '调用链查询',
   'service.state': '服务状态',
-  'deploy.history': '部署历史'
+  'deploy.history': '部署历史',
+  'alerts.query': '告警查询',
+  'service.topology': '拓扑与服务目录'
 }
 
 const routeCapLabel = (cap: string) => ROUTE_CAP_LABELS[cap] || cap
@@ -901,6 +947,23 @@ const preflightRows = computed(() => {
 })
 
 const canConfirmSwitch = computed(() => !!preflight.value && preflight.value.switchable)
+
+/** 预检目标试查的溯源（旧后端无该字段时为 null，不渲染溯源区块）。 */
+const preflightProvenance = computed(() => {
+  const p = preflight.value
+  if (!p) return null
+  const prov = p.candidate?.provenance || p.current?.provenance
+  return prov && typeof prov === 'object' ? prov : null
+})
+
+/** 该能力是否尚无真实适配器（骨架占位，界面如实标注）。 */
+function capabilityIsSkeleton(cap: string): boolean {
+  const available = store.routes?.available?.[cap]
+  if (Array.isArray(available) && available.length > 0) {
+    return available.every((t) => isKnownMockAdapter(t) || isSkeletonAdapter(t))
+  }
+  return isSkeletonCapability(cap)
+}
 
 function resetPreflight() {
   preflightSeq += 1
@@ -1204,6 +1267,8 @@ onMounted(refresh)
 .head-text { min-width: 0; }
 .head-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .opt-hint { float: right; color: var(--el-text-color-secondary); font-size: 12px; }
+.preflight-prov { margin-top: 12px; }
+.mono { font-family: Consolas, Menlo, monospace; font-size: 12px; }
 .create-select { width: 100%; }
 .head-title { margin: 0 0 4px; font-size: 15px; font-weight: 650; color: var(--text); }
 .head-desc { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; max-width: 720px; }

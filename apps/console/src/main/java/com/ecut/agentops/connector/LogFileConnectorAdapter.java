@@ -75,6 +75,14 @@ public class LogFileConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        java.nio.file.Path root = logsRoot(context);
+        String service = request == null ? null : request.service();
+        return "本地日志文件检索 rootDir=" + (root == null ? "(未配置)" : root)
+                + (service == null || service.isBlank() ? "" : " service=" + service);
+    }
+
+    @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         Path root = logsRoot(context);
         if (root == null) {

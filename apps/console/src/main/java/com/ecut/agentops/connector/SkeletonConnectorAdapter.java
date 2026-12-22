@@ -3,6 +3,7 @@ package com.ecut.agentops.connector;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -79,6 +80,17 @@ public class SkeletonConnectorAdapter implements ConnectorAdapter {
         }
         if (capabilities.contains(Query.CAP_DEPLOY_HISTORY)) {
             return Query.QueryResult.ofDeployments(type, List.of(), true);
+        }
+        if (capabilities.contains(Query.CAP_ALERTS)) {
+            // 占位告警：显式 mock=true，绝不伪造真实告警
+            List<Query.AlertItem> alerts = Query.listOf(
+                    new Query.AlertItem("mock-fingerprint", "MockAlert", service, "warning",
+                            "firing", null, "骨架适配器占位告警（未接入真实告警源）", Map.of("mock", "true")));
+            return Query.QueryResult.ofAlerts(type, alerts, true);
+        }
+        if (capabilities.contains(Query.CAP_TOPOLOGY)) {
+            // 空拓扑：显式 mock=true，绝不伪造真实拓扑
+            return Query.QueryResult.ofTopology(type, Query.TopologyPayload.empty(type), true);
         }
         return Query.QueryResult.empty(type, true);
     }

@@ -109,6 +109,20 @@ def _summarize_logs(data: dict[str, Any]) -> dict[str, Any]:
         out["error"] = data["error"]
     return out
 
+def _provenance_of(data: dict[str, Any]) -> dict[str, Any] | None:
+    """提取溯源信息（实例、查询条件、时间窗、部分失败）；缺失或形状异常返回 None。"""
+    prov = data.get("provenance")
+    if not isinstance(prov, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key in ("adapterType", "connectorId", "connectorName", "environment",
+                "query", "timeRange", "timeRangeDefaulted", "latencyMs",
+                "partial", "partialReason", "fetchedAt"):
+        if key in prov and prov.get(key) is not None:
+            out[key] = prov.get(key)
+    return out or None
+
+
 def _call_gateway(tool_name: str, payload: dict[str, Any], summarize=None) -> str:
     if _gateway is None:
         return "Error: 未配置工具网关（consoleBaseUrl）"
@@ -121,7 +135,13 @@ def _call_gateway(tool_name: str, payload: dict[str, Any], summarize=None) -> st
         return raw
     if not isinstance(data, dict):
         return raw
-    return json.dumps(summarize(data), ensure_ascii=False)
+    summary = summarize(data)
+    if isinstance(summary, dict):
+        # 溯源必须原样保留，模型与人复核都要能看到证据来源与条件
+        prov = _provenance_of(data)
+        if prov is not None:
+            summary["provenance"] = prov
+    return json.dumps(summary, ensure_ascii=False)
 
 
 @tool(
@@ -264,3 +284,76 @@ def get_trace(traceId: str = "", service: str = "", start: str = "", end: str = 
 def get_deploy_history(service: str = "") -> str:
     payload = {"service": service or None}
     return _call_gateway("get_deploy_history", payload, summarize=_summarize_deployments)
+
+
+def _summarize_alerts(data: dict[str, Any]) -> dict[str, Any]:
+    alerts = data.get("alerts") or []
+    items = []
+    for a in alerts[:10]:
+        if not isinstance(a, dict):
+            continue
+        items.append({
+            "fingerprint": a.get("fingerprint"),
+            "alertName": a.get("alertName"),
+            "service": a.get("service"),
+            "severity": a.get("severity"),
+            "status": a.get("status"),
+            "startsAt": a.get("startsAt"),
+            "summary": str(a.get("summary") or "")[:300],
+        })
+    out: dict[str, Any] = {
+        "tool": data.get("tool"),
+        "source": data.get("source"),
+        "mock": data.get("mock"),
+        "alertCount": len(alerts),
+        "alerts": items,
+    }
+    if data.get("error"):
+        out["error"] = data["error"]
+    return out
+
+
+def _summarize_topology(data: dict[str, Any]) -> dict[str, Any]:
+    topo = data.get("topology") if isinstance(data.get("topology"), dict) else {}
+    nodes = topo.get("nodes") or []
+    edges = topo.get("edges") or []
+    out: dict[str, Any] = {
+        "tool": data.get("tool"),
+        "source": data.get("source"),
+        "mock": data.get("mock"),
+        "nodeCount": len(nodes),
+        "edgeCount": len(edges),
+        "nodes": [
+            {"service": n.get("service"), "kind": n.get("kind")}
+            for n in nodes[:10] if isinstance(n, dict)
+        ],
+        "edges": [
+            {"from": e.get("from"), "to": e.get("to"), "kind": e.get("kind")}
+            for e in edges[:10] if isinstance(e, dict)
+        ],
+    }
+    if data.get("error"):
+        out["error"] = data["error"]
+    return out
+
+
+@tool(
+    "query_alerts",
+    "查询当前活动告警与告警规则（指纹、告警名、服务、级别、状态）。"
+    "经 Java 工具网关获取；未接入真实告警源时返回 mock=true 的占位告警。",
+    _optional_params(service="服务名，可留空"),
+)
+def query_alerts(service: str = "") -> str:
+    payload = {"service": service or None}
+    return _call_gateway("query_alerts", payload, summarize=_summarize_alerts)
+
+
+@tool(
+    "get_topology",
+    "查询外部拓扑/服务目录（节点与依赖边），用于与受管拓扑做差异确认。"
+    "经 Java 工具网关获取；未接入真实拓扑源时返回 mock=true 的空拓扑。",
+    _optional_params(service="服务名，可留空"),
+)
+def get_topology(service: str = "") -> str:
+    payload = {"service": service or None}
+    return _call_gateway("get_topology", payload, summarize=_summarize_topology)

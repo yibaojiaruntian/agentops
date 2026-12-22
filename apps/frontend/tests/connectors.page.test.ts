@@ -139,6 +139,41 @@ function preflightView(over: Partial<RoutePreflightView> = {}): RoutePreflightVi
   }
 }
 
+/** 7 项能力的路由视图（含未接真实源的两项）。 */
+const ROUTES_VIEW_SEVEN: RoutesView = {
+  routes: {
+    'metrics.query': 'prometheus',
+    'logs.search': 'loki',
+    'trace.query': 'log-trace',
+    'service.state': 'docker-state',
+    'deploy.history': 'docker-deploy',
+    'alerts.query': 'auto',
+    'service.topology': 'auto'
+  },
+  available: {
+    'metrics.query': ['prometheus'],
+    'logs.search': ['loki'],
+    'trace.query': ['log-trace'],
+    'service.state': ['docker-state'],
+    'deploy.history': ['docker-deploy'],
+    'alerts.query': ['alert-source'],
+    'service.topology': ['service-catalog']
+  },
+  instances: {
+    'alerts.query': [
+      {
+        connectorId: 41,
+        value: 'alert-source',
+        name: '告警源查询',
+        adapterType: 'alert-source',
+        environment: 'default',
+        status: 'mock',
+        isDefault: true
+      }
+    ]
+  }
+}
+
 /** 构造指向指定目标源（如 loki / logfile）的预检结果。 */
 function preflightTo(source: string, over: Partial<RoutePreflightView> = {}): RoutePreflightView {
   const merged: RoutePreflightView = { ...preflightView(), ...over }
@@ -878,10 +913,106 @@ describe('ConnectorsPage 连接器管理页', () => {
     const wrapper = await mountPage()
 
     // 实例选项出现在路由选择器下拉中
-    const select = wrapper.findAll('.route-select input')[0] as HTMLInputElement
+    const select = wrapper.findAll('.route-select input')[0]
     expect(select).toBeTruthy()
     const dropdown = Array.from(document.body.querySelectorAll('.el-select-dropdown__item'))
     expect(dropdown.some((el) => el.textContent?.includes('Loki 预发'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('路由矩阵展示 7 项能力，未接真实源的能力如实标注', async () => {
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW_SEVEN }
+    })
+    const wrapper = await mountPage()
+
+    const text = wrapper.text()
+    expect(text).toContain('告警查询')
+    expect(text).toContain('alerts.query')
+    expect(text).toContain('拓扑与服务目录')
+    expect(text).toContain('service.topology')
+    expect(text).toContain('未接真实源')
+    expect(wrapper.findAll('.route-row')).toHaveLength(7)
+    wrapper.unmount()
+  })
+
+  it('预检弹窗展示查询溯源（实例、条件、时间窗与部分失败）', async () => {
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW_SEVEN },
+      preflight: (body) => ({
+        code: 0,
+        message: 'ok',
+        data: preflightTo(body.source, {
+          candidate: {
+            ...preflightView().candidate,
+            routeSource: body.source,
+            source: body.source,
+            provenance: {
+              adapterType: 'loki',
+              connectorId: 21,
+              connectorName: 'Loki 日志',
+              environment: 'default',
+              query: 'service="product-service"',
+              timeRange: '默认窗口',
+              timeRangeDefaulted: true,
+              latencyMs: 37,
+              partial: true,
+              partialReason: 'Prometheus 指标暂不可用: 连接超时',
+              fetchedAt: '2026-12-22T10:00:00'
+            }
+          }
+        })
+      }),
+      updateRoutes: () => ({ code: 0, message: 'ok', data: null })
+    })
+    const wrapper = await mountPage()
+
+    // 选一个与当前不同的目标以触发预检（未接真实源的告警能力，当前为 auto）
+    const alertSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'auto')!
+    alertSelect.vm.$emit('change', 'alert-source')
+    await flushPromises()
+
+    const dialog = preflightDialogElement()
+    expect(dialog).toBeTruthy()
+    const text = dialog!.textContent || ''
+    expect(text).toContain('查询溯源')
+    expect(text).toContain('Loki 日志')
+    expect(text).toContain('#21')
+    expect(text).toContain('service="product-service"')
+    expect(text).toContain('后端补齐默认窗口')
+    expect(text).toContain('部分失败')
+    expect(text).toContain('Prometheus 指标暂不可用: 连接超时')
+    // 关闭弹窗，避免残留影响后续用例
+    const cancel = preflightButton('取消')
+    cancel?.click()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('旧后端预检响应无 provenance 时不渲染溯源区块', async () => {
+    mockFetch({
+      list: { code: 0, message: 'ok', data: FIXTURES },
+      routes: { code: 0, message: 'ok', data: ROUTES_VIEW },
+      preflight: (body) => ({ code: 0, message: 'ok', data: preflightTo(body.source) })
+    })
+    const wrapper = await mountPage()
+
+    const logSelect = wrapper
+      .findAllComponents({ name: 'ElSelect' })
+      .find((s) => s.props('modelValue') === 'ssh-log')!
+    logSelect.vm.$emit('change', 'logfile')
+    await flushPromises()
+
+    const dialog = preflightDialogElement()
+    expect(dialog).toBeTruthy()
+    expect(dialog!.textContent || '').not.toContain('查询溯源')
+    const cancel = preflightButton('取消')
+    cancel?.click()
+    await flushPromises()
     wrapper.unmount()
   })
 

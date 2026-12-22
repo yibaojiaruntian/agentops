@@ -184,6 +184,9 @@ public class ConnectorController {
         m.put("deployments", r.deployments());
         m.put("matchCount", r.matchCount());
         m.put("truncated", r.truncated());
+        m.put("alerts", r.alerts());
+        m.put("topology", r.topology());
+        m.put("provenance", r.provenance());
         if (r.error() != null) {
             m.put("error", r.error());
         }

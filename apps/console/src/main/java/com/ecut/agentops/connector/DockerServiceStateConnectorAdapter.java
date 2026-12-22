@@ -57,6 +57,16 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
     }
 
     @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        try {
+            String service = DockerInspectSupport.requireService(request.service());
+            return "docker inspect " + service + " + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes）";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
         try {
             String service = DockerInspectSupport.requireService(request.service());
@@ -129,8 +139,12 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
             List<Query.ServiceState> states = List.of(new Query.ServiceState(
                     service, status, restarts, cpuPercent, memoryMb, false));
             if (metricError != null) {
-                return new Query.QueryResult(TYPE, false, List.of(), List.of(), List.of(),
-                        states, List.of(), states.size(), false, "Prometheus 指标暂不可用: " + metricError);
+                // 容器事实已拿到、指标子查询失败：如实标注部分失败，保留已获取的数据
+                Query.QueryResult result = new Query.QueryResult(TYPE, false, List.of(), List.of(),
+                        List.of(), states, List.of(), states.size(), false, null);
+                return result.withPartial(new Query.Provenance(
+                        TYPE, null, null, null, describeQuery(request, context), null, false,
+                        0, true, "Prometheus 指标暂不可用: " + metricError, null));
             }
             return Query.QueryResult.ofServiceStates(TYPE, states, false);
         } catch (Exception e) {

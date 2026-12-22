@@ -100,6 +100,15 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
         }
     }
 
+    @Override
+    public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
+        if (request == null || request.metric() == null || request.metric().isBlank()) {
+            return "";
+        }
+        // 只回显下发的 PromQL，不含 baseUrl 或令牌
+        return buildPromQl(request);
+    }
+
     /** 即时查询。 */
     private List<Query.Series> instantQuery(Query.QueryRequest request, String base) throws IOException, InterruptedException {
         String promql = buildPromQl(request);

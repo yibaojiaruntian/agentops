@@ -41,6 +41,44 @@ def test_evidence_type_by_tool():
     assert evidence_type_for('get_trace') == 'trace'
     assert evidence_type_for('get_service_state') == 'event'
     assert evidence_type_for('get_deploy_history') == 'event'
+    assert evidence_type_for('query_alerts') == 'alert'
+    assert evidence_type_for('get_topology') == 'topology'
+
+
+def test_locator_prefers_provenance_query_and_time_range():
+    """证据定位标识优先使用溯源中的查询条件与时间窗，便于回溯到具体实例与查询。"""
+    ledger = Ledger()
+    observation = json.dumps({
+        'tool': 'query_logs', 'source': 'loki', 'matchCount': 0,
+        'provenance': {'adapterType': 'loki', 'connectorId': 21,
+                       'query': 'service="product-service"', 'timeRange': '默认窗口'}
+    })
+    ledger.record(1, 'query_logs', {'service': 'product-service'}, observation)
+    locator = ledger.evidence[0]['locator']
+    assert 'query=service="product-service"' in locator
+    assert 'timeRange=默认窗口' in locator
+    assert locator.startswith('round=1')
+
+
+def test_locator_marks_partial_failure_reason():
+    ledger = Ledger()
+    observation = json.dumps({
+        'tool': 'get_service_state', 'source': 'docker-state',
+        'provenance': {'adapterType': 'docker-state', 'query': 'docker inspect x',
+                       'partial': True, 'partialReason': 'Prometheus 指标暂不可用: 连接超时'}
+    })
+    ledger.record(2, 'get_service_state', {'service': 'x'}, observation)
+    locator = ledger.evidence[0]['locator']
+    assert 'partial=Prometheus 指标暂不可用: 连接超时' in locator
+
+
+def test_locator_falls_back_to_args_when_no_provenance():
+    ledger = Ledger()
+    ledger.record(1, 'query_metrics', {'service': 'product-service', 'metric': 'up'},
+                  json.dumps({'series': []}))
+    locator = ledger.evidence[0]['locator']
+    assert 'round=1' in locator
+    assert 'product-service' in locator or 'up' in locator
 
 
 def test_merge_model_evidence():

@@ -59,6 +59,21 @@ export interface RoutePreflightPayload {
   limit?: number
 }
 
+/** 查询溯源：实际使用的实例、下发的查询条件、时间窗与耗时（不含配置值）。 */
+export interface QueryProvenance {
+  adapterType: string
+  connectorId?: number | null
+  connectorName?: string | null
+  environment?: string | null
+  query?: string | null
+  timeRange?: string | null
+  timeRangeDefaulted?: boolean
+  latencyMs?: number
+  partial?: boolean
+  partialReason?: string | null
+  fetchedAt?: string | null
+}
+
 /** 预检解析到的目标适配器与连接器状态（不含配置值）。 */
 export interface RoutePreflightTarget {
   adapterType: string
@@ -91,6 +106,8 @@ export interface RoutePreflightQuery {
   matchCount: number
   truncated: boolean
   durationMs: number
+  /** 溯源信息（旧后端可能缺失）。 */
+  provenance?: QueryProvenance | null
 }
 
 /** 预检实际使用的示例参数。 */
@@ -191,7 +208,16 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   'logs.search': '日志检索',
   'trace.query': '调用链查询',
   'service.state': '服务状态',
-  'deploy.history': '部署历史'
+  'deploy.history': '部署历史',
+  'alerts.query': '告警查询',
+  'service.topology': '拓扑与服务目录'
+}
+
+/** 尚无真实适配器的能力（骨架/占位，界面需如实标注）。 */
+export const SKELETON_CAPABILITIES = new Set(['alerts.query', 'service.topology'])
+
+export function isSkeletonCapability(capability: string): boolean {
+  return SKELETON_CAPABILITIES.has(capability)
 }
 
 export function capabilityLabel(capability: string): string {
@@ -224,6 +250,19 @@ const MOCK_ADAPTER_TYPES = new Set([
 
 export function isKnownMockAdapter(adapterType: string | undefined | null): boolean {
   return MOCK_ADAPTER_TYPES.has((adapterType || '').trim().toLowerCase())
+}
+
+/** 未接入真实源的骨架适配器类型（界面需标注「未接真实源」）。 */
+const SKELETON_ADAPTER_TYPES = new Set([
+  'alert-source',
+  'service-catalog',
+  'trace',
+  'service-state',
+  'deploy-history'
+])
+
+export function isSkeletonAdapter(adapterType: string | undefined | null): boolean {
+  return SKELETON_ADAPTER_TYPES.has((adapterType || '').trim().toLowerCase())
 }
 
 /** 按适配器/能力/category 推断用户域，保证每个连接器只归入一个域。 */

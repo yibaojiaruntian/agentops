@@ -10,7 +10,12 @@ TOOL_EVIDENCE_TYPE = {
     "get_trace": "trace",
     "get_service_state": "event",
     "get_deploy_history": "event",
+    "query_alerts": "alert",
+    "get_topology": "topology",
 }
+
+# 溯源定位标识优先使用的字段
+PROVENANCE_LOCATOR_KEYS = ("query", "timeRange")
 
 
 def evidence_type_for(tool_name: str) -> str:
@@ -33,7 +38,7 @@ class Ledger:
         prefix = {"support": "E", "rule_out": "X", "not_obtained": "N"}[stance]
         n = self._counters[stance]
         ev_id = prefix + (f"{n:02d}" if prefix == "E" else str(n))
-        locator = "round=" + str(round_no) + " " + self._short_args(args)
+        locator = self._locator(round_no, args, observation)
         ev = {
             "id": ev_id,
             "evidence_type": evidence_type_for(tool_name),
@@ -90,6 +95,31 @@ class Ledger:
 
     def to_dict(self) -> dict[str, Any]:
         return {"steps": list(self.steps), "evidence": list(self.evidence)}
+
+    @staticmethod
+    def _locator(round_no: int, args: dict[str, Any], observation: str) -> str:
+        """定位标识优先使用溯源中的查询条件与时间窗，便于证据回溯到具体实例与查询。"""
+        parts = ["round=" + str(round_no)]
+        prov = None
+        try:
+            parsed = json.loads(observation)
+            if isinstance(parsed, dict) and isinstance(parsed.get("provenance"), dict):
+                prov = parsed["provenance"]
+        except Exception:  # noqa: BLE001 —— 观察不是 JSON 时回退到参数摘要
+            prov = None
+        if prov:
+            query = str(prov.get("query") or "").strip()
+            time_range = str(prov.get("timeRange") or "").strip()
+            if query:
+                parts.append("query=" + query[:200])
+            if time_range:
+                parts.append("timeRange=" + time_range[:120])
+            if prov.get("partial"):
+                parts.append("partial=" + str(prov.get("partialReason") or "")[:120])
+            if len(parts) > 1:
+                return " ".join(parts)
+        short = Ledger._short_args(args)
+        return ("round=" + str(round_no) + " " + short).strip()
 
     @staticmethod
     def _short_args(args: dict[str, Any]) -> str:
