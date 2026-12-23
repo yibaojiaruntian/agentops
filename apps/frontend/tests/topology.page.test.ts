@@ -3,7 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import TopologyPage from '@/pages/TopologyPage.vue'
-import type { TopologyCurrentView, TopologyVersionView } from '@/types/topology'
+import { useAuthStore } from '@/stores/auth'
+import type { TopologyCandidateView, TopologyCurrentView, TopologyVersionView } from '@/types/topology'
 
 function node(over: Partial<TopologyVersionView['nodes'][number]> = {}) {
   return {
@@ -99,7 +100,51 @@ function envelope(data: unknown) {
   return { code: 0, message: 'ok', data }
 }
 
-function setupFetch(options: { current?: unknown; versions?: unknown; saveData?: unknown; syncData?: unknown; rollbackData?: unknown } = {}) {
+const CANDIDATE: TopologyCandidateView = {
+  id: 7,
+  source: 'kubernetes',
+  note: '集群探测',
+  status: 'pending',
+  appliedVersionId: null,
+  createdAt: '2026-12-23 10:00:00',
+  baselineVersionNo: 2,
+  diff: {
+    addedNodes: [
+      { serviceName: 'search-service', displayName: '搜索', kind: 'business', baselineKind: null, reason: '新增服务' }
+    ],
+    reactivatedNodes: [
+      { serviceName: 'user-service', displayName: null, kind: 'business', baselineKind: 'business', reason: '基线中为非活跃' }
+    ],
+    changedNodes: [
+      { serviceName: 'product-service', displayName: '商品服务', kind: 'middleware', baselineKind: 'business', reason: 'kind 变化' }
+    ],
+    deactivatedNodes: [
+      { serviceName: 'notify-service', displayName: null, kind: 'business', baselineKind: 'business', reason: '候选未包含，建议下线' }
+    ],
+    blockedNodes: [
+      { serviceName: 'gateway-service', displayName: '网关', kind: 'business', baselineKind: 'business', reason: '已锁定，不可自动下线' }
+    ],
+    addedEdges: [
+      { fromService: 'order-service', toService: 'search-service', key: 'order-service->search-service' }
+    ],
+    retainedEdges: [
+      { fromService: 'gateway-service', toService: 'product-service', key: 'gateway-service->product-service' }
+    ]
+  }
+}
+
+function setupFetch(options: {
+  current?: unknown
+  versions?: unknown
+  saveData?: unknown
+  syncData?: unknown
+  rollbackData?: unknown
+  candidates?: TopologyCandidateView[]
+  candidateDetail?: unknown
+  importData?: unknown
+  confirmData?: unknown
+  discardData?: unknown
+} = {}) {
   const calls: Array<{ url: string; method: string; body: any }> = []
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method || 'GET'
@@ -120,6 +165,26 @@ function setupFetch(options: { current?: unknown; versions?: unknown; saveData?:
     if (url.startsWith('/api/topology/versions/') && url.endsWith('/rollback')) {
       const fallback = { version: { ...V1, id: 3, versionNo: 3, source: 'rollback', note: '回滚到版本 v1' }, sync: CURRENT.sync }
       return { ok: true, status: 200, json: async () => envelope(options.rollbackData ?? fallback) }
+    }
+    if (url === '/api/topology/candidates' && method === 'GET') {
+      return { ok: true, status: 200, json: async () => envelope(options.candidates ?? [CANDIDATE]) }
+    }
+    if (url === '/api/topology/candidates' && method === 'POST') {
+      return { ok: true, status: 200, json: async () => envelope(options.importData ?? CANDIDATE) }
+    }
+    if (url === '/api/topology/candidates/7' && method === 'GET') {
+      return { ok: true, status: 200, json: async () => envelope(options.candidateDetail ?? CANDIDATE) }
+    }
+    if (url === '/api/topology/candidates/7/confirm' && method === 'POST') {
+      const version = { ...V2, id: 9, versionNo: 9, source: 'candidate', note: '确认外部候选' }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => envelope(options.confirmData ?? { candidate: { ...CANDIDATE, status: 'applied', appliedVersionId: 9 }, version })
+      }
+    }
+    if (url === '/api/topology/candidates/7/discard' && method === 'POST') {
+      return { ok: true, status: 200, json: async () => envelope(options.discardData ?? { ...CANDIDATE, status: 'discarded' }) }
     }
     throw new Error('unexpected ' + method + ' ' + url)
   })
@@ -343,6 +408,258 @@ describe('TopologyPage 服务拓扑管理', () => {
     await flushPromises()
     expect(wrapper.find('.el-skeleton').exists()).toBe(false)
     expect(wrapper.text()).toContain('暂无服务拓扑版本')
+    wrapper.unmount()
+  })
+})
+
+function dialogByTitle(title: string) {
+  return Array.from(document.body.querySelectorAll('.el-dialog')).find(
+    (el) => el.querySelector('.el-dialog__title')?.textContent?.trim() === title
+  ) as HTMLElement | undefined
+}
+
+function dialogButton(dialog: HTMLElement, label: string) {
+  return Array.from(dialog.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === label
+  ) as HTMLButtonElement | undefined
+}
+
+function formItemField(dialog: HTMLElement, label: string) {
+  const item = Array.from(dialog.querySelectorAll('.el-form-item')).find(
+    (el) => el.querySelector('.el-form-item__label')?.textContent?.includes(label)
+  )
+  return (item?.querySelector('textarea') || item?.querySelector('input')) as
+    | HTMLTextAreaElement
+    | HTMLInputElement
+    | null
+}
+
+function typeInto(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  el.value = value
+  el.dispatchEvent(new Event('input'))
+}
+
+async function openCandidateDetail(wrapper: Awaited<ReturnType<typeof mountPage>>, index = 0) {
+  const buttons = wrapper.findAll('.candidates-table button').filter((b) => b.text() === '查看差异')
+  expect(buttons.length).toBeGreaterThan(index)
+  await buttons[index]!.trigger('click')
+  await flushPromises()
+  const dialog = dialogByTitle('候选差异确认')
+  expect(dialog).toBeTruthy()
+  return dialog!
+}
+
+describe('TopologyPage 外部候选拓扑', () => {
+  it('候选列表展示状态与差异摘要', async () => {
+    setupFetch()
+    const wrapper = await mountPage()
+
+    const text = wrapper.text()
+    expect(text).toContain('外部候选')
+    expect(text).toContain('外部源只提候选')
+    expect(wrapper.findAll('.candidates-table .el-table__row')).toHaveLength(1)
+    expect(text).toContain('kubernetes')
+    expect(text).toContain('待确认')
+    expect(text).toContain('集群探测')
+    expect(text).toContain('新增 1')
+    expect(text).toContain('受保护 1')
+    wrapper.unmount()
+  })
+
+  it('导入弹窗校验来源与 JSON，通过后提交并打开差异确认', async () => {
+    const { calls } = setupFetch()
+    const wrapper = await mountPage()
+
+    const importBtn = wrapper.findAll('button').find((b) => b.text() === '导入外部候选')
+    expect(importBtn).toBeTruthy()
+    await importBtn!.trigger('click')
+    await flushPromises()
+
+    expect(dialogByTitle('导入外部候选')).toBeTruthy()
+
+    // 缺少来源
+    await dialogButton(dialogByTitle('导入外部候选')!, '提交候选')!.click()
+    await flushPromises()
+    expect(dialogByTitle('导入外部候选')!.textContent).toContain('请填写候选来源')
+
+    typeInto(formItemField(dialogByTitle('导入外部候选')!, '来源')!, 'kubernetes')
+    await flushPromises()
+
+    // JSON 非法
+    typeInto(formItemField(dialogByTitle('导入外部候选')!, '候选 JSON')!, '{bad json')
+    await flushPromises()
+    await dialogButton(dialogByTitle('导入外部候选')!, '提交候选')!.click()
+    await flushPromises()
+    expect(dialogByTitle('导入外部候选')!.textContent).toContain('候选 JSON 解析失败')
+    expect(calls.some((c) => c.url === '/api/topology/candidates' && c.method === 'POST')).toBe(false)
+
+    // JSON 合法
+    typeInto(
+      formItemField(dialogByTitle('导入外部候选')!, '候选 JSON')!,
+      JSON.stringify({
+        nodes: [{ serviceName: 'search-service', kind: 'business' }],
+        edges: [{ fromService: 'order-service', toService: 'search-service' }]
+      })
+    )
+    await flushPromises()
+    await dialogButton(dialogByTitle('导入外部候选')!, '提交候选')!.click()
+    await flushPromises()
+
+    const importCall = calls.find((c) => c.url === '/api/topology/candidates' && c.method === 'POST')
+    expect(importCall).toBeTruthy()
+    expect(importCall!.body.source).toBe('kubernetes')
+    expect(importCall!.body.nodes).toHaveLength(1)
+    expect(importCall!.body.edges[0].fromService).toBe('order-service')
+
+    const detail = dialogByTitle('候选差异确认')
+    expect(detail).toBeTruthy()
+    expect(detail!.textContent).toContain('新增服务')
+    wrapper.unmount()
+  })
+
+  it('差异按分组展示，受保护与保留边只展示不可勾选', async () => {
+    setupFetch()
+    const wrapper = await mountPage()
+    const dialog = await openCandidateDetail(wrapper)
+
+    const text = dialog.textContent || ''
+    expect(text).toContain('新增服务（1）')
+    expect(text).toContain('建议恢复（1）')
+    expect(text).toContain('属性变化（1）')
+    expect(text).toContain('建议下线（1）')
+    expect(text).toContain('search-service')
+    expect(text).toContain('业务服务 → 中间件')
+    expect(text).toContain('受保护不可自动下线（1）')
+    expect(text).toContain('gateway-service')
+    expect(text).toContain('已锁定，不可自动下线')
+    expect(text).toContain('新增依赖边（1）')
+    expect(text).toContain('order-service → search-service')
+    expect(text).toContain('保留的现有边（1）')
+
+    // 可勾选项 = 4 个可选节点 + 1 条新增边；受保护节点没有复选框
+    expect(dialog.querySelectorAll('.el-checkbox').length).toBe(5)
+    wrapper.unmount()
+  })
+
+  it('取消勾选与关闭分组开关后确认，请求体携带排除项与开关', async () => {
+    const { calls } = setupFetch()
+    const wrapper = await mountPage()
+    const dialog = await openCandidateDetail(wrapper)
+
+    const notifyCheckbox = Array.from(dialog.querySelectorAll('.el-checkbox')).find((el) =>
+      el.textContent?.includes('notify-service')
+    ) as HTMLElement | undefined
+    expect(notifyCheckbox).toBeTruthy()
+    ;(notifyCheckbox!.querySelector('input') as HTMLInputElement).click()
+    await flushPromises()
+
+    const switches = Array.from(dialog.querySelectorAll('.el-switch'))
+    expect(switches.length).toBe(5)
+    ;((switches[switches.length - 1] as HTMLElement).querySelector('input') as HTMLInputElement).click()
+    await flushPromises()
+
+    await dialogButton(dialog, '确认应用')!.click()
+    await flushPromises()
+
+    const confirmCall = calls.find((c) => c.url === '/api/topology/candidates/7/confirm')
+    expect(confirmCall).toBeTruthy()
+    expect(confirmCall!.method).toBe('POST')
+    expect(confirmCall!.body.applyAddedNodes).toBe(true)
+    expect(confirmCall!.body.applyAddedEdges).toBe(false)
+    expect(confirmCall!.body.excludeNodes).toContain('notify-service')
+    expect(wrapper.text()).toContain('已确认应用候选，生成新版本 v9')
+    wrapper.unmount()
+  })
+
+  it('确认失败时展示可读原因且保持弹窗', async () => {
+    const fn = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method || 'GET'
+      if (url === '/api/topology/current') {
+        return { ok: true, status: 200, json: async () => envelope(CURRENT) }
+      }
+      if (url === '/api/topology/versions') {
+        return { ok: true, status: 200, json: async () => envelope([V2, V1]) }
+      }
+      if (url === '/api/topology/candidates' && method === 'GET') {
+        return { ok: true, status: 200, json: async () => envelope([CANDIDATE]) }
+      }
+      if (url === '/api/topology/candidates/7' && method === 'GET') {
+        return { ok: true, status: 200, json: async () => envelope(CANDIDATE) }
+      }
+      if (url === '/api/topology/candidates/7/confirm') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ code: 40001, message: '没有可应用的候选变更', data: null })
+        }
+      }
+      throw new Error('unexpected ' + method + ' ' + url)
+    })
+    vi.stubGlobal('fetch', fn)
+    const wrapper = await mountPage()
+    const dialog = await openCandidateDetail(wrapper)
+
+    await dialogButton(dialog, '确认应用')!.click()
+    await flushPromises()
+
+    const stillOpen = dialogByTitle('候选差异确认')
+    expect(stillOpen).toBeTruthy()
+    expect(stillOpen!.textContent).toContain('没有可应用的候选变更')
+    wrapper.unmount()
+  })
+
+  it('丢弃候选后列表刷新并提示', async () => {
+    const { calls } = setupFetch()
+    const wrapper = await mountPage()
+
+    const discardBtn = wrapper.findAll('.candidates-table button').find((b) => b.text() === '丢弃')
+    expect(discardBtn).toBeTruthy()
+    await discardBtn!.trigger('click')
+    await flushPromises()
+
+    const discardCall = calls.find((c) => c.url === '/api/topology/candidates/7/discard')
+    expect(discardCall).toBeTruthy()
+    expect(discardCall!.method).toBe('POST')
+    expect(wrapper.text()).toContain('已丢弃候选 #7')
+    expect(calls.filter((c) => c.url === '/api/topology/candidates' && c.method === 'GET').length).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('已应用候选只读：不能再次确认也不能丢弃', async () => {
+    const applied: TopologyCandidateView = { ...CANDIDATE, status: 'applied', appliedVersionId: 9 }
+    setupFetch({ candidates: [applied], candidateDetail: applied })
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('.candidates-table button').some((b) => b.text() === '丢弃')).toBe(false)
+    const dialog = await openCandidateDetail(wrapper)
+    expect(dialog.textContent).toContain('已应用')
+    expect(dialog.textContent).toContain('仅供查看')
+    const confirmBtn = dialogButton(dialog, '确认应用') as HTMLButtonElement
+    expect(confirmBtn.disabled).toBe(true)
+    expect(dialogButton(dialog, '丢弃候选')).toBeFalsy()
+    wrapper.unmount()
+  })
+
+  it('查看者可见候选与差异但导入与确认不可用', async () => {
+    setupFetch()
+    const wrapper = mount(TopologyPage, {
+      global: { plugins: [createPinia(), ElementPlus] },
+      attachTo: document.body
+    })
+    const auth = useAuthStore(wrapper.vm.$pinia as any)
+    auth.currentOrg = { id: 9, name: '演示组织', role: 'viewer' } as any
+    await flushPromises()
+
+    // 只读角色仍能看到候选列表（可读）
+    expect(wrapper.findAll('.candidates-table .el-table__row')).toHaveLength(1)
+    const importBtn = wrapper.findAll('button').find((b) => b.text() === '导入外部候选')
+    expect(importBtn).toBeTruthy()
+    expect((importBtn!.element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.findAll('.candidates-table button').some((b) => b.text() === '丢弃')).toBe(true)
+
+    const dialog = await openCandidateDetail(wrapper)
+    const confirmBtn = dialogButton(dialog, '确认应用') as HTMLButtonElement
+    expect(confirmBtn.disabled).toBe(true)
     wrapper.unmount()
   })
 })

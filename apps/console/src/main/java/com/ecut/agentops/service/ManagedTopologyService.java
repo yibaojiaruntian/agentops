@@ -33,6 +33,8 @@ public class ManagedTopologyService {
     public static final String SOURCE_MANUAL = "manual";
     public static final String SOURCE_DEPLOY_SYNC = "deploy_sync";
     public static final String SOURCE_ROLLBACK = "rollback";
+    /** 确认外部候选拓扑后生成的新版本来源。 */
+    public static final String SOURCE_CANDIDATE = "candidate";
     public static final String NODE_SOURCE_DISCOVERED = "discovered";
 
     private static final Pattern SERVICE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,128}");
@@ -291,6 +293,13 @@ public class ManagedTopologyService {
     public TopologySnapshot saveSyncVersion(List<TopologyNode> nodes, List<TopologyEdge> edges,
                                             String note, LocalDateTime effectiveFrom) {
         return writeVersion(AuthContext.orgId(), SOURCE_DEPLOY_SYNC, note, effectiveFrom, nodes, edges);
+    }
+
+    /** 确认外部候选拓扑后生成新版本（候选服务已完成合并与校验）。 */
+    @Transactional
+    public TopologySnapshot saveCandidateVersion(List<TopologyNode> nodes, List<TopologyEdge> edges,
+                                                 String note, LocalDateTime effectiveFrom) {
+        return writeVersion(AuthContext.orgId(), SOURCE_CANDIDATE, note, effectiveFrom, nodes, edges);
     }
 
     /** 生效版本中的 active 节点名集合。 */

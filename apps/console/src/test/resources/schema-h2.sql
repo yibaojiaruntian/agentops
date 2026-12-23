@@ -194,6 +194,17 @@ CREATE TABLE IF NOT EXISTS service_label_mapping (
   CONSTRAINT uk_service_label_mapping UNIQUE (org_id, service_name, adapter_type, label_key)
 );
 
+CREATE TABLE IF NOT EXISTS topology_candidate (
+  id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
+  org_id             BIGINT       NOT NULL DEFAULT 1,
+  source             VARCHAR(64)  NOT NULL,
+  note               VARCHAR(255),
+  payload            CLOB         NOT NULL,
+  status             VARCHAR(16)  NOT NULL DEFAULT 'pending',
+  applied_version_id BIGINT       NULL,
+  created_at         TIMESTAMP    NOT NULL
+);
+
 
 CREATE TABLE IF NOT EXISTS organization (
   id            BIGINT AUTO_INCREMENT PRIMARY KEY,

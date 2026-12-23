@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api, toMessage } from '@/api/client'
 import {
+  candidateStatusLabel,
   edgeSourceLabel,
   nodeKindLabel,
   nodeSourceLabel,
   syncStatusLabel,
   versionSourceLabel,
+  type CandidateConfirmPayload,
+  type CandidateDiff,
+  type CandidateEdgeDiff,
+  type CandidateNodeDiff,
+  type TopologyCandidateView,
   type TopologyCurrentView,
   type TopologySavePayload,
   type TopologySyncResult,
@@ -49,6 +55,72 @@ const nodes = ref<EditableNode[]>([])
 const edges = ref<EditableEdge[]>([])
 const note = ref('')
 const syncResult = ref<TopologySyncResult | null>(null)
+
+/* ---------- 外部候选拓扑：导入 → 差异 → 确认/丢弃 ---------- */
+const candidates = ref<TopologyCandidateView[]>([])
+const candidatesLoading = ref(false)
+const candidateError = ref('')
+
+const importVisible = ref(false)
+const importSource = ref('')
+const importNote = ref('')
+const importJson = ref('')
+const importError = ref('')
+const importing = ref(false)
+
+const detailVisible = ref(false)
+const activeCandidate = ref<TopologyCandidateView | null>(null)
+const detailLoading = ref(false)
+const detailError = ref('')
+const confirming = ref(false)
+const discardingId = ref<number | null>(null)
+
+const groupSwitches = reactive({
+  addedNodes: true,
+  reactivatedNodes: true,
+  deactivatedNodes: true,
+  changedNodes: true,
+  addedEdges: true
+})
+const checkedNodes = ref<Record<string, boolean>>({})
+const checkedEdges = ref<Record<string, boolean>>({})
+const confirmNote = ref('')
+
+const activeDiff = computed<CandidateDiff | null>(() => activeCandidate.value?.diff ?? null)
+const canConfirmActive = computed(() => activeCandidate.value?.status === 'pending')
+
+interface DiffNodeGroup {
+  key: 'addedNodes' | 'reactivatedNodes' | 'changedNodes' | 'deactivatedNodes'
+  title: string
+  hint: string
+  rows: CandidateNodeDiff[]
+}
+
+const selectableNodeGroups = computed<DiffNodeGroup[]>(() => {
+  const d = activeDiff.value
+  if (!d) return []
+  return [
+    { key: 'addedNodes', title: '新增服务', hint: '确认后写入 external 来源', rows: d.addedNodes },
+    { key: 'reactivatedNodes', title: '建议恢复', hint: '基线中非活跃，确认后重新启用', rows: d.reactivatedNodes },
+    { key: 'changedNodes', title: '属性变化', hint: '确认后更新节点类型', rows: d.changedNodes },
+    { key: 'deactivatedNodes', title: '建议下线', hint: '候选未包含，确认后置为非活跃（依赖边保留）', rows: d.deactivatedNodes }
+  ]
+})
+
+const blockedNodes = computed(() => diffOrEmpty().blockedNodes)
+const addedEdges = computed(() => diffOrEmpty().addedEdges)
+const retainedEdges = computed(() => diffOrEmpty().retainedEdges)
+
+function diffOrEmpty(): CandidateDiff {
+  return activeDiff.value ?? {
+    addedNodes: [], reactivatedNodes: [], changedNodes: [], deactivatedNodes: [],
+    blockedNodes: [], addedEdges: [], retainedEdges: []
+  }
+}
+
+function candidateEdgeKey(e: CandidateEdgeDiff) {
+  return e.key || e.fromService + '->' + e.toService
+}
 
 const currentVersion = computed(() => current.value?.version ?? null)
 const syncState = computed(() => current.value?.sync ?? {})
@@ -228,8 +300,174 @@ async function rollback(version: TopologyVersionView) {
   }
 }
 
+async function refreshCandidates() {
+  candidatesLoading.value = true
+  candidateError.value = ''
+  try {
+    const list = await api.topology.candidates()
+    candidates.value = list || []
+  } catch (e) {
+    candidateError.value = toMessage(e)
+  } finally {
+    candidatesLoading.value = false
+  }
+}
+
+function openImport() {
+  importVisible.value = true
+  importSource.value = ''
+  importNote.value = ''
+  importJson.value = ''
+  importError.value = ''
+}
+
+function resetSelection() {
+  groupSwitches.addedNodes = true
+  groupSwitches.reactivatedNodes = true
+  groupSwitches.deactivatedNodes = true
+  groupSwitches.changedNodes = true
+  groupSwitches.addedEdges = true
+  confirmNote.value = ''
+  const nodeSel: Record<string, boolean> = {}
+  for (const g of selectableNodeGroupsRaw()) {
+    for (const n of g.rows) nodeSel[n.serviceName] = true
+  }
+  checkedNodes.value = nodeSel
+  const edgeSel: Record<string, boolean> = {}
+  for (const e of diffOrEmpty().addedEdges) edgeSel[candidateEdgeKey(e)] = true
+  checkedEdges.value = edgeSel
+}
+
+function selectableNodeGroupsRaw(): DiffNodeGroup[] {
+  const d = activeDiff.value
+  if (!d) return []
+  return [
+    { key: 'addedNodes', title: '新增服务', hint: '', rows: d.addedNodes },
+    { key: 'reactivatedNodes', title: '建议恢复', hint: '', rows: d.reactivatedNodes },
+    { key: 'changedNodes', title: '属性变化', hint: '', rows: d.changedNodes },
+    { key: 'deactivatedNodes', title: '建议下线', hint: '', rows: d.deactivatedNodes }
+  ]
+}
+
+async function submitImport() {
+  importError.value = ''
+  const source = importSource.value.trim()
+  const note = importNote.value.trim()
+  if (!source) {
+    importError.value = '请填写候选来源（如 kubernetes / otel / cmdb）'
+    return
+  }
+  let parsed: any
+  try {
+    parsed = JSON.parse(importJson.value)
+  } catch {
+    importError.value = '候选 JSON 解析失败，请检查格式'
+    return
+  }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.nodes) || !parsed.nodes.length) {
+    importError.value = '候选 JSON 至少需要包含 nodes 数组且不能为空'
+    return
+  }
+  if (parsed.edges !== undefined && !Array.isArray(parsed.edges)) {
+    importError.value = '候选 JSON 的 edges 必须是数组'
+    return
+  }
+  importing.value = true
+  try {
+    const view = await api.topology.importCandidate({
+      source,
+      note: note || undefined,
+      nodes: parsed.nodes,
+      edges: parsed.edges || []
+    })
+    importVisible.value = false
+    await refreshCandidates()
+    openDetail(view)
+    actionMessage.value = '已导入候选（来源 ' + view.source + '），请查看差异后确认应用或丢弃'
+  } catch (e) {
+    importError.value = toMessage(e)
+  } finally {
+    importing.value = false
+  }
+}
+
+async function openDetail(c: TopologyCandidateView) {
+  detailVisible.value = true
+  detailError.value = ''
+  activeCandidate.value = c
+  resetSelection()
+  detailLoading.value = true
+  try {
+    const fresh = await api.topology.candidate(c.id)
+    activeCandidate.value = fresh
+    resetSelection()
+  } catch (e) {
+    detailError.value = toMessage(e)
+    activeCandidate.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function confirmActive() {
+  const c = activeCandidate.value
+  if (!c) return
+  confirming.value = true
+  detailError.value = ''
+  actionError.value = ''
+  try {
+    const excludeNodes = Object.entries(checkedNodes.value)
+      .filter(([, checked]) => !checked)
+      .map(([name]) => name)
+    const excludeEdges = Object.entries(checkedEdges.value)
+      .filter(([, checked]) => !checked)
+      .map(([key]) => key)
+    const payload: CandidateConfirmPayload = {
+      applyAddedNodes: groupSwitches.addedNodes,
+      applyReactivatedNodes: groupSwitches.reactivatedNodes,
+      applyDeactivatedNodes: groupSwitches.deactivatedNodes,
+      applyChangedNodes: groupSwitches.changedNodes,
+      applyAddedEdges: groupSwitches.addedEdges,
+      excludeNodes,
+      excludeEdges,
+      note: confirmNote.value.trim() || undefined
+    }
+    const res = await api.topology.confirmCandidate(c.id, payload)
+    detailVisible.value = false
+    activeCandidate.value = null
+    current.value = { version: res.version, sync: current.value?.sync ?? {} }
+    applyDraft(res.version)
+    await Promise.all([refreshVersions(), refreshCandidates()])
+    actionMessage.value = '已确认应用候选，生成新版本 v' + res.version.versionNo
+  } catch (e) {
+    detailError.value = toMessage(e)
+  } finally {
+    confirming.value = false
+  }
+}
+
+async function discardCandidate(c: TopologyCandidateView) {
+  discardingId.value = c.id
+  candidateError.value = ''
+  actionError.value = ''
+  try {
+    await api.topology.discardCandidate(c.id)
+    if (detailVisible.value && activeCandidate.value?.id === c.id) {
+      detailVisible.value = false
+      activeCandidate.value = null
+    }
+    await refreshCandidates()
+    actionMessage.value = '已丢弃候选 #' + c.id
+  } catch (e) {
+    candidateError.value = toMessage(e)
+  } finally {
+    discardingId.value = null
+  }
+}
+
 onMounted(() => {
   void load()
+  void refreshCandidates()
 })
 </script>
 
@@ -244,6 +482,7 @@ onMounted(() => {
         </p>
       </div>
       <div class="head-actions">
+        <el-button :disabled="!auth.canWrite" @click="openImport">导入外部候选</el-button>
         <el-button type="primary" :loading="syncing" :disabled="!auth.canWrite" @click="syncDeployment">同步服务器部署</el-button>
         <el-button :loading="loading" @click="load({ resetDraft: true })">刷新</el-button>
       </div>
@@ -489,7 +728,279 @@ onMounted(() => {
           </div>
         </div>
       </section>
+
+      <section class="panel candidates-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">外部候选 <span class="sub">· 外部源只提候选，人做差异确认后落成版本</span></h3>
+          <el-button size="small" :loading="candidatesLoading" @click="refreshCandidates">刷新候选</el-button>
+        </div>
+        <div class="panel-body">
+          <el-alert
+            v-if="candidateError"
+            class="mb-12"
+            type="error"
+            show-icon
+            :closable="false"
+            title="候选列表加载失败"
+            :description="candidateError"
+          />
+          <el-empty
+            v-if="!candidatesLoading && !candidateError && !candidates.length"
+            description="暂无外部候选"
+            :image-size="60"
+          />
+          <div v-else class="table-wrap">
+            <el-table :data="candidates" size="small" row-key="id" class="candidates-table">
+              <el-table-column label="编号" width="70">
+                <template #default="{ row }"><span class="mono">#{{ row.id }}</span></template>
+              </el-table-column>
+              <el-table-column label="来源" width="110">
+                <template #default="{ row }"><span class="mono">{{ row.source }}</span></template>
+              </el-table-column>
+              <el-table-column label="状态" width="90">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="plain" :type="row.status === 'pending' ? 'warning' : row.status === 'applied' ? 'success' : 'info'">
+                    {{ candidateStatusLabel(row.status) }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="差异" min-width="180">
+                <template #default="{ row }">
+                  <span class="diff-summary">
+                    新增 {{ row.diff.addedNodes.length }} · 恢复 {{ row.diff.reactivatedNodes.length }} ·
+                    变化 {{ row.diff.changedNodes.length }} · 下线 {{ row.diff.deactivatedNodes.length }} ·
+                    受保护 {{ row.diff.blockedNodes.length }} · 新增边 {{ row.diff.addedEdges.length }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column label="基线" width="80">
+                <template #default="{ row }">v{{ row.baselineVersionNo ?? '—' }}</template>
+              </el-table-column>
+              <el-table-column label="创建时间" min-width="150">
+                <template #default="{ row }"><span class="mono">{{ row.createdAt }}</span></template>
+              </el-table-column>
+              <el-table-column label="备注" min-width="140" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.note || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="操作" width="150" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" size="small" @click="openDetail(row)">查看差异</el-button>
+                  <el-button
+                    v-if="row.status === 'pending'"
+                    link
+                    type="danger"
+                    size="small"
+                    :loading="discardingId === row.id"
+                    :disabled="!auth.canWrite"
+                    @click="discardCandidate(row)"
+                  >
+                    丢弃
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </div>
+      </section>
     </template>
+
+    <el-dialog v-model="importVisible" title="导入外部候选" width="620px">
+      <el-form label-width="90px">
+        <el-form-item label="来源" required>
+          <el-input v-model="importSource" placeholder="如 kubernetes / otel / cmdb" autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="importNote" placeholder="候选说明（可选）" maxlength="120" />
+        </el-form-item>
+        <el-form-item label="候选 JSON" required>
+          <el-input
+            v-model="importJson"
+            type="textarea"
+            :rows="10"
+            class="import-json"
+            placeholder='{"nodes":[{"serviceName":"gateway-service","kind":"business"}],"edges":[{"fromService":"gateway-service","toService":"product-service"}]}'
+          />
+        </el-form-item>
+      </el-form>
+      <el-alert
+        v-if="importError"
+        type="error"
+        show-icon
+        :closable="false"
+        title="导入失败"
+        :description="importError"
+      />
+      <template #footer>
+        <el-button :disabled="importing" @click="importVisible = false">取消</el-button>
+        <el-button type="primary" :loading="importing" @click="submitImport">提交候选</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="detailVisible" title="候选差异确认" width="840px">
+      <el-skeleton v-if="detailLoading" :rows="6" animated />
+      <template v-else-if="activeCandidate">
+        <div class="candidate-meta">
+          <div class="meta-item">
+            <span class="meta-k">候选</span>
+            <span class="meta-v mono">#{{ activeCandidate.id }} · {{ activeCandidate.source }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-k">状态</span>
+            <el-tag size="small" effect="plain" :type="activeCandidate.status === 'pending' ? 'warning' : activeCandidate.status === 'applied' ? 'success' : 'info'">
+              {{ candidateStatusLabel(activeCandidate.status) }}
+            </el-tag>
+          </div>
+          <div class="meta-item">
+            <span class="meta-k">基线版本</span>
+            <span class="meta-v mono">v{{ activeCandidate.baselineVersionNo ?? '—' }}</span>
+          </div>
+          <div v-if="activeCandidate.appliedVersionId" class="meta-item">
+            <span class="meta-k">已应用版本</span>
+            <span class="meta-v mono">#{{ activeCandidate.appliedVersionId }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-k">备注</span>
+            <span class="meta-v">{{ activeCandidate.note || '—' }}</span>
+          </div>
+        </div>
+
+        <el-alert
+          v-if="detailError"
+          class="mb-12"
+          type="error"
+          show-icon
+          :closable="false"
+          title="操作失败"
+          :description="detailError"
+        />
+
+        <template v-if="activeDiff">
+          <div v-if="!canConfirmActive" class="muted-hint">
+            该候选已处理（{{ candidateStatusLabel(activeCandidate.status) }}），仅供查看，不能再次确认或丢弃。
+          </div>
+
+          <div v-for="g in selectableNodeGroups" :key="g.key" class="diff-group">
+            <template v-if="g.rows.length">
+              <div class="diff-group-head">
+                <div class="diff-group-title">
+                  <span>{{ g.title }}（{{ g.rows.length }}）</span>
+                  <span class="sub">{{ g.hint }}</span>
+                </div>
+                <el-switch
+                  v-model="groupSwitches[g.key]"
+                  size="small"
+                  active-text="应用此组"
+                  :disabled="!canConfirmActive || !auth.canWrite"
+                />
+              </div>
+              <div class="diff-list">
+                <div v-for="n in g.rows" :key="g.key + '-' + n.serviceName" class="diff-item">
+                  <el-checkbox
+                    v-model="checkedNodes[n.serviceName]"
+                    :disabled="!groupSwitches[g.key] || !canConfirmActive || !auth.canWrite"
+                  >
+                    <span class="mono">{{ n.serviceName }}</span>
+                    <span v-if="n.displayName" class="muted-soft">（{{ n.displayName }}）</span>
+                    <span v-if="g.key === 'changedNodes'" class="muted-soft">
+                      {{ nodeKindLabel(n.baselineKind) }} → {{ nodeKindLabel(n.kind) }}
+                    </span>
+                    <span v-else class="muted-soft">{{ nodeKindLabel(n.kind) }}</span>
+                  </el-checkbox>
+                  <span class="diff-reason">{{ n.reason }}</span>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div v-if="blockedNodes.length" class="diff-group">
+            <div class="diff-group-head">
+              <div class="diff-group-title">
+                <span>受保护不可自动下线（{{ blockedNodes.length }}）</span>
+                <span class="sub">锁定或人工维护节点，候选不会将其下线，需在拓扑页人工处理</span>
+              </div>
+            </div>
+            <div class="diff-list">
+              <div v-for="n in blockedNodes" :key="'blocked-' + n.serviceName" class="diff-item">
+                <span class="mono">{{ n.serviceName }}</span>
+                <span class="diff-reason">{{ n.reason }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="addedEdges.length" class="diff-group">
+            <div class="diff-group-head">
+              <div class="diff-group-title">
+                <span>新增依赖边（{{ addedEdges.length }}）</span>
+                <span class="sub">确认后以 external 来源写入</span>
+              </div>
+              <el-switch
+                v-model="groupSwitches.addedEdges"
+                size="small"
+                active-text="应用此组"
+                :disabled="!canConfirmActive || !auth.canWrite"
+              />
+            </div>
+            <div class="diff-list">
+              <div v-for="e in addedEdges" :key="'edge-' + candidateEdgeKey(e)" class="diff-item">
+                <el-checkbox
+                  v-model="checkedEdges[candidateEdgeKey(e)]"
+                  :disabled="!groupSwitches.addedEdges || !canConfirmActive || !auth.canWrite"
+                >
+                  <span class="mono">{{ e.fromService }} → {{ e.toService }}</span>
+                </el-checkbox>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="retainedEdges.length" class="diff-group">
+            <div class="diff-group-head">
+              <div class="diff-group-title">
+                <span>保留的现有边（{{ retainedEdges.length }}）</span>
+                <span class="sub">候选未包含，但既有依赖边不自动删除</span>
+              </div>
+            </div>
+            <div class="diff-list">
+              <div v-for="e in retainedEdges" :key="'retained-' + candidateEdgeKey(e)" class="diff-item">
+                <span class="mono">{{ e.fromService }} → {{ e.toService }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-if="!selectableNodeGroups.some((g) => g.rows.length) && !blockedNodes.length && !addedEdges.length && !retainedEdges.length"
+            class="muted-hint"
+          >
+            候选与当前版本无差异，无需确认。
+          </div>
+
+          <div v-if="canConfirmActive" class="note-row confirm-note-row">
+            <span class="meta-k">版本备注</span>
+            <el-input v-model="confirmNote" size="small" placeholder="确认备注（可选，默认「确认外部候选：来源」）" maxlength="120" />
+          </div>
+        </template>
+      </template>
+      <template #footer>
+        <el-button @click="detailVisible = false">取消</el-button>
+        <el-button
+          v-if="activeCandidate && activeCandidate.status === 'pending'"
+          type="danger"
+          plain
+          :loading="discardingId === activeCandidate.id"
+          :disabled="!auth.canWrite"
+          @click="discardCandidate(activeCandidate)"
+        >
+          丢弃候选
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="confirming"
+          :disabled="!canConfirmActive || !auth.canWrite"
+          @click="confirmActive"
+        >
+          确认应用
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -654,5 +1165,78 @@ onMounted(() => {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
+}
+.candidates-table {
+  width: 100%;
+}
+.diff-summary {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.candidate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-bottom: 10px;
+}
+.diff-group {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--tint);
+  padding: 10px 12px;
+}
+.diff-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.diff-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.diff-group-title .sub {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+}
+.diff-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.diff-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.diff-reason {
+  font-size: 11px;
+  color: var(--muted);
+}
+.muted-soft {
+  color: var(--muted);
+  font-size: 11.5px;
+  margin-left: 4px;
+}
+.muted-hint {
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.confirm-note-row {
+  margin-top: 12px;
 }
 </style>

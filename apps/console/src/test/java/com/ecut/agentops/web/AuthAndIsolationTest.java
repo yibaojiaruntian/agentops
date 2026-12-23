@@ -281,6 +281,81 @@ class AuthAndIsolationTest {
                 .andExpect(jsonPath("$.message").value("连接器实例不存在: instance:" + instanceId));
     }
 
+    @Test
+    void candidateTopologyRequiresEditorAndIsOrgScoped() throws Exception {
+        String alice = register("alice14");
+        Long aliceOrg = orgOf(alice);
+        String bob = register("bob14");
+        mvc.perform(post("/api/orgs/" + aliceOrg + "/members")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"bob14\",\"role\":\"viewer\"}"))
+                .andExpect(status().isOk());
+
+        String body = "{\"source\":\"k8s\",\"nodes\":[{\"serviceName\":\"order-service\"}],\"edges\":[]}";
+
+        // 查看者不可导入/确认/丢弃
+        mvc.perform(post("/api/topology/candidates")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+
+        // 未登录 401
+        mvc.perform(post("/api/topology/candidates")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+
+        // 管理员导入成功
+        String created = mvc.perform(post("/api/topology/candidates")
+                        .header("Authorization", "Bearer " + alice)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.status").value("pending"))
+                .andReturn().getResponse().getContentAsString();
+        long candidateId = Long.parseLong(created.replaceAll("(?s).*?\"id\":(\\d+).*", "$1"));
+
+        // 查看者可读列表与详情
+        mvc.perform(get("/api/topology/candidates/" + candidateId)
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(candidateId));
+
+        // 查看者仍不可确认/丢弃
+        mvc.perform(post("/api/topology/candidates/" + candidateId + "/confirm")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mvc.perform(post("/api/topology/candidates/" + candidateId + "/discard")
+                        .header("Authorization", "Bearer " + bob)
+                        .header("X-Org-Id", String.valueOf(aliceOrg)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+
+        // 跨组织按不存在处理（carol15 不在 alice 组织内）
+        String carol = register("carol15");
+        mvc.perform(get("/api/topology/candidates/" + candidateId)
+                        .header("Authorization", "Bearer " + carol))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40401));
+        mvc.perform(post("/api/topology/candidates/" + candidateId + "/discard")
+                        .header("Authorization", "Bearer " + carol))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40401));
+    }
+
     private String registerWithInvite(String username, String code) throws Exception {
         var res = mvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

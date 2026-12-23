@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ecut.agentops.mapper.TopologyCandidateMapper">
+
+  <resultMap id="TopologyCandidateMap" type="com.ecut.agentops.model.TopologyCandidate">
+    <id column="id" property="id"/>
+    <result column="org_id" property="orgId"/>
+    <result column="source" property="source"/>
+    <result column="note" property="note"/>
+    <result column="payload" property="payload"/>
+    <result column="status" property="status"/>
+    <result column="applied_version_id" property="appliedVersionId"/>
+    <result column="created_at" property="createdAt"/>
+  </resultMap>
+
+  <sql id="columns">
+    id, org_id, source, note, payload, status, applied_version_id, created_at
+  </sql>
+
+  <insert id="insert" parameterType="com.ecut.agentops.model.TopologyCandidate"
+          useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO topology_candidate (org_id, source, note, payload, status, applied_version_id, created_at)
+    VALUES (#{orgId}, #{source}, #{note}, #{payload}, #{status}, #{appliedVersionId}, #{createdAt})
+  </insert>
+
+  <select id="selectByIdAndOrg" resultMap="TopologyCandidateMap">
+    SELECT <include refid="columns"/> FROM topology_candidate
+    WHERE id = #{id} AND org_id = #{orgId}
+  </select>
+
+  <select id="selectByOrg" resultMap="TopologyCandidateMap">
+    SELECT <include refid="columns"/> FROM topology_candidate
+    WHERE org_id = #{orgId}
+    ORDER BY created_at DESC, id DESC
+  </select>
+
+  <select id="selectLatestPending" resultMap="TopologyCandidateMap">
+    SELECT <include refid="columns"/> FROM topology_candidate
+    WHERE org_id = #{orgId} AND status = 'pending'
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  </select>
+
+  <update id="updateStatus">
+    UPDATE topology_candidate
+    SET status = #{status}, applied_version_id = #{appliedVersionId}
+    WHERE id = #{id} AND org_id = #{orgId}
+  </update>
+
+</mapper>

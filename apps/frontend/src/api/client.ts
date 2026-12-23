@@ -44,6 +44,10 @@ import type {
   RegisterPayload
 } from '@/types/auth'
 import type {
+  CandidateConfirmPayload,
+  CandidateConfirmResult,
+  CandidateImportPayload,
+  TopologyCandidateView,
   TopologyCurrentView,
   TopologySavePayload,
   TopologySyncResult,
@@ -104,6 +108,10 @@ export type {
 } from '@/types/notification'
 export type { DiagnosisMethod, DiagnosisTaskView } from '@/types/diagnosis'
 export type {
+  CandidateConfirmPayload,
+  CandidateConfirmResult,
+  CandidateImportPayload,
+  TopologyCandidateView,
   TopologyCurrentView,
   TopologyEdgeView,
   TopologyNodeView,
@@ -320,7 +328,23 @@ export const api = {
     sync: () => apiPost<TopologySyncResult>('/api/topology/sync'),
     /** 回滚到目标版本（复制生成新版本）。 */
     rollback: (id: number | string) =>
-      apiPost<TopologyCurrentView>('/api/topology/versions/' + id + '/rollback')
+      apiPost<TopologyCurrentView>('/api/topology/versions/' + id + '/rollback'),
+    /** 导入外部候选拓扑（admin/editor），返回候选与与当前版本的差异。 */
+    importCandidate: (payload: CandidateImportPayload) =>
+      apiPost<TopologyCandidateView>('/api/topology/candidates', payload),
+    /** 候选列表（status 可选：pending/applied/discarded）。 */
+    candidates: (status?: string) =>
+      apiGet<TopologyCandidateView[]>(
+        '/api/topology/candidates' + (status ? '?status=' + encodeURIComponent(status) : '')
+      ),
+    /** 候选详情（差异按当前最新版本重算）。 */
+    candidate: (id: number | string) => apiGet<TopologyCandidateView>('/api/topology/candidates/' + id),
+    /** 确认应用候选并生成 candidate 新版本。 */
+    confirmCandidate: (id: number | string, payload: CandidateConfirmPayload) =>
+      apiPost<CandidateConfirmResult>('/api/topology/candidates/' + id + '/confirm', payload),
+    /** 丢弃候选（仅待确认状态）。 */
+    discardCandidate: (id: number | string) =>
+      apiPost<TopologyCandidateView>('/api/topology/candidates/' + id + '/discard')
   },
   forensics: {
     /** 最新诊断报告；无报告时后端返回 null（不是错误）。 */

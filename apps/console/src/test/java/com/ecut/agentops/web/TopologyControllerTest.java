@@ -1,6 +1,7 @@
 package com.ecut.agentops.web;
 
 import com.ecut.agentops.service.ManagedTopologyService;
+import com.ecut.agentops.service.TopologyCandidateService;
 import com.ecut.agentops.service.TopologySyncService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,12 +27,13 @@ class TopologyControllerTest {
 
     private final ManagedTopologyService managedTopologyService = Mockito.mock(ManagedTopologyService.class);
     private final TopologySyncService syncService = Mockito.mock(TopologySyncService.class);
+    private final TopologyCandidateService candidateService = Mockito.mock(TopologyCandidateService.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders
-                .standaloneSetup(new TopologyController(managedTopologyService, syncService))
+                .standaloneSetup(new TopologyController(managedTopologyService, syncService, candidateService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -164,6 +166,175 @@ class TopologyControllerTest {
 
         Mockito.when(managedTopologyService.rollback(99L)).thenThrow(new NotFoundException("拓扑版本不存在: 99"));
         mvc.perform(post("/api/topology/versions/99/rollback"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40401));
+    }
+
+    /* ---------- 外部候选拓扑端点 ---------- */
+
+    private static TopologyCandidateService.CandidateView candidateView(long id, String status) {
+        TopologyCandidateService.CandidateDiff diff = new TopologyCandidateService.CandidateDiff(
+                List.of(new TopologyCandidateService.NodeDiff("search-service", "搜索", "business", null, "新增服务")),
+                List.of(), List.of(),
+                List.of(new TopologyCandidateService.NodeDiff("notify-service", null, "business", "business", "候选未包含，建议下线")),
+                List.of(),
+                List.of(new TopologyCandidateService.EdgeDiff("order-service", "search-service")),
+                List.of(new TopologyCandidateService.EdgeDiff("gateway-service", "user-service")));
+        return new TopologyCandidateService.CandidateView(id, "kubernetes", "集群探测", status, null,
+                "2026-12-23 10:00:00", diff, 1);
+    }
+
+    @Test
+    void importCandidatePassesCommandAndReturnsDiff() throws Exception {
+        Mockito.when(candidateService.importCandidate(Mockito.any()))
+                .thenReturn(candidateView(7L, "pending"));
+
+        mvc.perform(post("/api/topology/candidates")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"source\":\"Kubernetes\",\"note\":\"集群探测\","
+                                + "\"nodes\":[{\"serviceName\":\"order-service\",\"kind\":\"business\"},"
+                                + "{\"serviceName\":\"search-service\",\"displayName\":\"搜索\"}],"
+                                + "\"edges\":[{\"fromService\":\"order-service\",\"toService\":\"search-service\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.id").value(7))
+                .andExpect(jsonPath("$.data.status").value("pending"))
+                .andExpect(jsonPath("$.data.diff.addedNodes[0].serviceName").value("search-service"))
+                .andExpect(jsonPath("$.data.diff.deactivatedNodes[0].serviceName").value("notify-service"))
+                .andExpect(jsonPath("$.data.diff.addedEdges[0].fromService").value("order-service"))
+                .andExpect(jsonPath("$.data.diff.retainedEdges[0].toService").value("user-service"));
+
+        ArgumentCaptor<TopologyCandidateService.ImportCommand> captor =
+                ArgumentCaptor.forClass(TopologyCandidateService.ImportCommand.class);
+        Mockito.verify(candidateService).importCandidate(captor.capture());
+        TopologyCandidateService.ImportCommand cmd = captor.getValue();
+        assertEquals("Kubernetes", cmd.source());
+        assertEquals("集群探测", cmd.note());
+        assertEquals(2, cmd.nodes().size());
+        assertEquals("search-service", cmd.nodes().get(1).serviceName());
+        assertEquals(1, cmd.edges().size());
+        assertEquals("order-service", cmd.edges().get(0).fromService());
+    }
+
+    @Test
+    void importCandidateMissingBodyReturns40001() throws Exception {
+        mvc.perform(post("/api/topology/candidates").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("请求体不能为空"));
+    }
+
+    @Test
+    void importCandidateInvalidInputReturns40001() throws Exception {
+        Mockito.when(candidateService.importCandidate(Mockito.any()))
+                .thenThrow(new IllegalArgumentException("依赖边端点不存在: ghost"));
+
+        mvc.perform(post("/api/topology/candidates")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"source\":\"k8s\",\"nodes\":[{\"serviceName\":\"order-service\"}],"
+                                + "\"edges\":[{\"fromService\":\"order-service\",\"toService\":\"ghost\"}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("依赖边端点不存在: ghost"));
+    }
+
+    @Test
+    void candidatesListPassesStatusAndReturnsEnvelope() throws Exception {
+        Mockito.when(candidateService.list("pending")).thenReturn(List.of(candidateView(7L, "pending")));
+
+        mvc.perform(get("/api/topology/candidates").param("status", "pending"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].source").value("kubernetes"));
+        Mockito.verify(candidateService).list("pending");
+    }
+
+    @Test
+    void candidateDetailReturnsViewAndMissingMapsTo404() throws Exception {
+        Mockito.when(candidateService.detail(7L)).thenReturn(candidateView(7L, "pending"));
+        mvc.perform(get("/api/topology/candidates/7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(7))
+                .andExpect(jsonPath("$.data.baselineVersionNo").value(1));
+
+        Mockito.when(candidateService.detail(99L)).thenThrow(new NotFoundException("候选拓扑不存在: 99"));
+        mvc.perform(get("/api/topology/candidates/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40401));
+    }
+
+    @Test
+    void confirmCandidatePassesSwitchesAndExcludes() throws Exception {
+        Mockito.when(candidateService.confirm(Mockito.eq(7L), Mockito.any()))
+                .thenReturn(new TopologyCandidateService.ConfirmResult(candidateView(7L, "applied"),
+                        versionView(2, 2, "candidate", 2, 1)));
+
+        mvc.perform(post("/api/topology/candidates/7/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"applyAddedNodes\":true,\"applyDeactivatedNodes\":false,"
+                                + "\"excludeNodes\":[\"notify-service\"],\"excludeEdges\":[\"order-service->search-service\"],"
+                                + "\"note\":\"只加不改\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.candidate.status").value("applied"))
+                .andExpect(jsonPath("$.data.version.source").value("candidate"));
+
+        ArgumentCaptor<TopologyCandidateService.ConfirmCommand> captor =
+                ArgumentCaptor.forClass(TopologyCandidateService.ConfirmCommand.class);
+        Mockito.verify(candidateService).confirm(Mockito.eq(7L), captor.capture());
+        TopologyCandidateService.ConfirmCommand cmd = captor.getValue();
+        assertEquals(Boolean.TRUE, cmd.applyAddedNodes());
+        assertEquals(Boolean.FALSE, cmd.applyDeactivatedNodes());
+        assertNull(cmd.applyChangedNodes());
+        assertEquals(List.of("notify-service"), cmd.excludeNodes());
+        assertEquals(List.of("order-service->search-service"), cmd.excludeEdges());
+        assertEquals("只加不改", cmd.note());
+    }
+
+    @Test
+    void confirmCandidateWithoutBodyUsesDefaults() throws Exception {
+        Mockito.when(candidateService.confirm(Mockito.eq(7L), Mockito.any()))
+                .thenReturn(new TopologyCandidateService.ConfirmResult(candidateView(7L, "applied"),
+                        versionView(2, 2, "candidate", 2, 1)));
+
+        mvc.perform(post("/api/topology/candidates/7/confirm"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.candidate.status").value("applied"));
+
+        ArgumentCaptor<TopologyCandidateService.ConfirmCommand> captor =
+                ArgumentCaptor.forClass(TopologyCandidateService.ConfirmCommand.class);
+        Mockito.verify(candidateService).confirm(Mockito.eq(7L), captor.capture());
+        assertNull(captor.getValue().applyAddedNodes(), "缺省由服务按全接受处理");
+        assertEquals(List.of(), captor.getValue().excludeNodes());
+        assertEquals(List.of(), captor.getValue().excludeEdges());
+    }
+
+    @Test
+    void confirmNoChangesOrTerminalReturns40001() throws Exception {
+        Mockito.when(candidateService.confirm(Mockito.eq(7L), Mockito.any()))
+                .thenThrow(new IllegalArgumentException("没有可应用的候选变更"));
+        mvc.perform(post("/api/topology/candidates/7/confirm"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("没有可应用的候选变更"));
+
+        Mockito.when(candidateService.confirm(Mockito.eq(8L), Mockito.any()))
+                .thenThrow(new IllegalArgumentException("候选已处理（discarded），不能再次确认"));
+        mvc.perform(post("/api/topology/candidates/8/confirm"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test
+    void discardCandidateReturnsDiscardedAndMissing404() throws Exception {
+        Mockito.when(candidateService.discard(7L)).thenReturn(candidateView(7L, "discarded"));
+        mvc.perform(post("/api/topology/candidates/7/discard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("discarded"));
+
+        Mockito.when(candidateService.discard(99L)).thenThrow(new NotFoundException("候选拓扑不存在: 99"));
+        mvc.perform(post("/api/topology/candidates/99/discard"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(40401));
     }

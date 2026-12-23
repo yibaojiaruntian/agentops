@@ -94,6 +94,62 @@ describe('api topology 封装', () => {
     expect((fn3.mock.calls[0]![1] as RequestInit).method).toBe('POST')
   })
 
+  it('候选导入/列表/详情/确认/丢弃的路径与请求体正确', async () => {
+    const fn = mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        id: 7, source: 'kubernetes', status: 'pending', createdAt: '2026-12-23 10:00:00',
+        baselineVersionNo: 1,
+        diff: { addedNodes: [], reactivatedNodes: [], changedNodes: [], deactivatedNodes: [], blockedNodes: [], addedEdges: [], retainedEdges: [] }
+      }
+    })
+    await api.topology.importCandidate({
+      source: 'kubernetes',
+      note: '集群探测',
+      nodes: [{ serviceName: 'order-service', kind: 'business' }],
+      edges: [{ fromService: 'order-service', toService: 'search-service' }]
+    })
+    expect(fn.mock.calls[0]![0]).toBe('/api/topology/candidates')
+    expect((fn.mock.calls[0]![1] as RequestInit).method).toBe('POST')
+    const body = String((fn.mock.calls[0]![1] as RequestInit).body)
+    expect(body).toContain('"source":"kubernetes"')
+    expect(body).toContain('"serviceName":"order-service"')
+    expect(body).toContain('"fromService":"order-service"')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, json: async () => ({ code: 0, message: 'ok', data: [] }) }))
+    )
+    const fn2 = vi.mocked(globalThis.fetch)
+    await api.topology.candidates()
+    expect(fn2.mock.calls[0]![0]).toBe('/api/topology/candidates')
+    await api.topology.candidates('pending')
+    expect(fn2.mock.calls[1]![0]).toBe('/api/topology/candidates?status=pending')
+
+    await api.topology.candidate(7)
+    expect(fn2.mock.calls[2]![0]).toBe('/api/topology/candidates/7')
+
+    await api.topology.confirmCandidate(7, {
+      applyAddedNodes: true,
+      applyDeactivatedNodes: false,
+      excludeNodes: ['notify-service'],
+      excludeEdges: ['order-service->search-service'],
+      note: '只加不改'
+    })
+    expect(fn2.mock.calls[3]![0]).toBe('/api/topology/candidates/7/confirm')
+    expect((fn2.mock.calls[3]![1] as RequestInit).method).toBe('POST')
+    const confirmBody = String((fn2.mock.calls[3]![1] as RequestInit).body)
+    expect(confirmBody).toContain('"applyAddedNodes":true')
+    expect(confirmBody).toContain('"applyDeactivatedNodes":false')
+    expect(confirmBody).toContain('"excludeNodes":["notify-service"]')
+    expect(confirmBody).toContain('"excludeEdges":["order-service->search-service"]')
+
+    await api.topology.discardCandidate(7)
+    expect(fn2.mock.calls[4]![0]).toBe('/api/topology/candidates/7/discard')
+    expect((fn2.mock.calls[4]![1] as RequestInit).method).toBe('POST')
+  })
+
   it('同步失败抛出后端可读消息', async () => {
     mockFetch({ code: 40001, message: '部署同步失败：SSH 发现命令超时（15 秒）', data: null }, false, 400)
     await expect(api.topology.sync()).rejects.toThrow('部署同步失败：SSH 发现命令超时（15 秒）')

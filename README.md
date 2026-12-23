@@ -156,6 +156,19 @@ npm run dev
 - **端到端实测**（2026-12-22，默认组织 1，控制台 8088）：目录返回版本 `v4（deploy_sync）`、**7 个服务**（含 1 个 `discovered` 节点）；保存 `order-service` 的 `prometheus/app=order` 与 `prometheus/namespace=prod` 两条映射后，查询下发 `process_cpu_usage{app="order",namespace="prod"}`、溯源 `labelsApplied={"namespace":"prod","app":"order"}`；**无映射的 `product-service` 仍下发 `process_cpu_usage{service="product-service"}` 且 `labelsApplied={}`**；非法标签值返回 400 + 40001；跨组织删除映射返回 404 + 40401；`service.topology` 返回 `mock=false`、7 节点 7 边、溯源 `受管拓扑版本 v4（deploy_sync）`；预检 `service.topology` `switchable=true`、`candItems=14`（节点+边），预检 `alerts.query` `candItems=1`（占位告警，`mock=true`）。
 - **费用**：0 元（不调用大模型）。
 
+### 外部候选拓扑导入与差异确认（topology-candidate-diff-confirm）
+
+- **定位**：受管拓扑是**版本账本**（保存事故时刻生效的版本、人工确认、可回滚）。外部拓扑源（K8s / OTel / CMDB 等）只提**候选**，由人做**差异确认**后才落成新版本；界面不提供"手工画拓扑"作为主入口。
+- **候选存储**：新增 `topology_candidate` 表（`org_id`、`source`、`note`、`payload`（节点与边的 JSON 原始快照）、`status`（`pending` → `applied` / `discarded`）、`applied_version_id`、`created_at`）。候选是外来物的原始快照，不展开子表、不参与按版本查询；按组织隔离，终态保留供审计。
+- **接口**：`POST /api/topology/candidates`（admin/editor，导入并返回差异）、`GET /api/topology/candidates?status=`（列表，创建时间倒序）、`GET /api/topology/candidates/{id}`（详情，差异按当前最新版本重算）、`POST /api/topology/candidates/{id}/confirm`（admin/editor）、`POST /api/topology/candidates/{id}/discard`（admin/editor）；跨组织按不存在处理（40401）。
+- **导入校验**：来源须匹配 `[A-Za-z0-9._-]{1,64}`（统一小写）、至少一个节点、服务名合法且唯一、边端点必须存在于候选节点、禁止自环与重复边、`kind` 仅 `business/middleware/external`；任一不合法返回 40001 且**不写入候选**。
+- **差异分组**（基线 = 当前组织最新受管拓扑版本）：`addedNodes`（新增）、`reactivatedNodes`（基线非活跃）、`changedNodes`（`kind` 变化）、`deactivatedNodes`（候选未包含、可下线）、`blockedNodes`（**受保护**：`locked=true` 或 `source=manual`，永不自动下线）、`addedEdges`（新增边）、`retainedEdges`（候选未包含的既有边，**只展示不删除**，与部署同步语义一致）。
+- **确认应用**：请求体支持 5 个按组开关（`applyAddedNodes/applyReactivatedNodes/applyDeactivatedNodes/applyChangedNodes/applyAddedEdges`，缺省全接受）与排除清单（`excludeNodes` 服务名、`excludeEdges` 形如 `a->b`）；以最新版本快照为底合并：新增节点与新增边写 `source=external`、恢复节点置 active 并刷新 `lastSeenAt`、下线仅作用于 `deactivatedNodes`、属性变化更新 `kind`，既有边原样保留；生成 `source=candidate` 新版本并记录 `applied_version_id`。**无结构变化返回 40001「没有可应用的候选变更」且不生成版本**；终态候选再次确认/丢弃返回 40001。
+- **前端**：服务拓扑页顶部新增「导入外部候选」（来源、备注、候选 JSON 文本域，前端先校验来源与 JSON 结构），提交后直接打开「候选差异确认」弹窗：按分组展示并可勾选/按组开关，`blockedNodes` 与 `retainedEdges` 只读展示并给出原因，确认后提示新版本号并刷新当前版本、历史版本与候选列表；页面底部「外部候选」表展示候选状态（待确认/已应用/已丢弃）与差异摘要，待确认候选可丢弃；已处理候选与查看者角色只读。
+- **迁移**：已有库执行 `infra/db/migrate-topology-candidate.sql`（幂等建表）。
+- **端到端实测**（2026-12-23，默认组织 1，控制台 8088）：基线 `v4（deploy_sync，7 节点 7 边）` → 导入 `kubernetes` 候选得到差异「新增 `search-service`、`order-service` kind 由 `business→middleware`、可下线 `notify-service`/`ops-log-collector`、新增边 `order-service->search-service`、保留边 `order-service->notify-service`」→ 确认（排除 `notify-service`）生成 `v5（candidate）`，`search-service` 为 `external` 且活跃、`notify-service` 保留活跃、`order-service` 变 `middleware`、新增边来源 `external`；无变化候选确认返回 40001 且版本数不变；已应用候选再次确认/丢弃均返回 40001；未知端点导入返回 40001；丢弃后状态 `discarded` 且不可再确认；人工锁定 `gateway-service` 并新增 `custom-db`（manual）后，候选缺这两者时进入 `blockedNodes`，确认后两者仍活跃、其余非受保护节点按建议下线。实测数据已清理（拓扑回到 `v1 seed`，候选表清空）。
+- **费用**：0 元（不调用大模型）。
+
 ### 能力契约与查询溯源（capability-contract-provenance）
 
 - **能力清单（7 项）**：`metrics.query`（时序）、`logs.search`（日志与命中计数）、`trace.query`（调用链条目）、`service.state`（服务状态）、`deploy.history`（部署条目）、`alerts.query`（活动告警条目：指纹/告警名/服务/级别/状态/开始时间/摘要/标签）、`service.topology`（拓扑节点与依赖边）。`Query.CAPABILITIES` 是唯一真相源，路由服务直接引用它，避免两处漂移；能力清单扩展后 `ensureInitialized` 只补缺失能力（`auto`），不覆盖既有路由。
@@ -298,6 +311,11 @@ ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
 | GET | `/api/topology/versions` | 拓扑历史版本倒序（含节点与边） |
 | POST | `/api/topology/sync` | 手动同步服务器部署（只读 SSH 发现容器）；失败返回 400 + 可读消息 |
 | POST | `/api/topology/versions/{id}/rollback` | 回滚到指定历史版本（复制生成 source=rollback 新版本） |
+| POST | `/api/topology/candidates` | 导入外部候选拓扑（admin/editor），返回候选与与当前版本的差异；非法输入返回 40001 |
+| GET | `/api/topology/candidates?status=` | 候选列表（可过滤 pending/applied/discarded，创建时间倒序） |
+| GET | `/api/topology/candidates/{id}` | 候选详情（差异按当前最新版本重算） |
+| POST | `/api/topology/candidates/{id}/confirm` | 确认应用候选（按组开关 + 排除清单），生成 source=candidate 新版本 |
+| POST | `/api/topology/candidates/{id}/discard` | 丢弃待确认候选（终态不可再确认） |
 | GET | `/api/notifications?incidentId=` | 通知记录（倒序；不传 incidentId 返回全部） |
 | GET | `/api/samples` | 评测样本列表（五件套完整性、事件窗口；只返回元数据，不返回 label 根因） |
 
