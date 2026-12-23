@@ -407,6 +407,32 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 - 人工保存（PUT）生成 v2（`manual`），回滚到 v1 生成 v3（`rollback`，6 节点 7 边）；历史列表 v3/v2/v1 正确；告警漏斗数量守恒。
 - 浏览器实测服务拓扑页 6 节点 / 7 边 / 3 历史版本，事故 9007 显示 `v1 · 初始种子`，无 console 报错与横向溢出。全程未调用真实 LLM，费用 0 元。
 
+## 实时取证（realtime-incident-capture）
+
+告警触发**新建事故**（首条 firing 告警）后，控制台异步在数据面执行 `scripts/capture_window.sh` 抓取事件窗口的 `metrics.csv / docker_stats.csv / traces.json`，再 `scp -r` 回控制面样本根，供 `log-trace` 适配器与 `SampleResolver` 按事故时间命中。
+
+- **触发条件**：只在新建事故的首条 firing 告警触发；同指纹重复告警、同服务合并告警、resolved 告警均不触发。取证失败只记日志，不阻断告警入库与事故创建。
+- **事件窗口**：`start = 事故 started_at - preMarginSeconds`（默认 30），`end = now + postMarginSeconds`（默认 30，上限 `maxLiveTailSeconds` 60）；目录名 `incident_<start yyyyMMdd_HHmmss>`，与 `SampleResolver` 的目录名时间口径一致。
+- **时间归一化**：告警 `startsAt`（Alertmanager 为 UTC，如 `2026-12-22T00:57:07.488Z`）与样本 `label.json` 的带偏移时间都按系统时区换算成本地时间后落库/比较；事故 `started_at` 与取证目录名、事件窗口使用同一时间基准。
+- **配置**（`config/project.template.json` 的 `capture` 段，`user.project.json` 可覆盖）：
+
+```json
+"capture": {
+  "enabled": false,
+  "sshTarget": "",
+  "remoteRoot": "/opt/cascade-fault-lab",
+  "localRoot": "",
+  "intervalSeconds": 5,
+  "preMarginSeconds": 30,
+  "postMarginSeconds": 30,
+  "maxLiveTailSeconds": 60,
+  "timeoutSeconds": 120
+}
+```
+
+  `sshTarget` 未配时回退 `topology.discovery.sshTarget`；`localRoot` 未配时回退 `agentops.samples.root`（默认 `server-data-live`）。
+- **实测**（2026-12-24）：发一条 UTC `startsAt=2026-12-23T16:28:01Z` 的 firing 告警 → 新建事故 `started_at=2026-12-24 00:28:01`（东八区）→ 异步取证成功 `incident_20261224_002731` → 样本落 `server-data-live`，`get_trace` 命中该样本（无压测时 `traces.json` 为 0 条属预期）。
+
 ## 诊断链路（M3 Agent 工具调用闭环）
 
 一次诊断由 Java 控制台编排、Python 诊断引擎执行、以工具调用循环取证，全链路不依赖 MQ/Redis：

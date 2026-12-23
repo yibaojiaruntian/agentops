@@ -256,6 +256,32 @@ public class ProjectConfig {
         }
         return out;
     }
+    /** 新事故自动取证开关（默认关闭）。 */
+    public boolean captureEnabled() { return bool("capture.enabled", false); }
+
+    /** 取证 SSH 目标；未单配时回退到部署发现的 SSH 目标。 */
+    public String captureSshTarget() {
+        String explicit = clean(text("capture.sshTarget", ""));
+        return explicit != null ? explicit : topologySshTarget();
+    }
+
+    /** 取证在数据面上的实验床根目录（含 scripts/capture_window.sh 与 data/）。 */
+    public String captureRemoteRoot() {
+        String v = clean(text("capture.remoteRoot", ""));
+        return v == null ? "/opt/cascade-fault-lab" : v;
+    }
+
+    /** 取证样本回传的本地根目录；未单配时返回 null，由调用方回退到 SampleResolver 的样本根。 */
+    public String captureLocalRoot() {
+        return clean(text("capture.localRoot", ""));
+    }
+
+    public int captureIntervalSeconds() { return integer("capture.intervalSeconds", 5); }
+    public int capturePreMarginSeconds() { return integer("capture.preMarginSeconds", 30); }
+    public int capturePostMarginSeconds() { return integer("capture.postMarginSeconds", 30); }
+    public int captureMaxLiveTailSeconds() { return integer("capture.maxLiveTailSeconds", 60); }
+    public int captureTimeoutSeconds() { return integer("capture.timeoutSeconds", 120); }
+
     /** 组织同时进行中的诊断任务上限。 */
     public int quotaMaxConcurrentDiagnosis() { return integer("quota.maxConcurrentDiagnosis", 2); }
 

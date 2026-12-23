@@ -153,7 +153,8 @@ public class SampleResolver {
         }
         String s = v.trim();
         try {
-            return OffsetDateTime.parse(s).toLocalDateTime();
+            // 与告警时间同一口径：带偏移的时间按系统时区换算成本地时间
+            return OffsetDateTime.parse(s).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
         } catch (Exception ignored) {
             // 继续尝试本地时间格式
         }

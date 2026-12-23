@@ -79,6 +79,20 @@ class SampleResolverTest {
     }
 
     @Test
+    void labelWindowWithOffsetIsNormalizedToSystemZone(@TempDir Path root) throws IOException {
+        // label.json 里可能带 UTC 偏移：必须换算成本地时间再与事故时间比较
+        Path dir = root.resolve("incident_20261216_132117");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("label.json"),
+                "{\"inject_time\":\"2026-12-16T05:21:17Z\",\"recover_time\":\"2026-12-16T05:22:40Z\"}");
+        SampleResolver resolver = new SampleResolver(root.toString());
+        // 东八区本地时间 13:21:30 落在事件窗口内（若按字面 05:21 比较则会相差 8 小时）
+        SampleResolver.Resolution hit = resolver.resolve(LocalDateTime.of(2026, 12, 16, 13, 21, 30));
+        assertTrue(hit.found(), hit.reason());
+        assertEquals("incident_20261216_132117", hit.sampleName());
+    }
+
+    @Test
     void matchesExpDirNameTimestampWithoutLabel(@TempDir Path root) throws IOException {
         makeSamples(root, "exp_20261214_230015_L3_cpu_product-service");
         SampleResolver resolver = new SampleResolver(root.toString());

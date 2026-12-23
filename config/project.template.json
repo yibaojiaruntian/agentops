@@ -83,6 +83,17 @@
     "maxConcurrentDiagnosis": 2,
     "dailyBudgetYuan": 5.0
   },
+  "capture": {
+    "enabled": false,
+    "sshTarget": "",
+    "remoteRoot": "/opt/cascade-fault-lab",
+    "localRoot": "",
+    "intervalSeconds": 5,
+    "preMarginSeconds": 30,
+    "postMarginSeconds": 30,
+    "maxLiveTailSeconds": 60,
+    "timeoutSeconds": 120
+  },
   "samples": {
     "evalRoots": [
       "D:/graduation thesis/server-data-1215",

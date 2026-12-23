@@ -29,15 +29,18 @@ public class AlertService {
     private final AlertMapper alertMapper;
     private final IncidentService incidentService;
     private final NotificationService notificationService;
+    private final RemoteCaptureService remoteCapture;
 
     public AlertService(IncidentMapper incidentMapper,
                         AlertMapper alertMapper,
                         IncidentService incidentService,
-                        NotificationService notificationService) {
+                        NotificationService notificationService,
+                        RemoteCaptureService remoteCapture) {
         this.incidentMapper = incidentMapper;
         this.alertMapper = alertMapper;
         this.incidentService = incidentService;
         this.notificationService = notificationService;
+        this.remoteCapture = remoteCapture;
     }
 
     /**
@@ -97,6 +100,20 @@ public class AlertService {
             } catch (Exception e) {
                 log.warn("通知记录写入失败: incidentId={}, error={}", incident.getId(),
                         e.getClass().getSimpleName());
+            }
+        }
+
+        // 新建事故的首条 firing 告警触发一次取证（合并/恢复不重复取证）；失败只记日志、不阻断入库
+        if (!merged && alert.getStatus() == AlertStatus.firing) {
+            final Long incidentId = incident.getId();
+            try {
+                remoteCapture.captureEventAsync(incident.getStartedAt(), result -> {
+                    if (result != null && !result.ok()) {
+                        log.warn("事故 {} 取证未完成: {}", incidentId, result.error());
+                    }
+                });
+            } catch (Exception e) {
+                log.warn("事故 {} 取证触发失败: {}", incidentId, e.getMessage());
             }
         }
 

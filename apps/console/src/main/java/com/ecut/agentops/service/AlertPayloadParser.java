@@ -107,7 +107,10 @@ public final class AlertPayloadParser {
         if (v == null || v.isBlank()) return null;
         String s = v.trim();
         try {
-            return java.time.OffsetDateTime.parse(s, RFC3339).toLocalDateTime();
+            // 带偏移的时间（Alertmanager 的 UTC startsAt 或 +08:00）必须按系统时区换算成本地时间，
+            // 直接 toLocalDateTime 会丢掉偏移，事故 started_at 与取证样本时间窗对不上
+            return java.time.OffsetDateTime.parse(s, RFC3339)
+                    .atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
         } catch (Exception ignored) {
             // 继续尝试其他格式
         }
