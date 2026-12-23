@@ -1,0 +1,2 @@
+﻿method,sample_id,category,n_trials,verdict,confidence,root_cause_service,fault_type,expected_service,expected_fault_type,service_hits,type_hits,both_hits,abstains,misdiagnosis_trials,evidence_count_avg,cost_yuan_total,duration_ms_total
+rule,exp_20261214_230015_L3_cpu_product-service,normal,1,likely,strong,product-service,cpu,product-service,cpu,1,1,1,0,0,1.0,0.0,381

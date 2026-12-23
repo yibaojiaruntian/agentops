@@ -1,0 +1,7 @@
+﻿method,sample_id,category,n_trials,verdict,confidence,root_cause_service,fault_type,expected_service,expected_fault_type,service_hits,type_hits,both_hits,abstains,misdiagnosis_trials,evidence_count_avg,cost_yuan_total,duration_ms_total
+agent,exp_20261214_230015_L3_cpu_product-service,normal,1,abstain,weak,,,product-service,cpu,0,0,0,1,0,0.0,0.006633,4211
+agent,exp_20261214_230554_L3_mem_order-service,normal,1,abstain,weak,,,order-service,memory,0,0,0,1,0,0.0,0.006486,4040
+agent,exp_20261214_230934_L3_net_delay_order-service,normal,1,abstain,weak,,,order-service,network,0,0,0,1,0,0.0,0.011634,3942
+agent,exp_20261214_231308_L3_net_loss_order-service,normal,1,abstain,weak,,,order-service,network,0,0,0,1,0,0.0,0.010312,3939
+agent,exp_20261214_231643_L4_mq_block_rabbitmq,mq_middleware,1,abstain,weak,,,rabbitmq,mq,0,0,0,1,0,0.0,0.004854,3386
+agent,exp_20261214_232053_L3_control_none,control,1,abstain,weak,,,,unknown,1,1,1,1,0,9.0,0.008856,7188

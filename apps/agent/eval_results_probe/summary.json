@@ -1,0 +1,57 @@
+{
+  "generatedAt": "2026-12-23T18:28:41",
+  "methodsRequested": [
+    "rule"
+  ],
+  "sampleCount": 1,
+  "excluded": [],
+  "budget": {
+    "needsModel": false,
+    "estimateYuan": 0,
+    "limitYuan": null,
+    "allowed": true,
+    "spentYuan": 0.0
+  },
+  "skipped": [],
+  "methods": {
+    "rule": {
+      "method": "rule",
+      "n_samples": 1,
+      "n_trials": 1,
+      "root_cause_service_hit_rate": 1.0,
+      "fault_type_hit_rate": 1.0,
+      "both_hit_rate": 1.0,
+      "root_cause_service_hits": 1,
+      "fault_type_hits": 1,
+      "both_hits": 1,
+      "sample_level_service_hit_rate": 1.0,
+      "sample_level_type_hit_rate": 1.0,
+      "sample_level_both_hit_rate": 1.0,
+      "fully_consistent_sample_rate": 1.0,
+      "core_consistent_sample_rate": 1.0,
+      "abstain_rate": 0.0,
+      "high_confidence_trials": 1,
+      "high_confidence_error_rate": 0.0,
+      "high_confidence_accuracy": 1.0,
+      "confidence_breakdown": {
+        "strong": {
+          "n": 1,
+          "service_hit_rate": 1.0,
+          "type_hit_rate": 1.0,
+          "both_hit_rate": 1.0
+        }
+      },
+      "correct_conclusion_count": 1,
+      "wrong_conclusion_count": 0,
+      "over_abstain_count": 0,
+      "proper_abstain_count": 0,
+      "misdiagnosis_rate": 0.0,
+      "over_abstain_rate": 0.0,
+      "evidence_count_avg": 1.0,
+      "cost_yuan_total": 0.0,
+      "cost_yuan_avg": 0.0,
+      "duration_ms_avg": 381.0,
+      "duration_ms_total": 381
+    }
+  }
+}

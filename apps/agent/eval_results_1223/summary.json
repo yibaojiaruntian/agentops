@@ -1,0 +1,149 @@
+{
+  "generatedAt": "2026-12-23T20:56:51",
+  "methodsRequested": [
+    "rule",
+    "llm",
+    "agent"
+  ],
+  "sampleCount": 6,
+  "excluded": [],
+  "budget": {
+    "needsModel": true,
+    "estimateYuan": 0.66,
+    "limitYuan": 1.0,
+    "allowed": true,
+    "spentYuan": 0.113643
+  },
+  "skipped": [],
+  "methods": {
+    "rule": {
+      "method": "rule",
+      "n_samples": 6,
+      "n_trials": 6,
+      "root_cause_service_hit_rate": 0.6667,
+      "fault_type_hit_rate": 0.6667,
+      "both_hit_rate": 0.6667,
+      "root_cause_service_hits": 4,
+      "fault_type_hits": 4,
+      "both_hits": 4,
+      "sample_level_service_hit_rate": 0.6667,
+      "sample_level_type_hit_rate": 0.6667,
+      "sample_level_both_hit_rate": 0.6667,
+      "fully_consistent_sample_rate": 1.0,
+      "core_consistent_sample_rate": 1.0,
+      "abstain_rate": 0.5,
+      "high_confidence_trials": 2,
+      "high_confidence_error_rate": 0.0,
+      "high_confidence_accuracy": 1.0,
+      "confidence_breakdown": {
+        "strong": {
+          "n": 2,
+          "service_hit_rate": 1.0,
+          "type_hit_rate": 1.0,
+          "both_hit_rate": 1.0
+        },
+        "weak": {
+          "n": 3,
+          "service_hit_rate": 0.3333,
+          "type_hit_rate": 0.3333,
+          "both_hit_rate": 0.3333
+        },
+        "moderate": {
+          "n": 1,
+          "service_hit_rate": 1.0,
+          "type_hit_rate": 1.0,
+          "both_hit_rate": 1.0
+        }
+      },
+      "correct_conclusion_count": 3,
+      "wrong_conclusion_count": 0,
+      "over_abstain_count": 2,
+      "proper_abstain_count": 1,
+      "misdiagnosis_rate": 0.0,
+      "over_abstain_rate": 0.3333,
+      "evidence_count_avg": 1.0,
+      "cost_yuan_total": 0.0,
+      "cost_yuan_avg": 0.0,
+      "duration_ms_avg": 152.8,
+      "duration_ms_total": 917
+    },
+    "llm": {
+      "method": "llm",
+      "n_samples": 6,
+      "n_trials": 6,
+      "root_cause_service_hit_rate": 0.3333,
+      "fault_type_hit_rate": 0.1667,
+      "both_hit_rate": 0.1667,
+      "root_cause_service_hits": 2,
+      "fault_type_hits": 1,
+      "both_hits": 1,
+      "sample_level_service_hit_rate": 0.3333,
+      "sample_level_type_hit_rate": 0.1667,
+      "sample_level_both_hit_rate": 0.1667,
+      "fully_consistent_sample_rate": 1.0,
+      "core_consistent_sample_rate": 1.0,
+      "abstain_rate": 0.0,
+      "high_confidence_trials": 0,
+      "high_confidence_error_rate": null,
+      "high_confidence_accuracy": null,
+      "confidence_breakdown": {
+        "moderate": {
+          "n": 6,
+          "service_hit_rate": 0.3333,
+          "type_hit_rate": 0.1667,
+          "both_hit_rate": 0.1667
+        }
+      },
+      "correct_conclusion_count": 1,
+      "wrong_conclusion_count": 5,
+      "over_abstain_count": 0,
+      "proper_abstain_count": 0,
+      "misdiagnosis_rate": 0.8333,
+      "over_abstain_rate": 0.0,
+      "evidence_count_avg": 7.17,
+      "cost_yuan_total": 0.064868,
+      "cost_yuan_avg": 0.010811,
+      "duration_ms_avg": 11198.8,
+      "duration_ms_total": 67193
+    },
+    "agent": {
+      "method": "agent",
+      "n_samples": 6,
+      "n_trials": 6,
+      "root_cause_service_hit_rate": 0.1667,
+      "fault_type_hit_rate": 0.1667,
+      "both_hit_rate": 0.1667,
+      "root_cause_service_hits": 1,
+      "fault_type_hits": 1,
+      "both_hits": 1,
+      "sample_level_service_hit_rate": 0.1667,
+      "sample_level_type_hit_rate": 0.1667,
+      "sample_level_both_hit_rate": 0.1667,
+      "fully_consistent_sample_rate": 1.0,
+      "core_consistent_sample_rate": 1.0,
+      "abstain_rate": 1.0,
+      "high_confidence_trials": 0,
+      "high_confidence_error_rate": null,
+      "high_confidence_accuracy": null,
+      "confidence_breakdown": {
+        "weak": {
+          "n": 6,
+          "service_hit_rate": 0.1667,
+          "type_hit_rate": 0.1667,
+          "both_hit_rate": 0.1667
+        }
+      },
+      "correct_conclusion_count": 0,
+      "wrong_conclusion_count": 0,
+      "over_abstain_count": 5,
+      "proper_abstain_count": 1,
+      "misdiagnosis_rate": 0.0,
+      "over_abstain_rate": 0.8333,
+      "evidence_count_avg": 1.5,
+      "cost_yuan_total": 0.048775,
+      "cost_yuan_avg": 0.008129,
+      "duration_ms_avg": 4451.0,
+      "duration_ms_total": 26706
+    }
+  }
+}

@@ -32,6 +32,11 @@ class OfflineSampleGateway:
                 data = self._get_trace(payload or {})
             elif tool_name == "get_deploy_history":
                 data = {"tool": tool_name, "source": SOURCE, "mock": True, "deployments": []}
+            elif tool_name == "query_alerts":
+                data = {"tool": tool_name, "source": SOURCE, "mock": True,
+                        "alerts": [], "note": "离线样本不含告警数据"}
+            elif tool_name == "get_topology":
+                data = self._get_topology(payload or {})
             else:
                 return "Error: 未知工具: " + str(tool_name)
             return json.dumps(data, ensure_ascii=False)
@@ -103,6 +108,44 @@ class OfflineSampleGateway:
             })
         return {"tool": "get_service_state", "source": SOURCE, "mock": False,
                 "serviceStates": states}
+
+    def _get_topology(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """从 traces.json 聚合服务依赖拓扑（与在线 TraceTopologyService 同口径：
+        节点=出现过的服务，边=父 span 服务 -> 子 span 服务）。离线样本没有外部拓扑源，
+        这里返回的是样本内实测调用关系，不是占位数据。"""
+        service = str(payload.get("service") or "").strip()
+        doc = json.loads((self.sample_dir / "traces.json").read_text(encoding="utf-8"))
+        span_counts: dict[str, int] = {}
+        edge_calls: dict[tuple[str, str], int] = {}
+
+        def walk(span: Any) -> None:
+            if not isinstance(span, dict):
+                return
+            svc = span.get("service")
+            if svc:
+                span_counts[svc] = span_counts.get(svc, 0) + 1
+            for child in span.get("children") or []:
+                if isinstance(child, dict):
+                    child_svc = child.get("service")
+                    if svc and child_svc and child_svc != svc:
+                        key = (svc, child_svc)
+                        edge_calls[key] = edge_calls.get(key, 0) + 1
+                    walk(child)
+
+        for t in (doc.get("traces") or {}).values():
+            for sp in t.get("spans") or []:
+                walk(sp)
+
+        nodes = [{"service": s, "kind": "service"} for s in sorted(span_counts)]
+        edges = [
+            {"from": a, "to": b, "kind": "trace", "callCount": n}
+            for (a, b), n in sorted(edge_calls.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        if service:
+            nodes = [n for n in nodes if n["service"] == service]
+            edges = [e for e in edges if e["from"] == service or e["to"] == service]
+        return {"tool": "get_topology", "source": SOURCE, "mock": False,
+                "topology": {"nodes": nodes, "edges": edges, "source": "trace"}}
 
     def _get_trace(self, payload: dict[str, Any]) -> dict[str, Any]:
         trace_id = str(payload.get("traceId") or "").strip()

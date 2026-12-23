@@ -142,6 +142,26 @@ def test_offline_gateway_reads_sample_files_and_marks_mock(tmp_path):
     assert gw.call("unknown_tool", {}).startswith("Error:")
 
 
+def test_offline_gateway_supports_alerts_and_topology(tmp_path):
+    """五工具里 query_alerts / get_topology 也必须有实现：缺一个就会让 Agent
+    白跑一轮（模型首轮常同时调这两个），所以必须与在线网关一样返回可解析结构。"""
+    d = make_sample(tmp_path)
+    gw = OfflineSampleGateway(d)
+
+    alerts = json.loads(gw.call("query_alerts", {"service": "product-service"}))
+    assert alerts["tool"] == "query_alerts" and alerts["mock"] is True
+    assert alerts["alerts"] == []
+
+    topo = json.loads(gw.call("get_topology", {}))
+    assert topo["tool"] == "get_topology" and topo["mock"] is False
+    nodes = topo["topology"]["nodes"]
+    assert {"service": "gateway-service", "kind": "service"} in nodes
+    # 样本 trace 只有一个 gateway span，没有子 span，因此没有依赖边
+    assert topo["topology"]["edges"] == []
+    # 样本目录名（含故障类型）不得出现在返回里
+    assert "exp_20261214" not in json.dumps(topo, ensure_ascii=False)
+
+
 def test_llm_single_and_agent_paths(tmp_path):
     d = make_sample(tmp_path)
     llm_client = FakeClient([{"content": CONCLUSION_JSON}])

@@ -1,0 +1,67 @@
+[
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230015_L3_cpu_product-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230015_L3_cpu_product-service",
+    "category": "normal",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 381,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "should_conclude": true,
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "type_match": true,
+          "both_match": true,
+          "correct": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 381
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 进程级 CPU avg=0.24（其余服务中位数 0.04，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "cost_yuan": 0.0,
+          "duration_ms": 381
+        }
+      ]
+    }
+  }
+]
