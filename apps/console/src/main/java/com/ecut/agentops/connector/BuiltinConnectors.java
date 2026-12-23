@@ -61,18 +61,13 @@ public class BuiltinConnectors {
                         Connector.STATUS_DISCONNECTED, DockerDeployHistoryConnectorAdapter.TYPE,
                         "通过只读 SSH docker inspect 获取容器镜像、创建/启动时间与重启事实",
                         "{}"),
-                new Definition("PagerDuty 告警", Connector.CATEGORY_INCIDENT, "PagerDuty",
-                        Connector.STATUS_MOCK, "pagerduty",
-                        "外部告警系统接入（v1 为 Mock，不对接真实账号）", "{}"),
-                new Definition("编排执行", Connector.CATEGORY_ORCHESTRATION, "Orchestrator",
-                        Connector.STATUS_MOCK, "orchestrator",
-                        "诊断任务编排与执行（v1 为 Mock）", "{}"),
                 new Definition("代码变更", Connector.CATEGORY_CODE, "GitHub",
                         Connector.STATUS_MOCK, "github",
-                        "仓库与配置变更历史（v1 为 Mock，不对接真实账号）", "{}"),
-                new Definition("通知渠道", Connector.CATEGORY_COMMUNICATION, "Feishu",
-                        Connector.STATUS_MOCK, "feishu",
-                        "飞书通知：配置自建应用凭证与群 chatId（FEISHU_APP_ID/FEISHU_APP_SECRET/FEISHU_CHAT_ID 或 notify.feishu.*）后向群聊推送卡片并 @ 负责人；未配置自建应用时可回退 notify.feishuWebhook；都未配置时通知记录为 mock", "{}")
+                        "仓库与配置变更历史（v1 为 Mock，不对接真实账号）", "{}")
+                // 已移除「PagerDuty 告警」与「编排执行」：两者均为无真实数据的 Mock，
+                // 且编排执行与本系统「诊断 Agent 只读、不做修复动作」的定位冲突。
+                // 已移除「通知渠道（Feishu）」连接器：飞书通知走 NotificationService 直连，
+                // 不经过连接器抽象；若日后需要多 IM（飞书/钉钉）扩展，再以独立通知网关实现。
         );
     }
 }

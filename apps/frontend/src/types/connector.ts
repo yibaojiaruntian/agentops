@@ -242,10 +242,7 @@ const MOCK_ADAPTER_TYPES = new Set([
   'trace',
   'service-state',
   'deploy-history',
-  'pagerduty',
-  'orchestrator',
-  'github',
-  'feishu'
+  'github'
 ])
 
 export function isKnownMockAdapter(adapterType: string | undefined | null): boolean {
@@ -275,9 +272,11 @@ export function connectorDomain(c: {
   const category = c.category || ''
   const caps = Array.isArray(c.capabilities) ? c.capabilities : []
 
-  if (category === 'Incident' || type === 'pagerduty') return 'incident'
-  if (category === 'Orchestration' || type === 'orchestrator') return 'orchestration'
-  if (category === 'Communication' || type === 'feishu') return 'notify'
+  // 告警/编排/通知三类已无内置连接器（PagerDuty、编排执行、飞书连接器已移除），
+  // 这里只保留按 category 兜底，防止历史数据或自定义实例落到错误域。
+  if (category === 'Incident') return 'incident'
+  if (category === 'Orchestration') return 'orchestration'
+  if (category === 'Communication') return 'notify'
   if (
     category === 'Code' ||
     caps.includes('deploy.history') ||

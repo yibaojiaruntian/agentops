@@ -88,7 +88,7 @@ class ConnectorConfigSchemasTest {
     @Test
     void adaptersWithoutSchemaReturnEmptyList() {
         assertTrue(ConnectorConfigSchemas.forAdapterType("log-trace").isEmpty());
-        assertTrue(ConnectorConfigSchemas.forAdapterType("pagerduty").isEmpty());
+        assertTrue(ConnectorConfigSchemas.forAdapterType("github").isEmpty());
         assertTrue(ConnectorConfigSchemas.forAdapterType(null).isEmpty());
         assertTrue(ConnectorConfigSchemas.forAdapterType("unknown").isEmpty());
     }

@@ -40,17 +40,26 @@ class ConnectorServiceTest {
         connectorService.syncBuiltins();
     }
 
+    /**
+     * 内置清单只覆盖有真实数据的类别。Incident（PagerDuty）、Orchestration（编排执行）、
+     * Communication（飞书通知）三类已移除：前者无真实数据，编排与本系统「只读诊断」定位冲突，
+     * 通知走 NotificationService 而非连接器抽象。这条断言把该决策变成结构约束，
+     * 避免后续误加回 Mock 占位。
+     */
     @Test
-    void builtinsCoverAllSixCategories() {
+    void builtinsCoverOnlyCategoriesWithRealSources() {
         connectorService.syncBuiltins();
         List<ConnectorService.ConnectorView> list = connectorService.list();
         assertFalse(list.isEmpty());
         assertTrue(list.stream().anyMatch(c -> "Monitoring".equals(c.getCategory())));
         assertTrue(list.stream().anyMatch(c -> "Log".equals(c.getCategory())));
-        assertTrue(list.stream().anyMatch(c -> "Incident".equals(c.getCategory())));
-        assertTrue(list.stream().anyMatch(c -> "Orchestration".equals(c.getCategory())));
         assertTrue(list.stream().anyMatch(c -> "Code".equals(c.getCategory())));
-        assertTrue(list.stream().anyMatch(c -> "Communication".equals(c.getCategory())));
+        assertFalse(list.stream().anyMatch(c -> "Incident".equals(c.getCategory())),
+                "告警类无真实源连接器，不应以内置占位出现");
+        assertFalse(list.stream().anyMatch(c -> "Orchestration".equals(c.getCategory())),
+                "编排执行与只读定位冲突，不应出现");
+        assertFalse(list.stream().anyMatch(c -> "Communication".equals(c.getCategory())),
+                "飞书通知走 NotificationService，不经连接器");
     }
 
     @Test
