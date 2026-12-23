@@ -70,19 +70,24 @@ class CapabilityContractProvenanceTest {
     }
 
     @Test
-    void skeletonAdaptersServeAlertsWithMockFlag() {
-        assertTrue(registry.findOne("alert-source") != null, "告警源骨架适配器已注册");
+    void alertsCapabilityIsRealAfterPromotion() {
+        // alerts.query 已由骨架转正为读本地 alert 表的真实适配器（Alertmanager Webhook 写入的数据）
+        ConnectorAdapter real = registry.findOne("alert-history");
+        assertNotNull(real, "告警历史真实适配器已注册");
+        assertFalse(real.mock(), "真实源不返回 mock");
+        assertTrue(real.priority() < 900, "真实适配器优先级高于骨架");
+        // 骨架保留作为兜底（无真实数据时仍可显式路由），但 auto 必须命中真实源
+        assertTrue(registry.findOne("alert-source") != null, "告警源骨架适配器保留作兜底");
         assertTrue(registry.findOne("alert-source").mock());
-        assertTrue(registry.findOne("alert-source").priority() >= 900, "骨架优先级低于真实适配器");
+        assertTrue(registry.findOne("alert-source").priority() >= 900);
 
         connectorService.syncBuiltins(2L);
         Query.QueryResult alerts = connectorService.query(Query.CAP_ALERTS,
                 Query.QueryRequest.of("product-service", null), 2L);
-        assertTrue(alerts.mock());
+        assertFalse(alerts.mock(), "auto 路由命中真实源 alert-history");
         assertNull(alerts.error());
-        assertEquals(1, alerts.alerts().size());
-        assertEquals("MockAlert", alerts.alerts().get(0).alertName());
-        assertEquals("product-service", alerts.alerts().get(0).service());
+        // 组织 2 无告警数据时返回空列表，不伪造占位告警
+        assertTrue(alerts.alerts().isEmpty(), "无告警数据时不伪造占位条目");
     }
 
     @Test
