@@ -1,6 +1,8 @@
 """上下文构建：事故 + 告警 + 工具观察 → 模型 messages；脱敏与标签隔离。"""
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 # 与旧 Agent context_builder.py 一致的泄漏词表（命中即拒绝发起模型调用）
@@ -24,6 +26,11 @@ INJECTION_LINE_MARKERS = ("注入故障", "注入 ", "intensity=", "fault=", "ta
 
 MAX_CONTEXT_CHARS = 12000
 
+# 与 Java 工具网关 agent.timeWindow.* 同一组默认值
+DEFAULT_PRE_MARGIN_SECONDS = 60
+DEFAULT_POST_MARGIN_SECONDS = 60
+DEFAULT_MAX_WINDOW_SECONDS = 600
+
 SYSTEM_PROMPT = (
     "你是一个智能运维诊断助手。你只能通过调用提供的工具获取观测数据，然后基于观测给出根因判断。"
     "不要猜测未观测到的事实；无法确定的项写入 not_obtained。\n"
@@ -43,6 +50,121 @@ SYSTEM_PROMPT = (
     "}\n"
     "证据不足以定论时 verdict 取 abstain，不要把猜测写成 likely。"
 )
+
+
+@dataclass(frozen=True)
+class EffectiveWindow:
+    """事故生效时间窗（与 Java 工具网关 resolveTimeWindow 同口径）。"""
+    start: datetime
+    end: datetime
+    requested_end: datetime
+    clamped: bool
+    clamp_reason: str | None
+
+
+def parse_time(value: Any) -> datetime | None:
+    """解析事故时间（ISO-8601，本地时间或带偏移）；缺失或非法返回 None。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed
+
+
+def resolve_effective_window(
+        incident: dict[str, Any], now: datetime,
+        pre_margin_seconds: int = DEFAULT_PRE_MARGIN_SECONDS,
+        post_margin_seconds: int = DEFAULT_POST_MARGIN_SECONDS,
+        max_window_seconds: int = DEFAULT_MAX_WINDOW_SECONDS) -> EffectiveWindow | None:
+    """计算事故生效时间窗；缺少有效开始时间返回 None。
+
+    公式与 Java 工具网关一致：
+    start = started_at - pre，anchor_end = resolved_at ?? now，
+    end = min(anchor_end, started_at + maxWindow) + post。
+    """
+    started_at = parse_time(incident.get("started_at"))
+    if started_at is None:
+        return None
+    resolved_at = parse_time(incident.get("resolved_at"))
+    anchor_end = resolved_at or now
+    start = started_at - timedelta(seconds=pre_margin_seconds)
+    requested_end = anchor_end + timedelta(seconds=post_margin_seconds)
+    max_end = started_at + timedelta(seconds=max_window_seconds)
+    clamped = anchor_end > max_end
+    end = max_end + timedelta(seconds=post_margin_seconds) if clamped else requested_end
+    return EffectiveWindow(start=start, end=end, requested_end=requested_end,
+                           clamped=clamped,
+                           clamp_reason="max_window" if clamped else None)
+
+
+def _format_time(value: datetime) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _format_offset(now: datetime) -> str:
+    offset = now.astimezone().utcoffset()
+    if offset is None:
+        return ""
+    total_minutes = int(offset.total_seconds() // 60)
+    sign = "+" if total_minutes >= 0 else "-"
+    hours, minutes = divmod(abs(total_minutes), 60)
+    return f"UTC{sign}{hours:02d}:{minutes:02d}"
+
+
+def render_time_context(
+        incident: dict[str, Any], now: datetime | None = None, *,
+        pre_margin_seconds: int = DEFAULT_PRE_MARGIN_SECONDS,
+        post_margin_seconds: int = DEFAULT_POST_MARGIN_SECONDS,
+        max_window_seconds: int = DEFAULT_MAX_WINDOW_SECONDS) -> str:
+    """渲染服务端当前时间、事故生效时间窗与时间参数约定（写入系统提示词）。"""
+    now = now or datetime.now()
+    offset_label = _format_offset(now)
+    now_label = _format_time(now) + (f"（{offset_label}）" if offset_label else "")
+    lines = [
+        "时间上下文（由服务端注入，权威；不要自行猜测或推算时间）：",
+        "- 当前时间（服务端本地）：" + now_label,
+    ]
+    window = resolve_effective_window(
+        incident, now, pre_margin_seconds, post_margin_seconds, max_window_seconds)
+    if window is None:
+        lines.append("- 事故开始时间：未提供或格式非法")
+        lines.append("- 事故生效时间窗：不可用（事故缺少有效开始时间；后端将使用默认时间窗）")
+    else:
+        started_at = parse_time(incident.get("started_at"))
+        resolved_at = parse_time(incident.get("resolved_at"))
+        lines.append("- 事故开始时间：" + _format_time(started_at))
+        if resolved_at is not None:
+            lines.append("- 事故结束时间：" + _format_time(resolved_at) + "（已解决）")
+        else:
+            lines.append("- 事故结束时间：未结束（以当前时间为结束锚点）")
+        lines.append("- 事故生效时间窗："
+                     + _format_time(window.start) + " ~ " + _format_time(window.end))
+        if window.clamped:
+            lines.append(
+                "- 时间窗说明：结束锚点晚于「开始时间 + " + str(max_window_seconds)
+                + " 秒」，生效结束时间已按 max_window 截断为「开始时间 + "
+                + str(max_window_seconds) + " 秒 + " + str(post_margin_seconds) + " 秒」。")
+        else:
+            lines.append(
+                "- 时间窗口径：开始 = 事故开始时间 - " + str(pre_margin_seconds)
+                + " 秒；结束 = 结束锚点 + " + str(post_margin_seconds)
+                + " 秒；结束锚点晚于「开始时间 + " + str(max_window_seconds)
+                + " 秒」时按 max_window 截断。")
+    lines.append(
+        "- 时间参数约定：调用 query_metrics、query_logs、get_trace 时不要传 start/end（留空），"
+        "后端会自动按事故生效时间窗注入；query_alerts 也无需传时间，后端同样按事故时间窗查询。"
+        "不要自行猜测当前时间或事故日期；只有需要查看该时间窗之外时段时才显式传 start/end，"
+        "且不得晚于当前时间 60 秒以上。")
+    return "\n".join(lines)
 
 
 def page_incident(incident: dict[str, Any]) -> str:
@@ -92,12 +214,19 @@ def render_alerts(alerts: list[dict[str, Any]]) -> str:
 
 def build_messages(
         incident: dict[str, Any],
-        alerts: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """拼出初始 messages：system 提示 + 用户上下文。"""
+        alerts: list[dict[str, Any]] | None = None, *,
+        now: datetime | None = None,
+        pre_margin_seconds: int = DEFAULT_PRE_MARGIN_SECONDS,
+        post_margin_seconds: int = DEFAULT_POST_MARGIN_SECONDS,
+        max_window_seconds: int = DEFAULT_MAX_WINDOW_SECONDS) -> list[dict[str, Any]]:
+    """拼出初始 messages：system 提示（含服务端时间上下文）+ 用户上下文。"""
+    time_context = render_time_context(
+        incident, now, pre_margin_seconds=pre_margin_seconds,
+        post_margin_seconds=post_margin_seconds, max_window_seconds=max_window_seconds)
     user = page_incident(incident) + "\n" + render_alerts(alerts or [])
     user += "\n请调用工具获取观测数据；证据足够后直接输出 JSON 结论（不要再调用工具）。"
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + time_context},
         {"role": "user", "content": user},
     ]
 

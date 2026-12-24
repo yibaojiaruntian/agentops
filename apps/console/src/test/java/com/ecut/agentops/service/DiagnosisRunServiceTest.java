@@ -191,6 +191,53 @@ class DiagnosisRunServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void payloadIncludesIncidentStartedAtAndResolvedAt() {
+        Incident inc = incident(9012L, IncidentStatus.NEW);
+        inc.setResolvedAt(LocalDateTime.of(2026, 12, 16, 13, 25, 7));
+        DiagnosisTask t = task(12L, 9012L, DiagnosisTaskStatus.PENDING);
+        Mockito.when(incidentService.require(9012L)).thenReturn(inc);
+        Mockito.when(incidentService.createTask(9012L, DiagnosisMethod.agent)).thenReturn(t);
+        Mockito.when(agentClient.buildPayload(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(), Mockito.any(), Mockito.any()))
+                .thenReturn(Map.of());
+        Mockito.when(agentClient.dispatch(Mockito.any()))
+                .thenReturn(new AgentClient.DispatchResult("tr-3", "QUEUED"));
+
+        service.submit(9012L, DiagnosisMethod.agent);
+
+        ArgumentCaptor<Map<String, Object>> incCaptor = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(agentClient).buildPayload(Mockito.any(), Mockito.any(), incCaptor.capture(),
+                Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(),
+                Mockito.any(), Mockito.any());
+        assertEquals("2026-12-16T13:21:17", incCaptor.getValue().get("started_at"));
+        assertEquals("2026-12-16T13:25:07", incCaptor.getValue().get("resolved_at"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void payloadIncludesNullResolvedAtForUnresolvedIncident() {
+        Incident inc = incident(9013L, IncidentStatus.NEW);
+        DiagnosisTask t = task(13L, 9013L, DiagnosisTaskStatus.PENDING);
+        Mockito.when(incidentService.require(9013L)).thenReturn(inc);
+        Mockito.when(incidentService.createTask(9013L, DiagnosisMethod.agent)).thenReturn(t);
+        Mockito.when(agentClient.buildPayload(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(), Mockito.any(), Mockito.any()))
+                .thenReturn(Map.of());
+        Mockito.when(agentClient.dispatch(Mockito.any()))
+                .thenReturn(new AgentClient.DispatchResult("tr-4", "QUEUED"));
+
+        service.submit(9013L, DiagnosisMethod.agent);
+
+        ArgumentCaptor<Map<String, Object>> incCaptor = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(agentClient).buildPayload(Mockito.any(), Mockito.any(), incCaptor.capture(),
+                Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(),
+                Mockito.any(), Mockito.any());
+        assertTrue(incCaptor.getValue().containsKey("resolved_at"));
+        assertNull(incCaptor.getValue().get("resolved_at"));
+    }
+
+    @Test
     void submitMarksFailedWhenPythonUnavailable() {
         Incident inc = incident(9003L, IncidentStatus.NEW);
         DiagnosisTask t = task(2L, 9003L, DiagnosisTaskStatus.PENDING);

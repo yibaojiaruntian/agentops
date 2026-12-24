@@ -157,8 +157,8 @@ def _call_gateway(tool_name: str, payload: dict[str, Any], summarize=None) -> st
     _params(
         service="服务名，如 product-service",
         metric="指标名，如 http_server_requests_seconds 或 process_cpu_usage",
-        start="开始时间 ISO（如 2026-12-16T13:20:00），可留空",
-        end="结束时间 ISO，可留空",
+        start="开始时间 ISO（如 2026-12-16T13:20:00）；建议留空，由后端按事故时间窗注入",
+        end="结束时间 ISO；建议留空，由后端按事故时间窗注入",
     ),
 )
 def query_metrics(service: str = "", metric: str = "", start: str = "", end: str = "") -> str:
@@ -173,8 +173,8 @@ def query_metrics(service: str = "", metric: str = "", start: str = "", end: str
     _params(
         service="服务名",
         keywords="关键字，多个用逗号分隔",
-        start="开始时间 ISO，可留空",
-        end="结束时间 ISO，可留空",
+        start="开始时间 ISO；建议留空，由后端按事故时间窗注入",
+        end="结束时间 ISO；建议留空，由后端按事故时间窗注入",
     ),
 )
 def query_logs(service: str = "", keywords: str = "", start: str = "", end: str = "") -> str:
@@ -275,7 +275,8 @@ def get_service_state(service: str = "") -> str:
     "按 traceId 或服务查询调用链条目（span 数、耗时、是否含错误）。"
     "经 Java 工具网关获取；优先按当前事故样本查询真实调用链。",
     _optional_params(traceId="trace 标识，可留空", service="服务名，可留空",
-                     start="开始时间 ISO，可留空", end="结束时间 ISO，可留空"),
+                     start="开始时间 ISO；建议留空，由后端按事故时间窗注入",
+                     end="结束时间 ISO；建议留空，由后端按事故时间窗注入"),
 )
 def get_trace(traceId: str = "", service: str = "", start: str = "", end: str = "") -> str:
     payload = {"traceId": traceId or None, "service": service or None,

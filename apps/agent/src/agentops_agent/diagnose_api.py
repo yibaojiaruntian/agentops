@@ -71,6 +71,15 @@ def _cfg_mapping(cfg) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def time_window_settings(cfg) -> dict[str, int]:
+    """读取 agent.timeWindow 配置（与 Java 工具网关同一组默认值）。"""
+    return {
+        "pre_margin_seconds": cfg.integer("agent.timeWindow.preMarginSeconds", 60),
+        "post_margin_seconds": cfg.integer("agent.timeWindow.postMarginSeconds", 60),
+        "max_window_seconds": cfg.integer("agent.timeWindow.maxWindowSeconds", 600),
+    }
+
+
 def _ensure_gateway(cfg_data: dict, incident_id: int | None = None) -> None:
     """为本次任务接入工具网关（工具 → Java 工具网关 → 连接器）。"""
     from agentops_agent.tools import ConsoleGateway, set_gateway
@@ -94,7 +103,8 @@ def _run_task(task_id: str, req: DiagnoseRequest) -> None:
             raise RuntimeError("LLM 未配置：缺少 apiKey / DEEPSEEK_API_KEY")
         if req.model:
             client.model = req.model
-        messages = context.build_messages(req.incident or {}, req.alerts or [])
+        messages = context.build_messages(
+            req.incident or {}, req.alerts or [], **time_window_settings(cfg))
         max_rounds = req.maxRounds
         if max_rounds is None:
             max_rounds = cfg.integer("agent.maxRounds", 5)

@@ -146,6 +146,7 @@ public class DiagnosisRunService {
         inc.put("service_name", incident.getServiceName());
         inc.put("severity", incident.getSeverity() == null ? null : incident.getSeverity().name());
         inc.put("started_at", incident.getStartedAt() == null ? null : incident.getStartedAt().toString());
+        inc.put("resolved_at", incident.getResolvedAt() == null ? null : incident.getResolvedAt().toString());
         inc.put("status", incident.getStatus() == null ? null : incident.getStatus().name());
 
         List<Map<String, Object>> alerts = new ArrayList<>();

@@ -504,6 +504,10 @@ Python POST /diagnose  (后台线程执行)
 
 上下文只由事故字段、原始告警与工具观察拼装；发起第一次模型调用前对**外部上下文**（不含我们自己的 system 提示词）做泄漏词自检（`label.json` / `root_cause_type` / 注入参数等），命中即拒绝发起模型调用。
 
+### 时间上下文
+
+系统提示词在 `SYSTEM_PROMPT` 之后追加服务端当前时间、事故开始/结束时间与事故生效时间窗（与工具网关同口径：`[started_at - preMargin, min(resolved_at 或当前时间, started_at + maxWindow) + postMargin]`，超 `maxWindow` 标 `max_window` 截断），并约定：调用 `query_metrics` / `query_logs` / `get_trace` 时把 `start/end` 留空（不传），由后端按事故时间窗注入；`query_alerts` 无需传时间；不要自行猜测当前时间或事故日期，需要窗口外时段时才显式传且不得晚于当前时间 60 秒以上。诊断负载的事故对象新增 `resolved_at`（未解决为 `null`）。
+
 ### 手动触发与观察
 
 ```powershell
@@ -623,6 +627,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`connector-onboarding-forms`（连接器配置 schema 表单、首次引导页与连接器空状态引导、多源路由切换界面，规格更新 `connector-registry` 并新增 `workspace-onboarding`）。
 已完成：`route-switch-preflight`（路由切换只读预检接口、当前/目标试查对比、前端预检弹窗与失败保持原路由，规格更新 `connector-registry`）。
 已完成：`diagnosis-input-contract`（事故时间窗注入与溯源/保留期、告警结构化与组织隔离、调用链从 Loki 重建、删除骨架 Mock 适配器与 `sampleDir`、Python 透传与账本，规格更新 7 项）。
+已完成：`agent-time-context`（系统提示词注入服务端当前时间与事故生效时间窗、时间参数留空约定、诊断负载补 `resolved_at`，规格更新 `agent-tool-loop` / `diagnosis-orchestration`）。
 当前 change：无。
 
 ## 认证与组织（organization-auth）
