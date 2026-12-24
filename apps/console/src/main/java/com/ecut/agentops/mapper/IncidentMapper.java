@@ -21,6 +21,12 @@ public interface IncidentMapper {
 
     List<Incident> selectByServiceName(@Param("serviceName") String serviceName, @Param("orgId") Long orgId);
 
+    /** 最近同指纹事故（不限状态与是否已恢复），仅用于 resolved 告警收口。 */
+    List<Incident> selectLatestByFingerprint(@Param("fingerprint") String fingerprint, @Param("orgId") Long orgId);
+
+    /** 最近同服务事故（不限状态与是否已恢复），仅用于 resolved 告警收口。 */
+    List<Incident> selectLatestByServiceName(@Param("serviceName") String serviceName, @Param("orgId") Long orgId);
+
     List<Incident> selectByConditions(@Param("status") IncidentStatus status,
                                       @Param("serviceName") String serviceName,
                                       @Param("orgId") Long orgId);

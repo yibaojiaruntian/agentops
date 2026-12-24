@@ -22,6 +22,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,9 +84,13 @@ class AlertIngestionServiceTest {
     }
 
     @Test
-    void resolvedAlertOnNewIncidentDoesNotNotify() {
-        alertService.ingest(resolved("HighCPU", "order-service"));
-        assertEquals(1, incidentMapper.count());
+    void resolvedAlertWithoutExistingIncidentIsIdempotentlyIgnored() {
+        Dto.AlertIngestView view = alertService.ingest(resolved("HighCPU", "order-service"));
+        assertNull(view.incidentId());
+        assertNull(view.incident());
+        assertEquals(0, view.alertCount());
+        assertEquals(0, incidentMapper.count());
+        assertEquals(0, alertMapper.count());
         assertEquals(0, notificationMapper.count());
     }
 
@@ -116,6 +121,7 @@ class AlertIngestionServiceTest {
 
         Incident incident = incidentMapper.selectById(firingView.incidentId());
         assertNotNull(incident.getResolvedAt());
+        assertEquals(IncidentStatus.NEW, incident.getStatus());
 
         // 同指纹的历史 firing 告警也一并标记恢复
         List<Alert> alerts = alertMapper.selectByIncidentId(firingView.incidentId());
@@ -124,11 +130,62 @@ class AlertIngestionServiceTest {
     }
 
     @Test
-    void singleResolvedAlertMarksIncidentResolved() {
-        Dto.AlertIngestView view = alertService.ingest(resolved("HighCPU", "order-service"));
+    void resolvedAlertKeepsInvestigatingStatusAndAllowsCompletion() {
+        Dto.AlertIngestView view = alertService.ingest(firing("HighCPU", "order-service"));
+        incidentService.transit(view.incidentId(), IncidentStatus.INVESTIGATING);
+
+        alertService.ingest(resolved("HighCPU", "order-service"));
+
         Incident incident = incidentMapper.selectById(view.incidentId());
+        assertEquals(IncidentStatus.INVESTIGATING, incident.getStatus());
         assertNotNull(incident.getResolvedAt());
-        assertEquals(1, alertMapper.countByIncidentId(view.incidentId()));
+        Incident completed = incidentService.transit(view.incidentId(), IncidentStatus.COMPLETED);
+        assertEquals(IncidentStatus.COMPLETED, completed.getStatus());
+    }
+
+    @Test
+    void resolvedAlertForMergedAlertAttachesToCompletedIncident() {
+        Dto.AlertIngestView first = alertService.ingest(firing("HighCPU", "order-service"));
+        alertService.ingest(firing("HighMemory", "order-service"));
+        incidentService.transit(first.incidentId(), IncidentStatus.INVESTIGATING);
+        incidentService.transit(first.incidentId(), IncidentStatus.COMPLETED);
+
+        Dto.AlertIngestView resolvedView = alertService.ingest(resolved("HighMemory", "order-service"));
+
+        assertEquals(first.incidentId(), resolvedView.incidentId());
+        assertEquals(1, incidentMapper.count());
+        Incident incident = incidentMapper.selectById(first.incidentId());
+        assertEquals(IncidentStatus.COMPLETED, incident.getStatus());
+        List<Alert> alerts = alertMapper.selectByIncidentId(first.incidentId());
+        assertEquals(3, alerts.size());
+        long resolvedCount = alerts.stream().filter(a -> a.getStatus() == AlertStatus.resolved).count();
+        assertEquals(2, resolvedCount);
+    }
+
+    @Test
+    void resolvedAlertForOriginalFingerprintAttachesToCompletedIncident() {
+        Dto.AlertIngestView first = alertService.ingest(firing("HighCPU", "order-service"));
+        incidentService.transit(first.incidentId(), IncidentStatus.INVESTIGATING);
+        incidentService.transit(first.incidentId(), IncidentStatus.COMPLETED);
+
+        Dto.AlertIngestView resolvedView = alertService.ingest(resolved("HighCPU", "order-service"));
+
+        assertEquals(first.incidentId(), resolvedView.incidentId());
+        assertEquals(1, incidentMapper.count());
+        assertEquals(2, alertMapper.countByIncidentId(first.incidentId()));
+    }
+
+    @Test
+    void resolvedAlertWithNoMatchingHistoricalAlertIsIgnored() {
+        Dto.AlertIngestView first = alertService.ingest(firing("HighCPU", "order-service"));
+        incidentService.transit(first.incidentId(), IncidentStatus.INVESTIGATING);
+        incidentService.transit(first.incidentId(), IncidentStatus.COMPLETED);
+
+        Dto.AlertIngestView resolvedView = alertService.ingest(resolved("HighMemory", "order-service"));
+
+        assertNull(resolvedView.incidentId());
+        assertEquals(1, incidentMapper.count());
+        assertEquals(1, alertMapper.countByIncidentId(first.incidentId()));
     }
 
     @Test

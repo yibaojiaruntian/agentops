@@ -93,8 +93,12 @@ class AlertServiceCaptureTriggerTest {
 
     @Test
     void resolvedAlertDoesNotTriggerCapture() {
-        alertService.ingest(alert("resolved"));
+        Dto.AlertIngestView view = alertService.ingest(alert("resolved"));
+        assertEquals(null, view.incidentId());
         verify(remoteCapture, never()).captureEventAsync(any(), any());
+        verify(incidentService, never()).createOrReuse(anyLong(), anyString(), any(), any(), any(),
+                anyString(), any(), anyString(), any());
+        verify(alertMapper, never()).insert(any());
     }
 
     @Test

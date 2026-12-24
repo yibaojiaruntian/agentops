@@ -6,7 +6,6 @@ import com.ecut.agentops.model.Alert;
 import com.ecut.agentops.model.AlertStatus;
 import com.ecut.agentops.model.Incident;
 import com.ecut.agentops.model.IncidentSource;
-import com.ecut.agentops.model.IncidentStatus;
 import com.ecut.agentops.model.Severity;
 import com.ecut.agentops.web.dto.Dto;
 import org.slf4j.Logger;
@@ -47,7 +46,8 @@ public class AlertService {
      * 接入一条归一化告警。
      * 1) 同指纹存在活动事故 → 并入该事故；
      * 2) 否则同服务存在活动事故 → 并入该事故（同服务多指标合并）；
-     * 3) 否则新建事故。
+     * 3) resolved 告警再按最近同指纹/最近同服务（需含同指纹 firing 告警）收口到已有事故，仍找不到则幂等忽略；
+     * 4) firing 告警找不到活动事故时新建事故。
      * 告警始终作为独立记录追加。
      */
     @Transactional
@@ -56,6 +56,7 @@ public class AlertService {
                 normalized.serviceName());
 
         Long orgId = com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID;
+        AlertStatus alertStatus = AlertStatus.parse(normalized.status());
         List<Incident> sameFingerprint = incidentMapper.selectByFingerprint(fingerprint, orgId);
         Incident incident = sameFingerprint.isEmpty() ? null : sameFingerprint.get(0);
         boolean merged = true;
@@ -64,6 +65,15 @@ public class AlertService {
             if (!sameService.isEmpty()) {
                 incident = sameService.get(0);
             }
+        }
+        if (incident == null && alertStatus == AlertStatus.resolved) {
+            incident = findResolvedTarget(fingerprint, normalized.serviceName(), orgId);
+        }
+        if (incident == null && alertStatus == AlertStatus.resolved) {
+            // 孤立的 resolved 告警：不新建幽灵事故、不落库，幂等受理
+            log.info("忽略无关联事故的恢复告警: source={}, alertName={}, service={}",
+                    normalized.source(), normalized.alertName(), normalized.serviceName());
+            return new Dto.AlertIngestView(null, null, 0, false);
         }
         if (incident == null) {
             merged = false;
@@ -85,7 +95,7 @@ public class AlertService {
         alert.setSource(normalized.source());
         alert.setAlertName(normalized.alertName());
         alert.setRawPayload(normalized.rawJson());
-        alert.setStatus(AlertStatus.parse(normalized.status()));
+        alert.setStatus(alertStatus);
         alert.setReceivedAt(now);
         alert.setFingerprint(fingerprint);
         if (alert.getStatus() == AlertStatus.resolved) {
@@ -136,7 +146,7 @@ public class AlertService {
         }
     }
 
-    /** 告警恢复：该事故下全部告警均已恢复时，标记事故已恢复。 */
+    /** 告警恢复：该事故下全部告警均已恢复时，只写恢复时间，不改变诊断状态。 */
     private void handleResolved(Incident incident) {
         List<Alert> alerts = alertMapper.selectByIncidentId(incident.getId());
         boolean allResolved = alerts.stream().allMatch(a -> a.getStatus() == AlertStatus.resolved);
@@ -144,12 +154,25 @@ public class AlertService {
             LocalDateTime now = LocalDateTime.now();
             incidentMapper.updateStatus(incident.getId(), incident.getStatus(), now, now);
             incident.setResolvedAt(now);
-            if (incident.getStatus() == IncidentStatus.NEW || incident.getStatus() == IncidentStatus.TRIAGED
-                    || incident.getStatus() == IncidentStatus.INVESTIGATING) {
-                incidentMapper.updateStatus(incident.getId(), IncidentStatus.COMPLETED, now, now);
-                incident.setStatus(IncidentStatus.COMPLETED);
-            }
         }
+    }
+
+    /** resolved 告警收口目标：最近同指纹事故，或最近同服务且含同指纹 firing 告警的事故。 */
+    private Incident findResolvedTarget(String fingerprint, String serviceName, Long orgId) {
+        List<Incident> byFingerprint = incidentMapper.selectLatestByFingerprint(fingerprint, orgId);
+        if (!byFingerprint.isEmpty() && hasFiringAlert(byFingerprint.get(0).getId(), fingerprint)) {
+            return byFingerprint.get(0);
+        }
+        List<Incident> byService = incidentMapper.selectLatestByServiceName(serviceName, orgId);
+        if (!byService.isEmpty() && hasFiringAlert(byService.get(0).getId(), fingerprint)) {
+            return byService.get(0);
+        }
+        return null;
+    }
+
+    private boolean hasFiringAlert(Long incidentId, String fingerprint) {
+        return alertMapper.selectByIncidentId(incidentId).stream()
+                .anyMatch(a -> a.getStatus() == AlertStatus.firing && fingerprint.equals(a.getFingerprint()));
     }
 
     @Transactional(readOnly = true)

@@ -70,6 +70,18 @@
     ORDER BY id DESC
   </select>
 
+  <select id="selectLatestByFingerprint" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    WHERE fingerprint = #{fingerprint} AND org_id = #{orgId}
+    ORDER BY id DESC LIMIT 1
+  </select>
+
+  <select id="selectLatestByServiceName" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    WHERE service_name = #{serviceName} AND org_id = #{orgId}
+    ORDER BY id DESC LIMIT 1
+  </select>
+
   <select id="selectByConditions" resultMap="IncidentMap">
     SELECT <include refid="columns"/> FROM incident
     <where>
