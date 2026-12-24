@@ -71,14 +71,31 @@ def _summarize_series(s: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _series_magnitude(item: dict[str, Any]) -> float:
+    """序列的数值幅度：|min| 与 |max| 的较大者（供摘要排序）。"""
+    try:
+        return max(abs(float(item.get("min") or 0)), abs(float(item.get("max") or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _summarize_metrics(data: dict[str, Any]) -> dict[str, Any]:
     series = data.get("series") or []
+    summarized = [_summarize_series(s) for s in series if isinstance(s, dict)]
+    # 优先保留数值幅度大的序列；全零序列排在最后；同幅度保持原始顺序
+    ranked = sorted(
+        enumerate(summarized),
+        key=lambda pair: (0 if _series_magnitude(pair[1]) > 0 else 1,
+                          -_series_magnitude(pair[1]), pair[0]),
+    )
+    selected = [item for _, item in ranked[:5]]
     out: dict[str, Any] = {
         "tool": data.get("tool"),
         "source": data.get("source"),
         "mock": data.get("mock"),
         "seriesCount": len(series),
-        "series": [_summarize_series(s) for s in series[:5] if isinstance(s, dict)],
+        "omittedSeriesCount": max(0, len(series) - len(selected)),
+        "series": selected,
     }
     if data.get("error"):
         out["error"] = data["error"]

@@ -112,6 +112,56 @@ def test_deploy_observation_is_compact(monkeypatch):
     assert len(data['deployments'][0]['summary']) == 300
 
 
+def test_metrics_summary_keeps_high_signature_series(monkeypatch):
+    recorded = []
+    series = []
+    for i in range(5):
+        series.append({'metric': 'http_server_requests_seconds',
+                       'labels': {'status': '404', 'quantile': '0.95', 'slot': i},
+                       'points': [{'timestampEpochSecond': 1, 'value': 0.0},
+                                  {'timestampEpochSecond': 2, 'value': 0.0}]})
+    for i in range(8):
+        series.append({'metric': 'http_server_requests_seconds',
+                       'labels': {'status': '200', 'slot': i},
+                       'points': [{'timestampEpochSecond': 1, 'value': 0.001},
+                                  {'timestampEpochSecond': 2, 'value': 0.002}]})
+    series.append({'metric': 'http_server_requests_seconds',
+                   'labels': {'status': '200', 'uri': '/api/product/1', 'quantile': '0.95'},
+                   'points': [{'timestampEpochSecond': 1, 'value': 0.4},
+                              {'timestampEpochSecond': 2, 'value': 0.407}]})
+    series.append({'metric': 'http_server_requests_seconds',
+                   'labels': {'status': '500', 'slot': 'x'},
+                   'points': [{'timestampEpochSecond': 1, 'value': 0.0},
+                              {'timestampEpochSecond': 2, 'value': 0.0}]})
+    _use_gateway(monkeypatch, {'tool': 'query_metrics', 'mock': False,
+                              'source': 'prometheus', 'series': series}, recorded)
+    import json
+
+    out = query_metrics('gateway-service', 'http_server_requests_seconds')
+    data = json.loads(out)
+    assert data['seriesCount'] == 15
+    assert data['omittedSeriesCount'] == 10
+    assert len(data['series']) == 5
+    assert data['series'][0]['labels']['uri'] == '/api/product/1'
+    assert data['series'][0]['max'] == 0.407
+
+
+def test_metrics_summary_all_zero_series_keep_order_and_limit(monkeypatch):
+    recorded = []
+    series = [{'metric': 'http_server_requests_seconds',
+               'labels': {'slot': i},
+               'points': [{'timestampEpochSecond': 1, 'value': 0.0},
+                          {'timestampEpochSecond': 2, 'value': 0.0}]} for i in range(8)]
+    _use_gateway(monkeypatch, {'tool': 'query_metrics', 'mock': False,
+                              'source': 'prometheus', 'series': series}, recorded)
+    import json
+
+    data = json.loads(query_metrics('gateway-service', 'http_server_requests_seconds'))
+    assert len(data['series']) == 5
+    assert data['omittedSeriesCount'] == 3
+    assert [s['labels']['slot'] for s in data['series']] == [0, 1, 2, 3, 4]
+
+
 def test_gateway_error_is_preserved_in_summary(monkeypatch):
     import json
 

@@ -628,7 +628,17 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`route-switch-preflight`（路由切换只读预检接口、当前/目标试查对比、前端预检弹窗与失败保持原路由，规格更新 `connector-registry`）。
 已完成：`diagnosis-input-contract`（事故时间窗注入与溯源/保留期、告警结构化与组织隔离、调用链从 Loki 重建、删除骨架 Mock 适配器与 `sampleDir`、Python 透传与账本，规格更新 7 项）。
 已完成：`agent-time-context`（系统提示词注入服务端当前时间与事故生效时间窗、时间参数留空约定、诊断负载补 `resolved_at`，规格更新 `agent-tool-loop` / `diagnosis-orchestration`）。
+已完成：`alert-resolve-semantics`（告警恢复只写 `resolved_at` 不改诊断状态、resolved 告警不新建幽灵事故并收口到已有事故，规格更新 `alert-ingestion` / `incident-lifecycle`）。
+已完成：`agent-metric-summary`（指标查询摘要按序列幅度降序稳定保留前 5 条并返回 `omittedSeriesCount`，避免全零序列截断高延迟序列，规格更新 `agent-tool-loop`）。
 当前 change：无。
+
+## 真实故障注入 E2E（2026-12-24）
+
+- 在服务器对 `gateway-service` 注入 400ms 网络延迟（`EXP-20261224-191505-net_delay`），L2 压测 120s；本地 Prometheus 规则 `ServiceP95LatencyHigh` / `ServiceAvgLatencyHigh` firing → Alertmanager webhook 建事故 9017/9018 → 自动取证 `incident_20261224_191507` → 诊断。
+- 告警恢复后事故 9018 保持 `NEW` 并记录恢复时间（不再被置为 `COMPLETED`）；已终态事故 9017 收到 resolved 收口到原事故，事故总数不变（无幽灵事故）。
+- 真实诊断（deepseek-flash）：事故 9018 / 报告 9209，`likely` / `moderate`，根因 `gateway-service` / `network`，费用 0.022203 元，耗时 22.0s，13 步 / 23 条证据；首次事故 9017 因指标摘要截断弃权（0.020204 元，见 `agent-metric-summary`），两次合计 0.042407 元。
+- 页面与截图留证：`D:/graduation thesis/e2e_evidence_20261224/`（概览、诊断结论、步骤时间线 + README）。
+- 已知问题（未修）：同一服务多条规则同时触发时，并发 webhook 可能各建一条同源事故（本轮 9017/9018）；后续改为按服务/时间窗合并或加唯一约束。
 
 ## 认证与组织（organization-auth）
 
