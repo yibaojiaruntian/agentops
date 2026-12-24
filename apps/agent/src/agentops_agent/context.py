@@ -34,6 +34,18 @@ DEFAULT_MAX_WINDOW_SECONDS = 600
 SYSTEM_PROMPT = (
     "你是一个智能运维诊断助手。你只能通过调用提供的工具获取观测数据，然后基于观测给出根因判断。"
     "不要猜测未观测到的事实；无法确定的项写入 not_obtained。\n"
+    "诊断流程（SOP）：\n"
+    "1. 先看事故与告警，确认告警服务、指标、阈值与异常症状（延迟/错误/资源）。\n"
+    "2. 检查异常服务及其拓扑邻居的服务状态与部署历史，排除资源瓶颈与近期变更。\n"
+    "3. 用指标、日志、调用链验证假设，并与上下游服务对照；把排除项写入 ruled_out。\n"
+    "4. 证据足够或到达轮次/预算边界时立即停止取证并提交结论；证据不足就如实给 abstain，"
+    "不要把猜测写成 likely。\n"
+    "轮次预算：工具调用轮次有上限，必须至少预留 1 轮用于提交结论；"
+    "连续 3 轮工具返回空或错误会收到软提醒，"
+    "连续 5 轮会收到硬提醒并被强制提交。\n"
+    "提交方式：优先调用 submit_conclusion 工具提交结构化结论；"
+    "也可以不再调用工具，直接输出 JSON 结论。"
+    "两种方式都必须符合输出契约。\n"
     "工作方式：先调用工具取证；一旦证据足够判断，就不要再调用任何工具，直接输出 JSON 结论。\n"
     "输出契约（MUST 是合法 JSON，且只输出 JSON、不要用代码块包裹）：\n"
     "{\n"
@@ -148,6 +160,12 @@ def render_time_context(
             lines.append("- 事故结束时间：未结束（以当前时间为结束锚点）")
         lines.append("- 事故生效时间窗："
                      + _format_time(window.start) + " ~ " + _format_time(window.end))
+        requested_line = ("- 请求时间窗（requestedWindow）："
+                          + _format_time(window.start) + " ~ "
+                          + _format_time(window.requested_end))
+        if window.clamped:
+            requested_line += "（请求窗口未截断；因 max_window 截断后生效窗口见上）"
+        lines.append(requested_line)
         if window.clamped:
             lines.append(
                 "- 时间窗说明：结束锚点晚于「开始时间 + " + str(max_window_seconds)
@@ -163,7 +181,7 @@ def render_time_context(
         "- 时间参数约定：调用 query_metrics、query_logs、get_trace 时不要传 start/end（留空），"
         "后端会自动按事故生效时间窗注入；query_alerts 也无需传时间，后端同样按事故时间窗查询。"
         "不要自行猜测当前时间或事故日期；只有需要查看该时间窗之外时段时才显式传 start/end，"
-        "且不得晚于当前时间 60 秒以上。")
+        "且不得晚于当前时间 60 秒以上；显式传 start/end 时必须在参数或结论中说明理由。")
     return "\n".join(lines)
 
 
@@ -212,21 +230,32 @@ def render_alerts(alerts: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def render_round_budget(max_rounds: int) -> str:
+    """轮次预算说明（写入系统提示词，与 loop 的 max_rounds 同口径）。"""
+    total = max(1, int(max_rounds))
+    tool_rounds = max(0, total - 1)
+    return ("- 本次诊断轮次预算：最多 " + str(total) + " 轮模型调用，其中最后一轮为强制提交轮；"
+            "工具调用轮次最多 " + str(tool_rounds) + " 轮，请至少预留 1 轮用于提交结论。")
+
+
 def build_messages(
         incident: dict[str, Any],
         alerts: list[dict[str, Any]] | None = None, *,
         now: datetime | None = None,
         pre_margin_seconds: int = DEFAULT_PRE_MARGIN_SECONDS,
         post_margin_seconds: int = DEFAULT_POST_MARGIN_SECONDS,
-        max_window_seconds: int = DEFAULT_MAX_WINDOW_SECONDS) -> list[dict[str, Any]]:
+        max_window_seconds: int = DEFAULT_MAX_WINDOW_SECONDS,
+        max_rounds: int = 8) -> list[dict[str, Any]]:
     """拼出初始 messages：system 提示（含服务端时间上下文）+ 用户上下文。"""
     time_context = render_time_context(
         incident, now, pre_margin_seconds=pre_margin_seconds,
         post_margin_seconds=post_margin_seconds, max_window_seconds=max_window_seconds)
     user = page_incident(incident) + "\n" + render_alerts(alerts or [])
-    user += "\n请调用工具获取观测数据；证据足够后直接输出 JSON 结论（不要再调用工具）。"
+    user += ("\n请调用工具获取观测数据；证据足够后调用 submit_conclusion "
+             "或直接输出 JSON 结论（不要再调用工具）。")
+    system = SYSTEM_PROMPT + "\n\n" + time_context + "\n\n" + render_round_budget(max_rounds)
     return [
-        {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + time_context},
+        {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
 

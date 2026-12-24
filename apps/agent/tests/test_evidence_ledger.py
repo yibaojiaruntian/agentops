@@ -123,6 +123,21 @@ def test_merge_model_evidence():
     assert len(ledger.evidence) >= 3
 
 
+def test_salvage_keeps_evidence_ruled_out_and_not_obtained():
+    ledger = Ledger()
+    ledger.record(1, 'query_metrics', {'service': 'gateway-service'},
+                  json.dumps({'series': [{'metric': 'p95_ms'}]}), supports='support')
+    ledger.record(2, 'query_logs', {}, 'no errors', supports='rule_out')
+    ledger.record(3, 'get_trace', {}, json.dumps({
+        'notObtained': True, 'notObtainedReason': 'retention_exceeded'}), supports='support')
+    salvaged = ledger.salvage()
+    assert len(salvaged['evidence']) == 3
+    assert salvaged['evidence'][0]['source'] == 'tool:query_metrics'
+    assert len(salvaged['ruled_out']) == 1
+    assert salvaged['not_obtained']
+    assert 'retention_exceeded' in salvaged['not_obtained'][0]
+
+
 def test_ledger_serializes():
     ledger = Ledger()
     ledger.record(1, 'query_metrics', {'service': 'x'}, 'obs')

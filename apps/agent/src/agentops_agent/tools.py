@@ -29,6 +29,10 @@ class ConsoleGateway:
             )
         except Exception as e:  # noqa: BLE001 —— 工具层必须兜住网络异常
             return "Error: 工具网关不可达: " + type(e).__name__ + ": " + str(e)
+        if resp.status_code == 400:
+            return ("Error: 工具网关返回 400: " + resp.text[:300]
+                    + "；请检查参数，时间参数 start/end 请留空由后端按事故时间窗注入，"
+                    "不要自行猜测或传入非法/未来时间。")
         if resp.status_code != 200:
             return "Error: 工具网关返回 " + str(resp.status_code) + ": " + resp.text[:300]
         try:
@@ -324,6 +328,11 @@ def _summarize_alerts(data: dict[str, Any]) -> dict[str, Any]:
             "severity": a.get("severity"),
             "status": a.get("status"),
             "startsAt": a.get("startsAt"),
+            "endsAt": a.get("endsAt"),
+            "metric": a.get("metric"),
+            "value": a.get("value"),
+            "threshold": a.get("threshold"),
+            "scale": a.get("scale"),
             "summary": str(a.get("summary") or "")[:300],
         })
     out: dict[str, Any] = {
@@ -371,6 +380,56 @@ def _summarize_topology(data: dict[str, Any]) -> dict[str, Any]:
 def query_alerts(service: str = "") -> str:
     payload = {"service": service or None}
     return _call_gateway("query_alerts", payload, summarize=_summarize_alerts)
+
+
+_SUBMIT_CONCLUSION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["likely", "possible", "unlikely", "abstain"],
+                    "description": "结论强度"},
+        "confidence": {"type": "string", "enum": ["strong", "moderate", "weak"],
+                       "description": "置信度"},
+        "root_cause_service": {"type": ["string", "null"], "description": "根因服务名或 null"},
+        "fault_type": {"type": ["string", "null"],
+                       "enum": ["cpu", "memory", "network", "mq", "slow_sql", "disk",
+                                "exception", None],
+                       "description": "故障类型或 null"},
+        "evidence": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string"},
+                    "locator": {"type": "string"},
+                    "observation": {"type": "string"},
+                    "supports": {"type": "string"},
+                },
+                "required": ["source", "locator", "observation"],
+            },
+        },
+        "ruled_out": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"item": {"type": "string"}, "basis": {"type": "string"}},
+            },
+        },
+        "not_obtained": {"type": "array", "items": {"type": "string"}},
+        "explanation": {"type": "string", "description": "推理说明"},
+        "next_steps": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["verdict", "confidence", "explanation"],
+}
+
+
+@tool(
+    "submit_conclusion",
+    "提交最终诊断结论（终端工具）。调用后本轮工具循环结束；参数必须符合输出契约。",
+    _SUBMIT_CONCLUSION_SCHEMA,
+)
+def submit_conclusion(**kwargs: Any) -> str:
+    # 正常路径由 loop 拦截并校验；保留可执行实现以便注册表自检。
+    return json.dumps({"submitted": True, "tool": "submit_conclusion"}, ensure_ascii=False)
 
 
 @tool(

@@ -103,11 +103,12 @@ def _run_task(task_id: str, req: DiagnoseRequest) -> None:
             raise RuntimeError("LLM 未配置：缺少 apiKey / DEEPSEEK_API_KEY")
         if req.model:
             client.model = req.model
-        messages = context.build_messages(
-            req.incident or {}, req.alerts or [], **time_window_settings(cfg))
         max_rounds = req.maxRounds
         if max_rounds is None:
-            max_rounds = cfg.integer("agent.maxRounds", 5)
+            max_rounds = cfg.integer("agent.maxRounds", 8)
+        messages = context.build_messages(
+            req.incident or {}, req.alerts or [], **time_window_settings(cfg),
+            max_rounds=max_rounds)
         max_budget = req.maxBudgetYuan if req.maxBudgetYuan is not None else float(
             cfg.text("llm.maxBudgetYuanPerRun", "0.08") or 0.08)
         result = loop.run_loop(client, messages, (req.incident or {}).get("service_name", ""),

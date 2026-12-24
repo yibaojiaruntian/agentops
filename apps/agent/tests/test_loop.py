@@ -47,9 +47,13 @@ class FakeClient:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = 0
+        self.tools_passed = []
+        self.last_messages = []
 
     def chat(self, messages, tools=None, temperature=0.0, max_tokens=2000):
         self.calls += 1
+        self.tools_passed.append(tools)
+        self.last_messages.append(messages[-1].get('content') if messages else '')
         return self.responses[min(self.calls, len(self.responses)) - 1]
 
 
@@ -130,3 +134,61 @@ def test_cost_accumulates_from_usage():
     result = _run(FakeClient([_final(FINAL_JSON)]))
     assert result['cost'] > 0
     assert result['model'] == 'fake'
+
+
+def _submit_round(args):
+    call = _ToolCall('s1', 'submit_conclusion', json.dumps(args))
+    msg = _Msg(content=None, tool_calls=[call])
+    return {'message': msg, 'usage': _usage(), 'model_reported': 'fake'}
+
+
+def test_submit_conclusion_valid_finishes():
+    args = {
+        'verdict': 'likely', 'confidence': 'moderate',
+        'root_cause_service': 'gateway-service', 'fault_type': 'network',
+        'evidence': [{'source': 'prometheus', 'locator': 'p95', 'observation': '822ms'}],
+        'ruled_out': [], 'not_obtained': [], 'explanation': '网络延迟', 'next_steps': [],
+    }
+    client = FakeClient([_submit_round(args), _final(FINAL_JSON)])
+    result = _run(client)
+    assert result['report']['verdict'] == 'likely'
+    assert result['report']['root_cause_service'] == 'gateway-service'
+    assert client.calls == 1
+
+
+def test_submit_conclusion_invalid_retries_then_falls_back():
+    bad = {'confidence': 'moderate', 'explanation': '缺 verdict'}
+    client = FakeClient([_submit_round(bad)] * 5)
+    result = _run(client)
+    assert result['report']['verdict'] == 'abstain'
+    assert '校验' in result['report']['explanation']
+    assert client.calls == 3
+
+
+def test_last_round_forces_no_tools():
+    client = FakeClient([_tool_round(), _final(FINAL_JSON)])
+    result = _run(client, max_rounds=2)
+    assert result['report']['verdict'] == 'likely'
+    assert client.tools_passed[0] is not None
+    assert client.tools_passed[-1] is None
+
+
+def test_consecutive_empty_or_error_soft_and_hard_reminders():
+    client = FakeClient([_tool_round()] * 5 + [_final(FINAL_JSON)])
+    result = _run(client, max_rounds=10)
+    assert result['report']['verdict'] == 'likely'
+    # 第 4 次调用前已注入连续 3 轮软提醒；第 6 次为硬提醒后的强制提交轮
+    assert any('连续 3 轮' in str(m) for m in client.last_messages[3:5])
+    assert client.tools_passed[5] is None
+    assert any('连续 5 轮' in str(m) for m in client.last_messages)
+
+
+def test_abstain_report_salvages_ledger_evidence():
+    client = FakeClient([_tool_round(), _final('not json'), _final('not json'),
+                         _final('not json')])
+    result = _run(client, max_rounds=2)
+    report = result['report']
+    assert report['verdict'] == 'abstain'
+    assert report['evidence']
+    assert report['evidence'][0]['source'] == 'tool:get_service_state'
+    assert '轮数' in report['explanation']

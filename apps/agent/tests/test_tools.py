@@ -135,6 +135,55 @@ def test_summary_preserves_time_window_provenance_and_not_obtained(monkeypatch):
     assert prov['notObtainedReason'] == 'retention_exceeded'
 
 
+def test_submit_conclusion_registered_with_contract_schema():
+    names = {s['function']['name'] for s in get_schemas()}
+    assert 'submit_conclusion' in names
+    schema = next(s for s in get_schemas() if s['function']['name'] == 'submit_conclusion')
+    fn = schema['function']
+    props = fn['parameters']['properties']
+    for field in ('verdict', 'confidence', 'fault_type', 'root_cause_service',
+                  'evidence', 'ruled_out', 'not_obtained', 'explanation', 'next_steps'):
+        assert field in props, field
+    for field in ('verdict', 'confidence', 'explanation'):
+        assert field in fn['parameters']['required'], field
+    assert set(props['verdict']['enum']) == {'likely', 'possible', 'unlikely', 'abstain'}
+    assert set(props['confidence']['enum']) == {'strong', 'moderate', 'weak'}
+    assert 'network' in props['fault_type']['enum']
+
+
+def test_summary_preserves_alert_structured_fields(monkeypatch):
+    recorded = []
+    data = {'tool': 'query_alerts', 'mock': False, 'source': 'alert-history', 'alerts': [{
+        'fingerprint': 'alert-9136', 'alertName': 'ServiceP95LatencyHigh',
+        'service': 'gateway-service', 'severity': 'high', 'status': 'firing',
+        'startsAt': '2026-12-24T19:15:37', 'endsAt': '2026-12-24T19:18:57',
+        'metric': 'p95_ms', 'value': '403', 'threshold': '200', 'scale': '1000',
+        'summary': 'gateway p95 高',
+    }]}
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    parsed = json.loads(mod.query_alerts('gateway-service'))
+    alert = parsed['alerts'][0]
+    assert alert['metric'] == 'p95_ms'
+    assert alert['value'] == '403'
+    assert alert['threshold'] == '200'
+    assert alert['scale'] == '1000'
+    assert alert['endsAt'] == '2026-12-24T19:18:57'
+
+
+def test_gateway_400_error_guides_time_params_blank(monkeypatch):
+    import agentops_agent.tools as tools_mod
+
+    class Resp400:
+        status_code = 400
+        text = '{"code":40001,"message":"参数校验错误: end 不能晚于当前时间"}'
+
+    monkeypatch.setattr('httpx.post', lambda *a, **k: Resp400())
+    out = tools_mod.ConsoleGateway('http://x').call('query_metrics', {})
+    assert out.startswith('Error')
+    assert '400' in out
+    assert '留空' in out and '时间' in out
+
+
 def test_execute_unknown_tool_returns_available_list():
     out = execute('no_such_tool', {})
     assert 'Error' in out

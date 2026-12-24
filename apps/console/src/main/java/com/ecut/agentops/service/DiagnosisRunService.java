@@ -175,7 +175,7 @@ public class DiagnosisRunService {
 
         String callbackUrl = config.text("server.consoleBaseUrl", "http://localhost:8088")
                 + "/api/internal/runs/" + task.getId();
-        int maxRounds = config.integer("agent.maxRounds", 5);
+        int maxRounds = config.integer("agent.maxRounds", 8);
         double maxBudget = 0.08;
         try {
             String raw = config.text("llm.maxBudgetYuanPerRun", "");

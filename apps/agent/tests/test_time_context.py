@@ -44,6 +44,24 @@ def test_instruction_to_leave_time_params_empty_for_backend_injection():
     assert '不要自行猜测当前时间或事故日期' in system
 
 
+def test_requested_and_effective_window_both_rendered_and_explicit_reason():
+    system = _system({'title': 't', 'started_at': '2026-12-24 17:55:18',
+                      'resolved_at': '2026-12-24 18:20:00'})
+    # 请求窗口结束时间 = resolved_at + post(60s) = 18:21:00；生效窗口被 max_window 截断为 18:06:18
+    assert 'requestedWindow' in system
+    assert '2026-12-24 17:54:18 ~ 2026-12-24 18:21:00' in system
+    assert '2026-12-24 17:54:18 ~ 2026-12-24 18:06:18' in system
+    assert '说明理由' in system
+
+
+def test_build_messages_renders_round_budget():
+    msgs = build_messages({'title': 't', 'started_at': '2026-12-24 17:55:18'}, [], now=NOW,
+                          max_rounds=7)
+    system = msgs[0]['content']
+    assert '7' in system
+    assert '预留 1 轮' in system or '至少预留 1 轮' in system
+
+
 def test_missing_start_time_degrades_without_exception():
     system = _system({'title': 't', 'service_name': 's'})
     assert '2026-12-24 17:58:12' in system

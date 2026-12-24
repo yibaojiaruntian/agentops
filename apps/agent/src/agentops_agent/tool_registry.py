@@ -14,6 +14,13 @@ MAX_OUTPUT = 8000  # 工具返回给模型的最大字符数
 
 TOOLS: dict[str, dict[str, Any]] = {}
 
+# 终端工具：由 loop 拦截做结论校验，不转发给数据源网关
+TERMINAL_TOOLS = frozenset({"submit_conclusion"})
+
+
+def is_terminal(name: str) -> bool:
+    return name in TERMINAL_TOOLS
+
 
 def tool(name: str, description: str, parameters: dict[str, Any] | None = None) -> Callable:
     """装饰器：把一个函数注册为工具。"""

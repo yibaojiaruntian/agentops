@@ -10,6 +10,13 @@ def test_system_prompt_states_stop_condition_and_verdict_enum():
         assert word in SYSTEM_PROMPT, word
 
 
+def test_system_prompt_contains_sop_and_submit_tool():
+    assert 'SOP' in SYSTEM_PROMPT or '诊断流程' in SYSTEM_PROMPT
+    assert 'submit_conclusion' in SYSTEM_PROMPT
+    assert '至少预留 1 轮' in SYSTEM_PROMPT or '预留 1 轮' in SYSTEM_PROMPT
+    assert '连续 3' in SYSTEM_PROMPT and '连续 5' in SYSTEM_PROMPT
+
+
 def test_user_message_says_output_json_when_ready():
     msgs = build_messages({'title': 't', 'service_name': 's'}, [])
     user = msgs[1]['content']

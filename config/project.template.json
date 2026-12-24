@@ -32,7 +32,7 @@
     "dedupeWindowSeconds": 120
   },
   "agent": {
-    "maxRounds": 5,
+    "maxRounds": 8,
     "timeWindow": {
       "preMarginSeconds": 60,
       "postMarginSeconds": 60,

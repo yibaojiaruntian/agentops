@@ -215,7 +215,7 @@ public class ProjectConfig {
         }
         return out;
     }
-    public int agentMaxRounds() { return integer("agent.maxRounds", 5); }
+    public int agentMaxRounds() { return integer("agent.maxRounds", 8); }
     public int alertDedupeWindowSeconds() { return Math.max(0, integer("alert.dedupeWindowSeconds", 120)); }
     public int timeWindowPreMarginSeconds() { return integer("agent.timeWindow.preMarginSeconds", 60); }
     public int timeWindowPostMarginSeconds() { return integer("agent.timeWindow.postMarginSeconds", 60); }

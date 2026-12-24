@@ -120,7 +120,7 @@ def run_llm_sample(sample_dir: str | Path, client: Any,
 
 
 def run_agent_sample(sample_dir: str | Path, client: Any,
-                     max_rounds: int = 5, max_budget: float = 0.08,
+                     max_rounds: int = 8, max_budget: float = 0.08,
                      base_url: str = DEFAULT_BASE_URL) -> dict[str, Any]:
     """工具增强 Agent：复用 run_loop + 5 个工具协议，网关换成样本离线网关。"""
     from agentops_agent.tools import set_gateway
@@ -180,7 +180,7 @@ def _budget_plan(methods: list[str], samples: list[sample_loader.SampleInfo],
 def evaluate(samples: list[sample_loader.SampleInfo], methods: list[str],
              out_dir: str | Path, runs: int = 1, budget_yuan: float | None = None,
              client: Any | None = None, client_factory=None,
-             max_rounds: int = 5, log=print) -> dict[str, Any]:
+             max_rounds: int = 8, log=print) -> dict[str, Any]:
     """运行三路评测并写出产物，返回 summary 字典。"""
     for m in methods:
         if m not in SUPPORTED_METHODS:

@@ -154,6 +154,16 @@ class ProjectConfigTest {
     }
 
     @Test
+    void readsAgentMaxRoundsWithDefaultEight() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), "{}");
+        assertEquals(8, new ProjectConfig(tmp, name -> null).agentMaxRounds());
+
+        Files.writeString(tmp.resolve("user.project.json"), "{\"agent\":{\"maxRounds\":6}}");
+        assertEquals(6, new ProjectConfig(tmp, name -> null).agentMaxRounds());
+    }
+
+    @Test
     void envOverridesFeishuConfig() throws Exception {
         Files.writeString(tmp.resolve("project.template.json"), "{}");
         Files.writeString(tmp.resolve("user.project.json"), """

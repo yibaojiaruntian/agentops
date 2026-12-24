@@ -98,6 +98,32 @@ class Ledger:
                 "supports": "not_obtained",
             })
 
+    def salvage(self) -> dict[str, Any]:
+        """弃权/兜底时从账本抢救已有内容：证据、排除项与未获取项都不再置空。"""
+        evidence = [
+            {
+                "source": e.get("source"),
+                "locator": e.get("locator"),
+                "observation": e.get("observation"),
+                "supports": e.get("supports"),
+            }
+            for e in self.evidence
+        ]
+        ruled_out = [
+            {"item": e.get("locator") or e.get("id") or "", "basis": e.get("observation") or ""}
+            for e in self.evidence if e.get("supports") == "rule_out"
+        ]
+        not_obtained = [
+            str(e.get("observation"))
+            for e in self.evidence
+            if e.get("supports") == "not_obtained" and e.get("observation")
+        ]
+        for e in self.evidence:
+            reason = str(e.get("not_obtained_reason") or "")
+            if reason and reason not in not_obtained:
+                not_obtained.append(reason)
+        return {"evidence": evidence, "ruled_out": ruled_out, "not_obtained": not_obtained}
+
     def to_dict(self) -> dict[str, Any]:
         return {"steps": list(self.steps), "evidence": list(self.evidence)}
 
