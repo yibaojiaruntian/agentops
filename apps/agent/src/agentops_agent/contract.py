@@ -34,6 +34,7 @@ def _abstain(explanation: str) -> dict[str, Any]:
         "confidence": "weak",
         "root_cause_service": None,
         "fault_type": None,
+        "raw_fault_type": None,
         "evidence": [],
         "ruled_out": [],
         "not_obtained": [],
@@ -52,6 +53,16 @@ def validate_and_normalize(raw: Any) -> tuple[dict[str, Any], list[str]]:
         return _abstain("模型输出不是 JSON 对象"), ["输出不是 JSON 对象"]
 
     out: dict[str, Any] = dict(raw)
+
+    # 评测粒度用：保留归一化前的原始故障类型（不改变 fault_type 归一化与校验）
+    raw_fault_type = raw.get("fault_type")
+    if isinstance(raw_fault_type, str):
+        raw_fault_type = raw_fault_type.strip().lower() or None
+    elif raw_fault_type is None:
+        raw_fault_type = None
+    else:
+        raw_fault_type = str(raw_fault_type).strip().lower() or None
+    out["raw_fault_type"] = raw_fault_type
 
     verdict = str(out.get("verdict") or "").strip().lower()
     if verdict not in ALLOWED_VERDICTS:
@@ -140,6 +151,7 @@ def validate_and_normalize(raw: Any) -> tuple[dict[str, Any], list[str]]:
     if errors:
         # 无法补全的问题一律降级 abstain；保留原有解释并附上错误摘要
         base = _abstain(out["explanation"] or "模型输出不符合契约")
+        base["raw_fault_type"] = out.get("raw_fault_type")
         base["next_steps"] = out.get("next_steps", [])
         base["not_obtained"] = out.get("not_obtained", [])
         base["contract_errors"] = errors

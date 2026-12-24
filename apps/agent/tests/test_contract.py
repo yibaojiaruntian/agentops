@@ -98,3 +98,27 @@ def test_allowed_sets_match_published_contract():
     assert ALLOWED_CONFIDENCE == {'strong', 'moderate', 'weak'}
     assert ALLOWED_FAULT_TYPES == {
         'cpu', 'memory', 'network', 'mq', 'slow_sql', 'disk', 'exception'}
+
+
+def test_raw_fault_type_preserved_before_alias_mapping():
+    good = _good()
+    good['fault_type'] = 'net_delay'
+    parsed, errors = validate_and_normalize(good)
+    assert errors == []
+    assert parsed['fault_type'] == 'network'
+    assert parsed['raw_fault_type'] == 'net_delay'
+
+
+def test_raw_fault_type_kept_on_contract_failure():
+    bad = _good()
+    bad['fault_type'] = 'quantum_flux'
+    parsed, errors = validate_and_normalize(bad)
+    assert parsed['verdict'] == 'abstain'
+    assert parsed['raw_fault_type'] == 'quantum_flux'
+
+
+def test_raw_fault_type_none_when_missing():
+    minimal = {'verdict': 'abstain', 'confidence': 'weak', 'explanation': 'no type'}
+    parsed, errors = validate_and_normalize(minimal)
+    assert errors == []
+    assert parsed['raw_fault_type'] is None

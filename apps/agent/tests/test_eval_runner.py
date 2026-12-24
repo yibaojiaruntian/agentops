@@ -244,3 +244,30 @@ def test_incomplete_samples_excluded(tmp_path):
     assert summary["sampleCount"] == 1
     assert len(summary["excluded"]) == 1
     assert summary["excluded"][0]["sampleId"] == "exp_20261214_000000_L3_cpu_x"
+
+
+def test_evaluate_outputs_granularity_and_alert_relation(tmp_path):
+    d = make_sample(tmp_path)
+    # 给样本补上告警服务=根因，验证分类与细粒度字段落到产物
+    label = json.loads((d / "label.json").read_text(encoding="utf-8"))
+    label["alert_service"] = "product-service"
+    (d / "label.json").write_text(json.dumps(label), encoding="utf-8")
+    samples = sample_loader.discover_samples([tmp_path])
+    out = tmp_path / "out"
+    summary = runner.evaluate(samples, ["rule"], out, log=lambda *_: None)
+    assert "granularity" in summary
+    note = summary["granularity"]["note"]
+    assert "network" in note and "net_delay" in note
+    agg = summary["methods"]["rule"]
+    assert agg["schema_type_hit_rate"] == 1.0
+    assert agg["lab_type_hit_rate"] == 1.0
+    assert agg["by_relation"]["simple"]["n_samples"] == 1
+    rows = json.loads((out / "per_sample.json").read_text(encoding="utf-8"))
+    assert rows[0]["relation"] == "simple"
+    assert rows[0]["score"]["schema_type_hits"] == 1
+    assert rows[0]["score"]["lab_type_hits"] == 1
+    csv_text = (out / "per_sample.csv").read_text(encoding="utf-8-sig")
+    header = csv_text.splitlines()[0]
+    assert "relation" in header and "lab_type_hits" in header
+    md = (out / "summary.md").read_text(encoding="utf-8")
+    assert "schema" in md and "lab" in md and "simple" in md

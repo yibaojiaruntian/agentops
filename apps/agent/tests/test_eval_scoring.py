@@ -86,3 +86,86 @@ def test_load_label_applies_fix_table_without_touching_file(tmp_path):
     # 原始文件不被修改
     raw = json.loads((sample / "label.json").read_text(encoding="utf-8"))
     assert raw["root_cause_service"] == "notify-service"
+
+
+def test_two_level_type_matching_network_subtypes():
+    net_delay_label = {"root_cause_service": "gateway-service", "root_cause_type": "net_delay",
+                       "injected": True, "alert_service": "gateway-service"}
+    # 只输出 network：schema 命中，lab 子类型不命中
+    coarse = scoring.judge({"verdict": "likely", "confidence": "moderate",
+                            "root_cause_service": "gateway-service", "fault_type": "network",
+                            "raw_fault_type": "network"}, net_delay_label)
+    assert coarse["schema_type_match"] and coarse["type_match"]
+    assert not coarse["lab_type_match"]
+    assert coarse["both_match"] and not coarse["both_match_lab"]
+
+    # 原始输出 net_delay：两级都命中
+    fine = scoring.judge({"verdict": "likely", "confidence": "moderate",
+                          "root_cause_service": "gateway-service", "fault_type": "network",
+                          "raw_fault_type": "net_delay"}, net_delay_label)
+    assert fine["schema_type_match"] and fine["lab_type_match"]
+    assert fine["both_match"] and fine["both_match_lab"]
+
+    # 注入 net_loss 但输出 net_delay：schema 命中，lab 不命中
+    loss_label = dict(net_delay_label, root_cause_type="net_loss")
+    wrong_sub = scoring.judge({"verdict": "likely", "confidence": "moderate",
+                               "root_cause_service": "gateway-service", "fault_type": "network",
+                               "raw_fault_type": "net_delay"}, loss_label)
+    assert wrong_sub["schema_type_match"] and not wrong_sub["lab_type_match"]
+
+    # 非网络类型以 schema 级等价
+    mem_label = {"root_cause_service": "order-service", "root_cause_type": "mem",
+                 "injected": True, "alert_service": "gateway-service"}
+    mem_hit = scoring.judge({"verdict": "likely", "confidence": "moderate",
+                             "root_cause_service": "order-service", "fault_type": "memory",
+                             "raw_fault_type": "memory"}, mem_label)
+    assert mem_hit["schema_type_match"] and mem_hit["lab_type_match"]
+    assert mem_hit["both_match_lab"]
+
+
+def test_alert_relation_simple_cascade_unknown_control():
+    base = {"root_cause_service": "product-service", "root_cause_type": "cpu", "injected": True}
+    assert scoring.alert_relation(dict(base, alert_service="product-service")) == "simple"
+    assert scoring.alert_relation(dict(base, alert_service="gateway-service")) == "cascade"
+    assert scoring.alert_relation(base) == "unknown"
+    assert scoring.alert_relation(dict(base, alertService="gateway-service")) == "cascade"
+    assert scoring.alert_relation(None) == "control"
+    assert scoring.alert_relation({"injected": False, "root_cause_service": None,
+                                   "root_cause_type": "none"}) == "control"
+
+
+def test_aggregate_reports_two_level_hits_and_relation_breakdown():
+    net_delay = {"root_cause_service": "gateway-service", "root_cause_type": "net_delay",
+                 "injected": True, "alert_service": "gateway-service"}
+    cascade_mem = {"root_cause_service": "order-service", "root_cause_type": "mem",
+                   "injected": True, "alert_service": "gateway-service"}
+    unknown_cpu = {"root_cause_service": "product-service", "root_cause_type": "cpu",
+                   "injected": True}
+
+    def conclusion(svc, ftype, raw):
+        return {"verdict": "likely", "confidence": "moderate", "root_cause_service": svc,
+                "fault_type": ftype, "raw_fault_type": raw, "evidence": [{}],
+                "cost_yuan": 0.01, "duration_ms": 100}
+
+    rows = []
+    for sid, label, c in [
+        ("s_net", net_delay, conclusion("gateway-service", "network", "network")),
+        ("s_cascade", cascade_mem, conclusion("order-service", "memory", "memory")),
+        ("s_unknown", unknown_cpu, conclusion("product-service", "cpu", "cpu")),
+    ]:
+        score = scoring.score_trials([c], label)
+        assert score["schema_type_hits"] == 1
+        rows.append({"sampleId": sid, "relation": scoring.alert_relation(label), "score": score})
+
+    agg = scoring.aggregate(rows, "agent")
+    assert agg["schema_type_hits"] == 3
+    assert agg["schema_type_hit_rate"] == 1.0
+    assert agg["lab_type_hits"] == 2  # net_delay 只到 network，不算 lab 命中
+    assert agg["lab_type_hit_rate"] == round(2 / 3, 4)
+    by_rel = agg["by_relation"]
+    assert set(by_rel.keys()) == {"simple", "cascade", "unknown"}
+    assert by_rel["simple"]["n_samples"] == 1
+    assert by_rel["simple"]["schema_type_hit_rate"] == 1.0
+    assert by_rel["simple"]["lab_type_hit_rate"] == 0.0
+    assert by_rel["cascade"]["lab_type_hit_rate"] == 1.0
+    assert by_rel["unknown"]["n_samples"] == 1

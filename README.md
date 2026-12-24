@@ -632,6 +632,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`agent-metric-summary`（指标查询摘要按序列幅度降序稳定保留前 5 条并返回 `omittedSeriesCount`，避免全零序列截断高延迟序列，规格更新 `agent-tool-loop`）。
 已完成：`alert-dedupe-evidence-scope`（同服务去重时间窗 `alert.dedupeWindowSeconds` 默认 120 秒 + 按服务并发互斥；告警历史查询按事故过滤，避免证据跨事故引用，规格更新 `alert-ingestion` / `incident-forensics`）。
 已完成：`agent-runtime-contract`（`submit_conclusion` 终端提交与校验重试、最后一轮禁用工具强制提交、连续空/错 3/5 轮提醒、诊断 SOP/轮次预算、requestedWindow、告警摘要字段与 400 引导、弃权报告从账本抢救证据，`agent.maxRounds` 默认 8，规格更新 `agent-tool-loop` / `diagnosis-orchestration`）。
+已完成：`eval-granularity`（输出契约保留 `raw_fault_type`；评测区分 schema 粒度 `network` 与 lab 子类型粒度 `net_delay/net_loss`；按告警服务与根因关系分 simple/cascade/unknown/control 并输出 `by_relation`；`summary.json/md` 与 CSV 标注粒度，规格更新 `evaluation-framework`）。
 当前 change：无。
 
 ## 真实故障注入 E2E（2026-12-24）

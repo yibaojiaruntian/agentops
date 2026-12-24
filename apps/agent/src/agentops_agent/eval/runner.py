@@ -33,6 +33,17 @@ from agentops_agent.llm_client import DEFAULT_BASE_URL, estimate_cost, make_clie
 SUPPORTED_METHODS = ("rule", "llm", "agent")
 MODEL_METHODS = ("llm", "agent")
 
+# 评测产物统一标注的粒度口径
+GRANULARITY = {
+    "schema": ("contract-vocabulary: net_delay/net_loss/mem/mq_block "
+               "normalized to network/memory/mq"),
+    "labSubtype": ("raw_fault_type must equal injected subtype for net_delay/net_loss; "
+                   "other types use schema equivalence"),
+    "note": ("当前输出契约 fault_type 枚举只含 network，不含 net_delay/net_loss；"
+             "schema 命中表示命中到 network，"
+             "lab 子类型命中要求模型原始输出携带 net_delay/net_loss。"),
+}
+
 # 保守的单样本单次预估费用（元）：用于运行前估算上限，实际按 usage 计费
 ESTIMATED_COST_PER_SAMPLE = {"llm": 0.03, "agent": 0.08}
 
@@ -59,6 +70,8 @@ def _to_conclusion(report: dict[str, Any], cost_yuan: float, duration_ms: int) -
     out = dict(report)
     out.setdefault("root_cause_service", None)
     out.setdefault("fault_type", None)
+    if "raw_fault_type" not in out:
+        out["raw_fault_type"] = out.get("fault_type")
     out.setdefault("evidence", [])
     out.setdefault("verdict", "abstain")
     out.setdefault("confidence", "weak")
@@ -249,6 +262,7 @@ def evaluate(samples: list[sample_loader.SampleInfo], methods: list[str],
                 "sampleId": sample.name,
                 "samplePath": str(sample.path),
                 "category": scoring.sample_category(label),
+                "relation": scoring.alert_relation(label),
                 "labelCorrected": bool(label and label.get("_label_corrected")),
                 "score": score,
             }
@@ -259,6 +273,7 @@ def evaluate(samples: list[sample_loader.SampleInfo], methods: list[str],
 
     summary = {
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
+        "granularity": GRANULARITY,
         "methodsRequested": methods,
         "sampleCount": len(complete),
         "excluded": excluded,
@@ -284,7 +299,8 @@ def _write_outputs(out_dir: Path, summary: dict[str, Any],
                          "expected_service", "expected_fault_type",
                          "service_hits", "type_hits", "both_hits", "abstains",
                          "misdiagnosis_trials", "evidence_count_avg",
-                         "cost_yuan_total", "duration_ms_total"])
+                         "cost_yuan_total", "duration_ms_total",
+                         "relation", "schema_type_hits", "lab_type_hits", "both_lab_hits"])
         for row in per_sample_rows:
             score = row["score"]
             trials = score["trials"]
@@ -301,6 +317,10 @@ def _write_outputs(out_dir: Path, summary: dict[str, Any],
                 score["abstains"], misdiag,
                 round(sum(score["evidence_counts"]) / max(1, score["n_trials"]), 2),
                 score["cost_yuan_total"], score["duration_ms_total"],
+                row.get("relation", "unknown"),
+                score.get("schema_type_hits", score["type_hits"]),
+                score.get("lab_type_hits", 0),
+                score.get("both_lab_hits", 0),
             ])
     (out_dir / "summary.md").write_text(_render_markdown(summary), encoding="utf-8")
 
@@ -320,21 +340,50 @@ def _render_markdown(summary: dict[str, Any]) -> str:
         f"- 预算：预估 {budget['estimateYuan']:.4f} 元 / 上限 {limit}"
         f" / 实际 {budget['spentYuan']:.6f} 元",
         "",
-        "| 方法 | 样本数 | 服务命中 | 类型命中 | 同时命中 | 弃权率 | 误诊率 "
+        "| 方法 | 样本数 | 服务命中 | 类型命中(schema/network) | 类型命中(lab子类型) "
+        "| 同时命中(schema) | 同时命中(lab) | 弃权率 | 误诊率 "
         "| 证据数均值 | 费用(元) | 平均耗时(ms) |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for method, agg in summary["methods"].items():
         lines.append(
             f"| {method} | {agg['n_samples']} "
             f"| {_pct(agg['root_cause_service_hit_rate'])} "
-            f"| {_pct(agg['fault_type_hit_rate'])} "
+            f"| {_pct(agg['schema_type_hit_rate'])} "
+            f"| {_pct(agg['lab_type_hit_rate'])} "
             f"| {_pct(agg['both_hit_rate'])} "
+            f"| {_pct(agg['both_lab_hit_rate'])} "
             f"| {_pct(agg['abstain_rate'])} "
             f"| {_pct(agg['misdiagnosis_rate'])} "
             f"| {agg['evidence_count_avg']:.2f} "
             f"| {agg['cost_yuan_total']:.6f} "
             f"| {agg['duration_ms_avg']:.1f} |")
+    lines += ["", "## 按告警服务与根因关系分类", "",
+              "| 方法 | 关系 | 样本数 | trials | 服务命中 | 类型命中(schema) "
+              "| 类型命中(lab) | 同时命中(lab) | 弃权率 | 误诊率 |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    relation_labels = {
+        "simple": "simple（简单：告警服务=根因）",
+        "cascade": "cascade（级联：告警服务≠根因）",
+        "unknown": "unknown（缺告警服务标注）",
+        "control": "control（对照）",
+    }
+    for method, agg in summary["methods"].items():
+        for rel, stats in (agg.get("by_relation") or {}).items():
+            lines.append(
+                f"| {method} | {relation_labels.get(rel, rel)} | {stats['n_samples']} "
+                f"| {stats['n_trials']} "
+                f"| {_pct(stats['root_cause_service_hit_rate'])} "
+                f"| {_pct(stats['schema_type_hit_rate'])} "
+                f"| {_pct(stats['lab_type_hit_rate'])} "
+                f"| {_pct(stats['both_lab_hit_rate'])} "
+                f"| {_pct(stats['abstain_rate'])} "
+                f"| {_pct(stats['misdiagnosis_rate'])} |")
+    gran = summary.get("granularity") or GRANULARITY
+    lines += ["", "## 粒度说明", "",
+              f"- schema 粒度：{gran['schema']}",
+              f"- lab 子类型粒度：{gran['labSubtype']}",
+              f"- 说明：{gran['note']}"]
     if summary.get("skipped"):
         lines += ["", "## 跳过的样本", ""]
         for s in summary["skipped"]:

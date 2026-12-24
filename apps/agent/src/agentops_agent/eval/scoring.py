@@ -17,6 +17,15 @@ from agentops_agent.eval.fault_types import normalize_lab_type, normalize_model_
 
 CONCLUSION_KEYS = ("verdict", "confidence", "root_cause_service", "fault_type")
 
+# 实验注入类型中需要区分到子类型的网络故障（契约词表统一是 network）
+NETWORK_SUBTYPES = ("net_delay", "net_loss")
+
+
+def _norm_type_token(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value).strip().lower().replace("-", "_").replace(" ", "_")
+
 _FIXES_CACHE: dict[str, dict[str, Any]] | None = None
 
 
@@ -71,6 +80,34 @@ def label_fault_type_lab(label: dict[str, Any] | None) -> str:
     return str(label.get("root_cause_type") or label.get("fault_type") or "none").strip().lower()
 
 
+def label_alert_service(label: dict[str, Any] | None) -> str | None:
+    """事后标注里的告警服务（兼容 alertService 写法）。"""
+    if not label:
+        return None
+    svc = label.get("alert_service")
+    if svc is None:
+        svc = label.get("alertService")
+    if svc is None:
+        return None
+    svc = str(svc).strip()
+    return svc or None
+
+
+def alert_relation(label: dict[str, Any] | None) -> str:
+    """样本关系分类。
+
+    告警服务=根因 -> simple；告警服务≠根因 -> cascade；缺标注 -> unknown；对照 -> control。
+    """
+    _svc, _ftype, should = label_expectation(label)
+    if not should:
+        return "control"
+    alert_svc = label_alert_service(label)
+    if not alert_svc:
+        return "unknown"
+    root_svc = str(label.get("root_cause_service") or "").strip()
+    return "simple" if alert_svc == root_svc else "cascade"
+
+
 def sample_category(label: dict[str, Any] | None) -> str:
     if not label:
         return "control"
@@ -84,18 +121,30 @@ def sample_category(label: dict[str, Any] | None) -> str:
 def judge(conclusion: dict[str, Any], label: dict[str, Any] | None) -> dict[str, Any]:
     """判断一次结论的对错（对齐新契约：abstain 表示弃权）。"""
     exp_svc, exp_type, should = label_expectation(label)
+    exp_type_lab = label_fault_type_lab(label)
     got_svc = (conclusion.get("root_cause_service") or "").strip() or None
     got_type = normalize_model_type(conclusion.get("fault_type") or "")
+    got_raw = conclusion.get("raw_fault_type")
+    if got_raw is None:
+        got_raw = conclusion.get("fault_type") or ""
+    got_raw_norm = _norm_type_token(got_raw) or None
     verdict = (conclusion.get("verdict") or "").strip().lower()
     confidence = (conclusion.get("confidence") or "").strip().lower()
 
     abstained = verdict == "abstain" or got_svc is None or got_type == "unknown"
     if should:
         service_match = bool(got_svc) and got_svc == exp_svc
-        type_match = got_type == exp_type
+        schema_type_match = got_type == exp_type
+        if _norm_type_token(exp_type_lab) in NETWORK_SUBTYPES:
+            lab_type_match = bool(schema_type_match
+                                  and got_raw_norm == _norm_type_token(exp_type_lab))
+        else:
+            lab_type_match = schema_type_match
     else:
         service_match = got_svc is None
-        type_match = got_type == "unknown"
+        schema_type_match = got_type == "unknown"
+        lab_type_match = schema_type_match
+    type_match = schema_type_match
 
     evidence = conclusion.get("evidence")
     evidence_count = len(evidence) if isinstance(evidence, list) else 0
@@ -105,18 +154,26 @@ def judge(conclusion: dict[str, Any], label: dict[str, Any] | None) -> dict[str,
     return {
         "expected_service": exp_svc,
         "expected_fault_type": exp_type,
+        "expected_fault_type_lab": exp_type_lab,
         "should_conclude": should,
+        "alert_relation": alert_relation(label),
         "got_service": got_svc,
         "got_fault_type": got_type,
+        "got_raw_fault_type": got_raw_norm,
         "verdict": verdict,
         "confidence": confidence,
         "gave_conclusion": not abstained,
         "abstained": abstained,
         "service_match": service_match,
+        "schema_type_match": schema_type_match,
+        "lab_type_match": lab_type_match,
         "type_match": type_match,
         "both_match": bool(service_match and type_match),
+        "both_match_lab": bool(service_match and lab_type_match),
         "correct": (bool(service_match and type_match) if should
                     else bool(abstained and not got_svc)),
+        "correct_lab": (bool(service_match and lab_type_match) if should
+                        else bool(abstained and not got_svc)),
         "high_confidence": confidence == "strong",
         "evidence_count": evidence_count,
         "cost_yuan": cost,
@@ -141,8 +198,11 @@ def score_trials(conclusions: list[dict[str, Any]],
     return {
         "n_trials": n,
         "service_hits": sum(1 for t in trials if t["service_match"]),
+        "schema_type_hits": sum(1 for t in trials if t["schema_type_match"]),
+        "lab_type_hits": sum(1 for t in trials if t["lab_type_match"]),
         "type_hits": sum(1 for t in trials if t["type_match"]),
         "both_hits": sum(1 for t in trials if t["both_match"]),
+        "both_lab_hits": sum(1 for t in trials if t["both_match_lab"]),
         "abstains": sum(1 for t in trials if t["abstained"]),
         "high_conf_trials": sum(1 for t in trials if t["high_confidence"]),
         "high_conf_errors": sum(1 for t in trials if t["high_confidence"] and not t["both_match"]),
@@ -161,7 +221,11 @@ def aggregate(per_sample: list[dict[str, Any]], method_name: str) -> dict[str, A
     total_trials = sum(s["score"]["n_trials"] for s in per_sample)
     svc_hits = sum(s["score"]["service_hits"] for s in per_sample)
     type_hits = sum(s["score"]["type_hits"] for s in per_sample)
+    schema_hits = sum(
+        s["score"].get("schema_type_hits", s["score"]["type_hits"]) for s in per_sample)
+    lab_hits = sum(s["score"].get("lab_type_hits", 0) for s in per_sample)
     both_hits = sum(s["score"]["both_hits"] for s in per_sample)
+    both_lab_hits = sum(s["score"].get("both_lab_hits", 0) for s in per_sample)
     abstains = sum(s["score"]["abstains"] for s in per_sample)
     high_conf = sum(s["score"]["high_conf_trials"] for s in per_sample)
     high_conf_err = sum(s["score"]["high_conf_errors"] for s in per_sample)
@@ -173,6 +237,10 @@ def aggregate(per_sample: list[dict[str, Any]], method_name: str) -> dict[str, A
     sample_svc = sum(1 for s in per_sample if s["score"]["service_hits"] == s["score"]["n_trials"])
     sample_type = sum(1 for s in per_sample if s["score"]["type_hits"] == s["score"]["n_trials"])
     sample_both = sum(1 for s in per_sample if s["score"]["both_hits"] == s["score"]["n_trials"])
+    sample_lab = sum(1 for s in per_sample
+                     if s["score"].get("lab_type_hits", 0) == s["score"]["n_trials"])
+    sample_both_lab = sum(1 for s in per_sample
+                          if s["score"].get("both_lab_hits", 0) == s["score"]["n_trials"])
 
     correct_conclusions = sum(
         1 for s in per_sample for t in s["score"]["trials"]
@@ -203,6 +271,31 @@ def aggregate(per_sample: list[dict[str, Any]], method_name: str) -> dict[str, A
     def rate(a: float, b: float) -> float | None:
         return round(a / b, 4) if b else None
 
+    # 按告警服务与根因关系分组（simple / cascade / unknown / control）
+    rel_trials: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for s in per_sample:
+        sid = str(s.get("sampleId") or "")
+        for t in s["score"]["trials"]:
+            rel = t.get("alert_relation") or s.get("relation") or "unknown"
+            rel_trials.setdefault(rel, []).append((sid, t))
+    by_relation: dict[str, dict[str, Any]] = {}
+    for rel, items in sorted(rel_trials.items()):
+        ts = [t for _sid, t in items]
+        n = len(ts)
+        by_relation[rel] = {
+            "n_samples": len({sid for sid, _t in items}),
+            "n_trials": n,
+            "root_cause_service_hit_rate": rate(sum(1 for t in ts if t["service_match"]), n),
+            "schema_type_hit_rate": rate(
+                sum(1 for t in ts if t.get("schema_type_match", t["type_match"])), n),
+            "lab_type_hit_rate": rate(sum(1 for t in ts if t.get("lab_type_match")), n),
+            "both_hit_rate": rate(sum(1 for t in ts if t["both_match"]), n),
+            "both_lab_hit_rate": rate(sum(1 for t in ts if t.get("both_match_lab")), n),
+            "abstain_rate": rate(sum(1 for t in ts if t["abstained"]), n),
+            "misdiagnosis_rate": rate(
+                sum(1 for t in ts if t["gave_conclusion"] and not t["correct"]), n),
+        }
+
     evidence_total = sum(sum(s["score"]["evidence_counts"]) for s in per_sample)
     cost_total = sum(s["score"]["cost_yuan_total"] for s in per_sample)
     duration_total = sum(s["score"]["duration_ms_total"] for s in per_sample)
@@ -215,8 +308,17 @@ def aggregate(per_sample: list[dict[str, Any]], method_name: str) -> dict[str, A
         "fault_type_hit_rate": rate(type_hits, total_trials),
         "both_hit_rate": rate(both_hits, total_trials),
         "root_cause_service_hits": svc_hits,
+        "schema_type_hits": schema_hits,
+        "schema_type_hit_rate": rate(schema_hits, total_trials),
+        "lab_type_hits": lab_hits,
+        "lab_type_hit_rate": rate(lab_hits, total_trials),
         "fault_type_hits": type_hits,
         "both_hits": both_hits,
+        "both_lab_hits": both_lab_hits,
+        "both_lab_hit_rate": rate(both_lab_hits, total_trials),
+        "sample_level_lab_type_hit_rate": rate(sample_lab, n_samples),
+        "sample_level_both_lab_hit_rate": rate(sample_both_lab, n_samples),
+        "by_relation": by_relation,
         "sample_level_service_hit_rate": rate(sample_svc, n_samples),
         "sample_level_type_hit_rate": rate(sample_type, n_samples),
         "sample_level_both_hit_rate": rate(sample_both, n_samples),
