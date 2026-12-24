@@ -143,6 +143,17 @@ class ProjectConfigTest {
     }
 
     @Test
+    void readsAlertDedupeWindowWithDefault() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), "{}");
+        assertEquals(120, new ProjectConfig(tmp, name -> null).alertDedupeWindowSeconds());
+
+        Files.writeString(tmp.resolve("user.project.json"),
+                "{\"alert\":{\"dedupeWindowSeconds\":45}}");
+        assertEquals(45, new ProjectConfig(tmp, name -> null).alertDedupeWindowSeconds());
+    }
+
+    @Test
     void envOverridesFeishuConfig() throws Exception {
         Files.writeString(tmp.resolve("project.template.json"), "{}");
         Files.writeString(tmp.resolve("user.project.json"), """

@@ -70,8 +70,13 @@ public class AlertHistoryConnectorAdapter implements ConnectorAdapter {
                     : context.orgId();
             List<AlertClusterRow> rows = alertMapper.selectCluster(orgId, from, to);
             List<Query.AlertItem> matched = new ArrayList<>();
+            Long incidentId = request == null ? null : request.incidentId();
             for (AlertClusterRow row : rows) {
                 if (service != null && !service.isBlank() && !service.equals(row.getServiceName())) {
+                    continue;
+                }
+                // 事故上下文查询只返回本事故关联的告警，避免证据引用其他事故的 alert id
+                if (incidentId != null && !incidentId.equals(row.getIncidentId())) {
                     continue;
                 }
                 matched.add(toAlertItem(row));

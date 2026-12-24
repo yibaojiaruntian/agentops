@@ -28,6 +28,9 @@
     "envFile": "D:/item/ops-agent/.env",
     "maxBudgetYuanPerRun": 0.08
   },
+  "alert": {
+    "dedupeWindowSeconds": 120
+  },
   "agent": {
     "maxRounds": 5,
     "timeWindow": {

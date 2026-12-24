@@ -630,6 +630,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`agent-time-context`（系统提示词注入服务端当前时间与事故生效时间窗、时间参数留空约定、诊断负载补 `resolved_at`，规格更新 `agent-tool-loop` / `diagnosis-orchestration`）。
 已完成：`alert-resolve-semantics`（告警恢复只写 `resolved_at` 不改诊断状态、resolved 告警不新建幽灵事故并收口到已有事故，规格更新 `alert-ingestion` / `incident-lifecycle`）。
 已完成：`agent-metric-summary`（指标查询摘要按序列幅度降序稳定保留前 5 条并返回 `omittedSeriesCount`，避免全零序列截断高延迟序列，规格更新 `agent-tool-loop`）。
+已完成：`alert-dedupe-evidence-scope`（同服务去重时间窗 `alert.dedupeWindowSeconds` 默认 120 秒 + 按服务并发互斥；告警历史查询按事故过滤，避免证据跨事故引用，规格更新 `alert-ingestion` / `incident-forensics`）。
 当前 change：无。
 
 ## 真实故障注入 E2E（2026-12-24）

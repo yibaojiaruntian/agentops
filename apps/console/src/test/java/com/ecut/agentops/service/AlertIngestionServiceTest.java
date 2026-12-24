@@ -52,6 +52,11 @@ class AlertIngestionServiceTest {
                 "firing", LocalDateTime.now(), "{}");
     }
 
+    private AlertPayloadParser.NormalizedAlert firingAt(String name, String service, LocalDateTime startsAt) {
+        return new AlertPayloadParser.NormalizedAlert("alertmanager", name, service, "high",
+                "firing", startsAt, "{}");
+    }
+
     private AlertPayloadParser.NormalizedAlert resolved(String name, String service) {
         return new AlertPayloadParser.NormalizedAlert("alertmanager", name, service, "high",
                 "resolved", LocalDateTime.now(), "{}");
@@ -104,6 +109,18 @@ class AlertIngestionServiceTest {
         assertEquals(2, alertMapper.countByIncidentId(first.incidentId()));
         // 事故标题以首次告警为准
         assertEquals("HighCPU", incidentMapper.selectById(first.incidentId()).getTitle());
+    }
+
+    @Test
+    void sameServiceAlertOutsideDedupeWindowCreatesNewIncident() {
+        LocalDateTime now = LocalDateTime.now();
+        Dto.AlertIngestView first = alertService.ingest(
+                firingAt("HighCPU", "order-service", now.minusMinutes(5)));
+        Dto.AlertIngestView second = alertService.ingest(
+                firingAt("HighMemory", "order-service", now));
+
+        assertEquals(2, incidentMapper.count());
+        assertTrue(!first.incidentId().equals(second.incidentId()));
     }
 
     @Test
