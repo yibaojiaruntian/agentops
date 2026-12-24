@@ -57,7 +57,9 @@
     SELECT a.id, a.incident_id, i.service_name, a.alert_name, a.raw_payload, a.status, a.received_at
     FROM alert a
     JOIN incident i ON i.id = a.incident_id
-    WHERE a.received_at &gt;= #{from} AND a.received_at &lt;= #{to}
+    WHERE i.org_id = #{orgId}
+      AND a.received_at &gt;= #{from}
+      AND a.received_at &lt;= #{to}
     ORDER BY a.received_at ASC, a.id ASC
   </select>
 

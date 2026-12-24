@@ -251,7 +251,7 @@ class ConnectorPreflightTest {
     }
 
     @Test
-    void preflightMockTargetUsesMockProbeAndResult() {
+    void preflightRejectsMockTarget() {
         ConnectorRegistry registry = new ConnectorRegistry();
         FakeAdapter current = new FakeAdapter("alpha", Query.CAP_LOGS, false, 10,
                 ConnectorAdapter.ProbeResult.ok(1), Query.QueryResult.ofLogs("alpha", List.of(), 0, false));
@@ -264,15 +264,9 @@ class ConnectorPreflightTest {
         routing.update(ORG, Map.of(Query.CAP_LOGS, "alpha"));
         ConnectorService service = service(registry, mapper, routing);
 
-        ConnectorService.RoutePreflight result = service.preflightRoute(ORG, Query.CAP_LOGS, "mock-logs", null);
-
-        assertTrue(result.target().configured());
-        assertTrue(result.target().mock());
-        assertEquals("mock", result.target().connectorStatus());
-        assertTrue(result.targetProbe().available());
-        assertTrue(result.candidate().mock());
-        assertTrue(result.switchable());
-        assertNull(result.blockingReason());
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.preflightRoute(ORG, Query.CAP_LOGS, "mock-logs", null));
+        assertTrue(ex.getMessage().contains("Mock") || ex.getMessage().contains("停用"), ex.getMessage());
     }
 
     @Test

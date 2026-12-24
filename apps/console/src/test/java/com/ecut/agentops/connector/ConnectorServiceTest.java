@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,6 +16,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -60,6 +62,31 @@ class ConnectorServiceTest {
                 "编排执行与只读定位冲突，不应出现");
         assertFalse(list.stream().anyMatch(c -> "Communication".equals(c.getCategory())),
                 "飞书通知走 NotificationService，不经连接器");
+    }
+
+    @Test
+    void dockerInitialConfigUsesSshTargetFallbackChain() {
+        BuiltinConnectors.Definition state = builtinConnectors.findByAdapterType("docker-state");
+        BuiltinConnectors.Definition deploy = builtinConnectors.findByAdapterType("docker-deploy");
+        assertNotNull(state);
+        assertNotNull(deploy);
+        String stateCfg = connectorService.initialConfig(state);
+        String deployCfg = connectorService.initialConfig(deploy);
+        assertTrue(stateCfg.contains("\"sshTarget\":\"root@invalid\""), stateCfg);
+        assertTrue(deployCfg.contains("\"sshTarget\":\"root@invalid\""), deployCfg);
+        assertFalse(stateCfg.contains("\"sshTarget\":\"\""), stateCfg);
+    }
+
+    @Test
+    void logTraceInitialConfigUsesLokiBaseUrlAndMergeKeepsExistingKeys() {
+        BuiltinConnectors.Definition trace = builtinConnectors.findByAdapterType("log-trace");
+        assertNotNull(trace);
+        String cfg = connectorService.initialConfig(trace);
+        assertTrue(cfg.contains("\"baseUrl\":\"http://127.0.0.1:13100\""), cfg);
+        String merged = connectorService.mergeMissingConfig(
+                "{\"baseUrl\":\"http://custom:9999\",\"tenant\":\"t1\"}", cfg);
+        assertTrue(merged.contains("http://custom:9999"), merged);
+        assertTrue(merged.contains("t1"), merged);
     }
 
     @Test
@@ -122,7 +149,13 @@ class ConnectorServiceTest {
                 .filter(c -> "调用链重建".equals(c.getName()))
                 .findFirst().orElseThrow();
         assertNotNull(trace.getConfigSchema());
-        assertTrue(trace.getConfigSchema().isEmpty(), "无结构化字段的适配器返回空列表");
+        assertEquals(4, trace.getConfigSchema().size(), "log-trace 配置 schema 含 baseUrl/tenant/bearerToken/extraSelector");
+        assertTrue(trace.getConfigSchema().stream().anyMatch(f -> "baseUrl".equals(f.key()) && f.required()));
+        assertTrue(trace.getConfigSchema().stream().anyMatch(f -> "bearerToken".equals(f.key()) && f.secret()));
+        ConnectorService.ConnectorView github = connectorService.list().stream()
+                .filter(c -> "代码变更".equals(c.getName()))
+                .findFirst().orElseThrow();
+        assertTrue(github.getConfigSchema().isEmpty(), "无结构化字段的 Mock 适配器返回空列表");
     }
 
     @Test
@@ -154,7 +187,7 @@ class ConnectorServiceTest {
                 .filter(c -> "调用链重建".equals(c.getName()))
                 .findFirst().orElseThrow();
         ConnectorService.ConnectorView after = connectorService.connect(target.getId());
-        // 测试环境没有样本目录，真实适配器探测失败后应回写 disconnected 并带错误原因
+        // 测试环境未运行本地 Loki，真实适配器探测失败后应回写 disconnected 并带错误原因
         assertEquals(Connector.STATUS_DISCONNECTED, after.getStatus());
         assertNotNull(after.getProbeError());
     }
@@ -177,18 +210,15 @@ class ConnectorServiceTest {
     }
 
     @Test
-    void queryOnMockCapabilityIsMarkedMock() {
+    void removedSkeletonAdaptersCannotBeRouted() {
         connectorService.syncBuiltins();
-        // 显式把调用链路由到骨架适配器，验证 Mock 标注与显式路由契约
-        routingService.update(Map.of(Query.CAP_TRACE, "trace"));
-        try {
-            Query.QueryResult r = connectorService.query(Query.CAP_TRACE,
-                    Query.QueryRequest.of("order-service", null));
-            assertNotNull(r);
-            assertTrue(r.mock(), "显式路由到骨架适配器时必须标注 mock");
-        } finally {
-            routingService.update(Map.of(Query.CAP_TRACE, "log-trace"));
-        }
+        assertNull(registry.findOne("trace"), "调用链骨架适配器已移除");
+        assertNull(registry.findOne("service-state"), "服务状态骨架适配器已移除");
+        assertNull(registry.findOne("deploy-history"), "部署历史骨架适配器已移除");
+        assertNull(registry.findOne("alert-source"), "告警源骨架适配器已移除");
+        assertThrows(IllegalArgumentException.class,
+                () -> routingService.update(Map.of(Query.CAP_TRACE, "trace")),
+                "路由不能显式指向已移除的 Mock 骨架适配器");
     }
 
 
@@ -235,5 +265,44 @@ class ConnectorServiceTest {
         connectorService.syncBuiltins();
         assertThrows(com.ecut.agentops.web.NotFoundException.class,
                 () -> connectorService.query("no.such.capability", Query.QueryRequest.of("x", "y")));
+    }
+
+    @Test
+    void queryBeyondRetentionReturnsNotObtainedWithoutCallingAdapter() {
+        LocalDateTime end = LocalDateTime.now().minusDays(10);
+        Query.QueryRequest request = new Query.QueryRequest("product-service", "process_cpu_usage",
+                List.of(), end.minusMinutes(5), end, 10, null, null);
+        Query.QueryResult result = connectorService.query(Query.CAP_METRICS, request, 1L);
+        assertTrue(result.notObtained());
+        assertEquals("retention_exceeded", result.notObtainedReason());
+        assertTrue(result.error() != null && result.error().contains("保留期"), result.error());
+        assertNotNull(result.provenance());
+        assertTrue(result.provenance().notObtained());
+        assertEquals("retention_exceeded", result.provenance().notObtainedReason());
+    }
+
+    @Test
+    void provenanceCarriesTimeWindowMetadata() {
+        LocalDateTime now = LocalDateTime.now();
+        Query.TimeWindow window = Query.TimeWindow.ofModel(now.minusMinutes(5), now.minusMinutes(1));
+        Query.QueryRequest request = new Query.QueryRequest("product-service", "process_cpu_usage",
+                List.of(), window.effectiveStart(), window.effectiveEnd(), 10, null, null, window);
+        Query.QueryResult result = connectorService.query(Query.CAP_METRICS, request, 1L);
+        assertNotNull(result.provenance());
+        assertEquals(Query.TimeWindow.SOURCE_MODEL, result.provenance().timeRangeSource());
+        assertEquals(window.requestedWindowText(), result.provenance().requestedWindow());
+        assertEquals(window.effectiveWindowText(), result.provenance().effectiveWindow());
+        assertFalse(result.provenance().windowClamped());
+        assertFalse(result.notObtained());
+    }
+
+    @Test
+    void alertsQueryIgnoresRetentionWindow() {
+        LocalDateTime old = LocalDateTime.now().minusDays(10);
+        Query.QueryRequest request = new Query.QueryRequest("product-service", null, List.of(),
+                old.minusMinutes(5), old, 10, null, null);
+        Query.QueryResult result = connectorService.query(Query.CAP_ALERTS, request, 1L);
+        assertFalse(result.notObtained());
+        assertFalse(result.mock());
     }
 }

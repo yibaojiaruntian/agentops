@@ -50,15 +50,15 @@
 - **THEN** 结果中标注已截断且实际条数不超过上限
 
 ### Requirement: 调用链与服务状态查询
-系统 SHALL 提供调用链与服务状态的查询入口；存在真实适配器时 MUST 返回真实数据并标注 `mock=false` 与数据源来源；无真实数据或适配器不可达时 MUST 返回可读错误或明确空结果，MUST NOT 用 Mock 数据冒充真实数据；仅当能力不存在任何真实适配器时才允许返回 `mock=true` 的占位结构。
+系统 SHALL 提供调用链与服务状态的查询入口；存在真实适配器时 MUST 返回真实数据并标注 `mock=false` 与数据源来源；调用链 MUST 从 Loki 日志重建，服务状态 MUST 来自容器事实与 Prometheus 指标；适配器未配置、不可达、返回错误或无数据时 MUST 返回可读错误、明确空结果或 `not_obtained` 标注，MUST NOT 用 Mock 数据或本地样本冒充真实数据，MUST NOT 保留 Mock 占位适配器。
 
 #### Scenario: 调用链查询
-- **WHEN** 按服务或 `traceId` 查询调用链且存在包含 `traces.json` 的事故样本
-- **THEN** 返回从日志重建的调用链条目，含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError`，且 `mock=false`
+- **WHEN** 按服务或 `traceId` 查询调用链且 Loki 可用
+- **THEN** 返回从 Loki 日志重建的调用链条目，含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError`，且 `mock=false`
 
 #### Scenario: 无样本时不伪造调用链
-- **WHEN** 查询调用链但找不到与事故时间匹配的样本或样本缺少 `traces.json`
-- **THEN** 返回失败错误说明原因，不返回 Mock 调用链
+- **WHEN** 查询调用链但 Loki 不可达或时间窗内无日志数据
+- **THEN** 不可达时返回可读错误、无数据时返回空列表或 `not_obtained` 标注，不返回 Mock 调用链也不读取样本目录
 
 #### Scenario: 服务状态查询
 - **WHEN** 查询某服务的运行状态且服务器 SSH 与 Prometheus 可用
@@ -69,11 +69,11 @@
 - **THEN** 返回可读错误，不用 Mock 占位替代真实状态
 
 ### Requirement: 调用链、服务状态与部署历史的能力查询
-系统 SHALL 在工具网关中支持调用链（`trace.query`）、服务状态（`service.state`）与部署历史（`deploy.history`）三类能力查询：调用链请求 MUST 支持按 `traceId` 或 `service` 查询并返回含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError` 的条目；服务状态查询 MUST 返回含 `service`、`status`、`restartCount`、`cpuPercent`、`memoryMb` 的条目；部署历史查询 MUST 返回含 `service`、`version`、`changedAt`、`summary` 的部署条目列表。三类查询的真实适配器可用时 MUST 返回真实数据并标注 `mock=false`；仅当能力无真实适配器时 MUST 返回占位条目并显式标注 `mock=true`，MUST NOT 返回伪造的真实数据。
+系统 SHALL 在工具网关中支持调用链（`trace.query`）、服务状态（`service.state`）与部署历史（`deploy.history`）三类能力查询：调用链请求 MUST 支持按 `traceId` 或 `service` 查询并返回含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError` 的条目；服务状态查询 MUST 返回含 `service`、`status`、`restartCount`、`cpuPercent`、`memoryMb` 的条目；部署历史查询 MUST 返回含 `service`、`version`、`changedAt`、`summary` 的部署条目列表。三类查询 MUST 由真实适配器返回真实数据并标注 `mock=false`；适配器不可用或执行失败时 MUST 返回可读错误、空结果或 `not_obtained` 标注，MUST NOT 返回 `mock=true` 的占位条目或伪造真实数据。
 
 #### Scenario: 服务状态查询返回 Mock 占位
-- **WHEN** 通过网关请求服务状态查询且仅有骨架适配器（无真实适配器）
-- **THEN** 返回含 `mock: true` 的服务状态条目
+- **WHEN** 通过网关请求服务状态查询但组织未配置可用的真实适配器
+- **THEN** 返回可读错误或 `not_obtained` 标注，不返回 `mock=true` 的服务状态条目
 
 #### Scenario: 调用链查询携带 traceId
 - **WHEN** 通过网关请求调用链查询并传入 `traceId`
@@ -84,15 +84,19 @@
 - **THEN** 返回含镜像版本、变更时间与摘要的 `deployments` 列表，且 `mock=false`
 
 ### Requirement: 事故上下文透传
-系统 SHALL 在工具请求中透传事故标识以定位该事故的取证样本：Java 工具网关 MUST 接受请求头 `X-Incident-Id` 并写入查询请求；Python 诊断任务调用工具网关时 MUST 携带当前事故 ID；事故标识非法时 MUST 返回参数校验错误。调用链查询 MUST 优先按事故标识定位事故样本，事故找不到匹配样本时 MUST 返回原因而不是回退到其他样本。
+系统 SHALL 在工具请求中透传事故标识以解析查询所属组织与注入事故时间窗：Java 工具网关 MUST 接受请求头 `X-Incident-Id` 并写入查询请求；Python 诊断任务调用工具网关时 MUST 携带当前事故 ID；事故标识非法时 MUST 返回参数校验错误，事故不存在时 MUST 返回资源不存在错误。调用链查询 MUST 使用该事故标识解析组织与时间窗，MUST NOT 再按事故标识定位本地样本目录。
 
 #### Scenario: 诊断任务携带事故 ID 调用工具
 - **WHEN** Python 诊断任务为事故 12 调用工具网关
-- **THEN** 请求包含 `X-Incident-Id: 12`，Java 查询请求携带 `incidentId=12`
+- **THEN** 请求包含 `X-Incident-Id: 12`，Java 查询请求携带 `incidentId=12` 并用其解析组织与事故时间窗
 
 #### Scenario: 事故样本缺失时明确返回原因
-- **WHEN** 事故 12 没有时间匹配的取证样本
-- **THEN** 调用链查询返回未找到样本的原因，不读取其他事故样本冒充
+- **WHEN** 事故对应时间窗内没有可重建的日志数据或 Loki 不可达
+- **THEN** 返回可读错误、空结果或 `not_obtained` 标注，不读取其他事故样本冒充
+
+#### Scenario: 事故不存在或标识非法明确报错
+- **WHEN** 请求携带不存在的事故标识或非法 `X-Incident-Id`
+- **THEN** 分别返回资源不存在错误与参数校验错误，不发起数据源查询
 
 ### Requirement: 实时远程日志检索
 系统 SHALL 提供通过只读 SSH 直接检索服务器日志的日志适配器：按服务、关键字与时间窗口检索，MUST 对服务名与关键字做安全校验与转义，MUST 限制单次返回行数并在结果中标注命中总数与是否截断；SSH 目标未配置、命令失败或超时 MUST 返回可读错误，MUST NOT 回退到过期本地日志或伪造日志行。系统 SHALL 同时保留本地日志文件适配器用于离线回放与评测，并允许按能力路由在两者间切换。
@@ -179,7 +183,7 @@
 - **THEN** 返回的既有字段（时序 / 日志与命中计数）与变更前一致，新增字段不影响既有解析
 
 ### Requirement: 查询溯源（provenance）
-系统 SHALL 在每次数据源查询结果中附带溯源信息：实际使用的适配器类型、连接器实例 ID 与实例名、环境标识、下发的查询描述、生效的时间窗与是否由后端补齐默认窗口、是否截断、是否部分失败与原因、执行耗时与取数时间。溯源信息 MUST NOT 包含任何连接器配置值或密钥。适配器 MUST NOT 返回伪造成真实数据的溯源。
+系统 SHALL 在每次数据源查询结果中附带溯源信息：实际使用的适配器类型、连接器实例 ID 与实例名、环境标识、下发的查询描述、生效的时间窗与是否由后端补齐默认窗口、时间窗来源（`timeRangeSource=model|incident|default`）、请求时间窗 `requestedWindow`、生效时间窗 `effectiveWindow`、是否被最大窗口截断 `windowClamped` 与截断原因 `clampReason`、是否未获取 `notObtained` 与原因 `notObtainedReason`、是否截断、是否部分失败与原因、执行耗时与取数时间。溯源信息 MUST NOT 包含任何连接器配置值或密钥。适配器 MUST NOT 返回伪造成真实数据的溯源。
 
 #### Scenario: 按实例路由查询时溯源指向该实例
 - **WHEN** 当前组织某能力路由绑定到 `instance:<id>` 并执行查询
@@ -194,8 +198,16 @@
 - **THEN** 溯源中的查询描述、时间窗与其它字段都不包含该密钥值或配置值
 
 #### Scenario: 时间窗补齐被标注
-- **WHEN** 请求未提供时间窗而适配器使用默认回看窗口
-- **THEN** 溯源记录生效的时间窗并标注该窗口由后端补齐
+- **WHEN** 请求未提供时间窗而溯源记录生效窗口
+- **THEN** 溯源记录生效的时间窗并标注由后端补齐或由事故注入及其来源
+
+#### Scenario: 时间窗截断被标注
+- **WHEN** 注入的事故时间窗被最大窗口截断
+- **THEN** 溯源包含 `requestedWindow`、`effectiveWindow`、`windowClamped=true` 与 `clampReason=max_window`
+
+#### Scenario: 未获取结果被标注
+- **WHEN** 查询因超过保留期未向数据源取数
+- **THEN** 溯源与结果标注 `notObtained=true` 与 `notObtainedReason=retention_exceeded`
 
 ### Requirement: 部分失败的如实标注
 系统 SHALL 在组合能力（同一查询依赖多个数据源）部分子查询失败时，如实标注结果 `partial=true` 并给出原因，同时保留已成功获取的数据；MUST NOT 因部分失败而丢弃全部数据，也 MUST NOT 把部分失败伪装为完全成功。
@@ -207,17 +219,6 @@
 #### Scenario: 全部子查询成功不标部分失败
 - **WHEN** 组合查询的所有子查询均成功
 - **THEN** 结果不标注部分失败
-
-### Requirement: 未接真实源能力的显式占位
-系统 SHALL 在 `alerts.query` 与 `service.topology` 尚无真实适配器时提供骨架适配器返回占位结构，并 MUST 显式标注 `mock=true`；骨架适配器 MUST 以低于一切真实适配器的优先级参与 `auto` 路由，MUST NOT 在存在真实适配器时被选中，MUST NOT 伪造真实告警或真实拓扑数据。
-
-#### Scenario: 无真实告警源时返回占位
-- **WHEN** 请求 `alerts.query` 且该能力没有真实适配器
-- **THEN** 返回 `mock=true` 的占位告警条目，不伪造真实告警
-
-#### Scenario: 无真实拓扑源时返回空拓扑
-- **WHEN** 请求 `service.topology` 且该能力没有真实适配器
-- **THEN** 返回 `mock=true` 的空节点与边结构，不伪造真实拓扑
 
 ### Requirement: 溯源记录实际应用的标签
 系统 SHALL 在查询溯源中记录本次查询实际应用的服务标签键值（`labelsApplied`）：有映射时 MUST 为换算后的实际标签，无映射时 MUST 为空。溯源 MUST 同时包含换算后的查询描述，使"规范服务名 → 实际下发标签"可追溯。
@@ -240,3 +241,78 @@
 #### Scenario: 拓扑能力与受管版本一致
 - **WHEN** 受管拓扑切到新版本
 - **THEN** 再次请求 `service.topology` 返回新版本的节点与边
+
+### Requirement: 事故时间窗注入
+系统 SHALL 在工具网关保留模型显式提供的 `start/end` 并标记 `timeRangeSource=model`；时间窗缺失且请求携带有效事故标识时，系统 MUST 使用事故 `started_at` 与 `resolved_at` 计算时间窗 `[started_at - preMargin, min(resolved_at 或当前时间, started_at + maxWindow) + postMargin]` 并标记 `timeRangeSource=incident`，`preMargin` 与 `postMargin` 默认 60 秒、`maxWindow` 默认 10 分钟且均可配置。结束时间受 `started_at + maxWindow` 截断时，溯源 MUST 标注 `windowClamped=true` 与 `clampReason=max_window`。时间窗注入 MUST 只作用于 `metrics.query`、`logs.search`、`trace.query`、`alerts.query`，`service.state`、`deploy.history`、`service.topology` MUST NOT 注入；无时间窗也无事故上下文时 MUST 标记 `timeRangeSource=default`。
+
+#### Scenario: 缺失时间窗时按事故窗口注入
+- **WHEN** 模型调用 `query_metrics` 未传 `start/end`，请求携带事故 12，其 `started_at=2026-12-22 08:57:07`、`resolved_at` 为空，且当前时间晚于 `started_at + 10min`
+- **THEN** 查询生效窗口为 `[2026-12-22 08:56:07, 2026-12-22 09:08:07]`，溯源标记 `timeRangeSource=incident`
+
+#### Scenario: 模型显式时间窗优先
+- **WHEN** 模型调用 `query_logs` 显式传入 `start` 与 `end`
+- **THEN** 查询使用模型传入的时间窗且溯源标记 `timeRangeSource=model`，不被事故窗口覆盖
+
+#### Scenario: 超过最大窗口被截断
+- **WHEN** 事故 `resolved_at` 距 `started_at` 超过 `maxWindow`
+- **THEN** 生效窗口结束时间截断为 `started_at + maxWindow + postMargin`，溯源标记 `windowClamped=true` 与 `clampReason=max_window`
+
+#### Scenario: 非时间序列能力不注入时间窗
+- **WHEN** 模型调用 `get_topology`、`get_service_state` 或 `get_deploy_history` 且未传时间参数
+- **THEN** 不注入事故时间窗，溯源 `timeRangeSource=default`
+
+### Requirement: 查询时间参数解析与校验
+系统 SHALL 在工具网关与连接器查询入口解析 `start/end`：支持不带偏移的 ISO-8601 与带时区偏移的 ISO-8601（如 `Z`、`+08:00`），带偏移的时间 MUST 按服务器本地时区归一。时间格式非法、`start > end`、`start` 或 `end` 晚于当前时间超过 60 秒时，系统 MUST 返回参数校验错误（HTTP 400），MUST NOT 发起数据源请求。
+
+#### Scenario: 带偏移的 ISO-8601 时间被归一
+- **WHEN** 传入 `start=2026-12-22T00:57:07Z` 且服务器时区为东八区
+- **THEN** 解析得到的查询时间为本地时间 `2026-12-22 08:57:07`
+
+#### Scenario: 非法格式或倒置区间返回参数校验错误
+- **WHEN** `start` 格式非法或 `start` 晚于 `end`
+- **THEN** 返回 HTTP 400 参数校验错误，不发起数据源请求
+
+#### Scenario: 未来时间被拒绝
+- **WHEN** `start` 或 `end` 晚于当前时间超过 60 秒
+- **THEN** 返回 HTTP 400 参数校验错误，不发起数据源请求
+
+### Requirement: 查询保留期与未获取标注
+系统 SHALL 按保留期配置（`retention.metricsHours`、`retention.logsHours`，默认 168 小时）校验查询时间窗：当请求时间窗的结束时间早于保留期起点时，系统 MUST 返回 `notObtained=true`、`notObtainedReason=retention_exceeded` 与可读说明，并保留统一结果信封字段；系统 MUST NOT 向数据源发起无意义查询或返回伪造数据。
+
+#### Scenario: 超出保留期返回未获取
+- **WHEN** 查询某一数据源且请求时间窗的结束时间早于其保留期起点
+- **THEN** 返回 `notObtained=true` 与 `notObtainedReason=retention_exceeded`，不向数据源发起请求
+
+#### Scenario: 保留期内查询不标未获取
+- **WHEN** 查询时间窗位于保留期内
+- **THEN** 查询正常执行，`notObtained=false`
+
+### Requirement: 调用链从 Loki 日志重建
+系统 SHALL 使 `trace.query`（适配器 `log-trace`）通过 Loki `query_range` 读取实验床各服务的结构化日志并重建调用链：按作业标签选择器（默认 `job="cascade-fault-lab"`，可附加 `extraSelector`）查询全部服务日志并过滤 `spanName` 含 `/actuator/` 的噪声行，`service` 过滤 MUST 在重建后按「该 trace 是否包含此服务」应用；以 `(traceId, spanId)` 去重并保留信息最全的一条 span，再按 `traceId` 聚合输出含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError` 的条目，其中 `durationMs` 取该 trace 的最大值、`hasError` 为任一 span 的 `errorType` 非空、`service` 取根 span 所属服务。系统 MUST 支持按 `traceId` 与 `service` 过滤、按 `durationMs` 倒序并按 `limit` 截断；MUST NOT 读取本地样本目录的 `traces.json` 或回退到其他事故样本。
+
+#### Scenario: 从 Loki 重建调用链并标注真实来源
+- **WHEN** 时间窗内 Loki 存在某 trace 的多条 span 日志且路由指向 `log-trace`
+- **THEN** 返回从日志重建的调用链条目，含 `traceId`、`service`、`spanCount`、`durationMs`、`hasError`，且 `mock=false`、`source=log-trace`
+
+#### Scenario: 过滤 actuator 且同一 span 多行取信息最全
+- **WHEN** 某 trace 的日志包含 `/actuator/` span 与同一 `(traceId, spanId)` 的多行记录（其中一行带 `durationMs` 与 `errorType`），且该 trace 的 span 分布在多个服务
+- **THEN** actuator 行不出现在结果中，该 span 只计一次并采用信息最全行的字段
+
+#### Scenario: 按 traceId 与 service 过滤并按耗时倒序
+- **WHEN** 查询传入 `traceId` 或 `service` 与 `limit`
+- **THEN** 仅返回命中过滤条件的 trace，按 `durationMs` 倒序且不超过 `limit`
+
+#### Scenario: Loki 无数据时不读取样本目录
+- **WHEN** Loki 查询成功但时间窗内没有可重建的 span
+- **THEN** 返回空调用链列表且 `mock=false`；即使本地存在事故样本目录也不读取其 `traces.json`
+
+### Requirement: 调用链查询分页与截断标注
+系统 SHALL 处理 Loki 单次查询返回条数上限：单页返回达到上限时 MUST 以最后一条的纳秒时间戳为游标继续查询后续时间片，直到时间窗耗尽或累计读取行数达到 `trace.maxLines`（默认 20000）。因达到 `trace.maxLines` 提前结束时 MUST 标注 `truncated=true` 且溯源 `partial=true`，并在 `partialReason` 中说明达到行数上限，结果基于已读取行重建。
+
+#### Scenario: 超过单页上限自动翻页
+- **WHEN** 时间窗内的日志行数超过 Loki 单次查询上限且未达到 `trace.maxLines`
+- **THEN** 系统按时间游标继续查询后续分片并合并结果，不重复也不漏读
+
+#### Scenario: 达到行数上限停止并标注
+- **WHEN** 累计读取行数达到 `trace.maxLines` 而时间窗尚未耗尽
+- **THEN** 停止翻页，结果标注 `truncated=true`，溯源 `partial=true` 且 `partialReason` 说明行数上限

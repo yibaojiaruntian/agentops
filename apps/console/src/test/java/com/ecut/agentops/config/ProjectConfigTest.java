@@ -95,6 +95,54 @@ class ProjectConfigTest {
     }
 
     @Test
+    void dockerSshTargetFallsBackFromDockerToTopologyToCapture() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {"datasources":{"docker":{"sshTarget":"root@docker"}},
+                 "topology":{"discovery":{"sshTarget":"root@topology"}},
+                 "capture":{"sshTarget":"root@capture"}}
+                """);
+        assertEquals("root@docker", new ProjectConfig(tmp).dockerSshTarget());
+
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {"datasources":{"docker":{"sshTarget":"   "}},
+                 "topology":{"discovery":{"sshTarget":"root@topology"}},
+                 "capture":{"sshTarget":"root@capture"}}
+                """);
+        assertEquals("root@topology", new ProjectConfig(tmp).dockerSshTarget());
+
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {"topology":{"discovery":{"sshTarget":""}},
+                 "capture":{"sshTarget":"root@capture"}}
+                """);
+        assertEquals("root@capture", new ProjectConfig(tmp).dockerSshTarget());
+    }
+
+    @Test
+    void readsTimeWindowAndRetentionConfigWithDefaults() throws Exception {
+        Files.writeString(tmp.resolve("project.template.json"), "{}");
+        Files.writeString(tmp.resolve("user.project.json"), "{}");
+        ProjectConfig defaults = new ProjectConfig(tmp, name -> null);
+        assertEquals(60, defaults.timeWindowPreMarginSeconds());
+        assertEquals(60, defaults.timeWindowPostMarginSeconds());
+        assertEquals(600, defaults.timeWindowMaxWindowSeconds());
+        assertEquals(168, defaults.retentionMetricsHours());
+        assertEquals(168, defaults.retentionLogsHours());
+        assertEquals(20000, defaults.traceMaxLines());
+
+        Files.writeString(tmp.resolve("user.project.json"), """
+                {"agent":{"timeWindow":{"preMarginSeconds":30,"postMarginSeconds":45,"maxWindowSeconds":300}},
+                 "retention":{"metricsHours":24,"logsHours":48}}
+                """);
+        ProjectConfig cfg = new ProjectConfig(tmp, name -> null);
+        assertEquals(30, cfg.timeWindowPreMarginSeconds());
+        assertEquals(45, cfg.timeWindowPostMarginSeconds());
+        assertEquals(300, cfg.timeWindowMaxWindowSeconds());
+        assertEquals(24, cfg.retentionMetricsHours());
+        assertEquals(48, cfg.retentionLogsHours());
+    }
+
+    @Test
     void envOverridesFeishuConfig() throws Exception {
         Files.writeString(tmp.resolve("project.template.json"), "{}");
         Files.writeString(tmp.resolve("user.project.json"), """

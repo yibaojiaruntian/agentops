@@ -65,18 +65,21 @@ public class AlertHistoryConnectorAdapter implements ConnectorAdapter {
             String service = request == null ? null : request.service();
             int limit = request == null ? Query.DEFAULT_LIMIT : request.effectiveLimit(Query.DEFAULT_LIMIT);
 
-            List<AlertClusterRow> rows = alertMapper.selectCluster(from, to);
-            List<Query.AlertItem> alerts = new ArrayList<>();
+            Long orgId = context == null || context.orgId() == null
+                    ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID
+                    : context.orgId();
+            List<AlertClusterRow> rows = alertMapper.selectCluster(orgId, from, to);
+            List<Query.AlertItem> matched = new ArrayList<>();
             for (AlertClusterRow row : rows) {
                 if (service != null && !service.isBlank() && !service.equals(row.getServiceName())) {
                     continue;
                 }
-                alerts.add(toAlertItem(row));
-                if (alerts.size() >= limit) {
-                    break;
-                }
+                matched.add(toAlertItem(row));
             }
-            boolean truncated = rows.size() > alerts.size();
+            boolean truncated = matched.size() > limit;
+            List<Query.AlertItem> alerts = truncated
+                    ? new ArrayList<>(matched.subList(0, limit))
+                    : matched;
             Query.QueryResult base = Query.QueryResult.ofAlerts(TYPE, alerts, false);
             if (!truncated) {
                 return base;

@@ -151,7 +151,6 @@ export interface TopologyEdge {
 /** 服务拓扑视图。available=false 时 nodes/edges 为空，error 给出不可用原因。 */
 export interface TopologyView {
   available: boolean
-  sampleDir: string | null
   root: string | null
   nodes: TopologyNode[]
   edges: TopologyEdge[]

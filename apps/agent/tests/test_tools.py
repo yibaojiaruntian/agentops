@@ -103,6 +103,38 @@ def test_summary_without_provenance_stays_valid(monkeypatch):
     assert 'provenance' not in parsed
 
 
+def test_summary_preserves_time_window_provenance_and_not_obtained(monkeypatch):
+    recorded = []
+    data = {
+        'tool': 'query_metrics', 'mock': False, 'source': 'prometheus',
+        'series': [], 'notObtained': True, 'notObtainedReason': 'retention_exceeded',
+        'provenance': {
+            'adapterType': 'prometheus', 'connectorId': 9,
+            'connectorName': 'Prometheus 指标', 'environment': 'default',
+            'query': 'process_cpu_usage{service="x"}', 'timeRange': 'start ~ end',
+            'timeRangeDefaulted': False, 'timeRangeSource': 'incident',
+            'requestedWindow': '2026-12-22 08:56:07 ~ 2026-12-22 09:08:07',
+            'effectiveWindow': '2026-12-22 08:56:07 ~ 2026-12-22 09:06:07',
+            'windowClamped': True, 'clampReason': 'max_window',
+            'notObtained': True, 'notObtainedReason': 'retention_exceeded',
+            'partial': False, 'latencyMs': 12, 'fetchedAt': '2026-12-22T09:10:00',
+        },
+    }
+    mod = _stub_gateway(monkeypatch, recorded, data)
+    out = mod.query_metrics('x', 'process_cpu_usage')
+    parsed = json.loads(out)
+    assert parsed['notObtained'] is True
+    assert parsed['notObtainedReason'] == 'retention_exceeded'
+    prov = parsed['provenance']
+    assert prov['timeRangeSource'] == 'incident'
+    assert prov['requestedWindow'].startswith('2026-12-22 08:56:07')
+    assert prov['effectiveWindow'].endswith('09:06:07')
+    assert prov['windowClamped'] is True
+    assert prov['clampReason'] == 'max_window'
+    assert prov['notObtained'] is True
+    assert prov['notObtainedReason'] == 'retention_exceeded'
+
+
 def test_execute_unknown_tool_returns_available_list():
     out = execute('no_such_tool', {})
     assert 'Error' in out

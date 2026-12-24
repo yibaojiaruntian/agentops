@@ -115,12 +115,12 @@ class ReportControllerTest {
         Mockito.when(incidentService.require(9002L)).thenReturn(incident(9002L));
         Mockito.when(funnelService.clusterAlerts(Mockito.any(Incident.class))).thenReturn(List.of());
         Mockito.when(topologyService.of(Mockito.any(Incident.class), Mockito.any())).thenReturn(
-                new TopologyService.TopologyView(false, null, null, List.of(), List.of(), 0, 0, "未找到样本目录"));
+                new TopologyService.TopologyView(false, null, List.of(), List.of(), 0, 0, "尚未配置服务拓扑"));
 
         mvc.perform(get("/api/incidents/9002/topology"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.available").value(false))
-                .andExpect(jsonPath("$.data.error").value("未找到样本目录"));
+                .andExpect(jsonPath("$.data.error").value("尚未配置服务拓扑"));
     }
 
     @Test

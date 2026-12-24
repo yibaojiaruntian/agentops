@@ -133,6 +133,7 @@ public class ConnectorRoutingService {
             ConnectorRoute row = stored.get(cap);
             current.put(cap, row == null ? "auto" : routeValue(row));
             List<ConnectorAdapter> adapters = registry.findByCapability(cap).stream()
+                    .filter(a -> !a.mock())
                     .sorted(Comparator.comparingInt(ConnectorAdapter::priority)
                             .thenComparing(ConnectorAdapter::type))
                     .toList();
@@ -252,6 +253,9 @@ public class ConnectorRoutingService {
         ConnectorAdapter adapter = registry.findOne(adapterType);
         if (adapter == null) {
             throw new IllegalArgumentException("适配器不存在: " + adapterType);
+        }
+        if (adapter.mock()) {
+            throw new IllegalArgumentException("适配器已停用（Mock 骨架不再支持路由）: " + adapterType);
         }
         if (!adapter.capabilities().contains(capability)) {
             throw new IllegalArgumentException("适配器 " + adapterType + " 不支持能力 " + capability);

@@ -125,7 +125,7 @@ class ConnectorRoutingServiceTest {
     }
 
     @Test
-    void autoUsesMockOnlyWhenNoRealAdapter() {
+    void autoWithoutRealAdapterReturnsError() {
         ConnectorRegistry registry = new ConnectorRegistry();
         registry.register(adapter("mock", Query.CAP_LOGS, true,
                 Query.QueryResult.empty("mock", true)));
@@ -134,7 +134,21 @@ class ConnectorRoutingServiceTest {
                 registry, new BuiltinConnectors(), config("auto"), routing);
         Query.QueryResult r = service.query(Query.CAP_LOGS,
                 new Query.QueryRequest("gateway-service", null, List.of(), null, null, 10, null, null));
-        assertTrue(r.mock());
+        assertNotNull(r.error());
+        assertFalse(r.mock());
+        assertTrue(r.error().contains("真实"), r.error());
+    }
+
+    @Test
+    void rejectsRoutingToMockAdapterAndHidesThemFromView() {
+        ConnectorRegistry registry = new ConnectorRegistry();
+        registry.register(adapter("real", Query.CAP_LOGS, false, Query.QueryResult.ofLogs("real", List.of(), 0, false)));
+        registry.register(adapter("mock", Query.CAP_LOGS, true, Query.QueryResult.empty("mock", true)));
+        ConnectorRoutingService routing = new ConnectorRoutingService(registry, config("auto"), new InMemoryRouteMapper());
+        assertThrows(IllegalArgumentException.class, () -> routing.update(Map.of(Query.CAP_LOGS, "mock")));
+        ConnectorRoutingService.RoutesView view = routing.view(1L);
+        assertEquals(List.of("real"), view.available().get(Query.CAP_LOGS));
+        assertTrue(view.instances().get(Query.CAP_LOGS).isEmpty());
     }
 
     @Test

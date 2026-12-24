@@ -37,6 +37,15 @@ public final class ConnectorConfigSchemas {
                             "service", "日志流中表示服务名的标签，默认 service"),
                     field("extraSelector", "附加选择器（可选）", "text", false,
                             "env=\"prod\"", "附加标签匹配条件，如 env=\"prod\", namespace=\"lab\""));
+            case "log-trace" -> List.of(
+                    field("baseUrl", "Loki 地址", "text", true,
+                            "http://127.0.0.1:13100", "用于重建调用链的 Loki HTTP API 根地址"),
+                    field("tenant", "租户 ID（可选）", "text", false,
+                            "", "多租户 Loki 的 X-Scope-OrgID，单租户留空"),
+                    field("bearerToken", "访问令牌（可选）", "password", false,
+                            "", "Authorization: Bearer 令牌，读取时返回 ***"),
+                    field("extraSelector", "附加选择器（可选）", "text", false,
+                            "env=\"prod\"", "附加标签匹配条件；未填时默认按 job=\"cascade-fault-lab\" 查询"));
             case "docker-state", "docker-deploy" -> List.of(
                     field("sshTarget", "SSH 目标", "text", true,
                             "root@118.31.111.236", "只读 SSH 目标，需已配置免密登录"));

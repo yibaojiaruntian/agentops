@@ -1,24 +1,28 @@
 package com.ecut.agentops.connector;
 
-import com.ecut.agentops.mapper.IncidentMapper;
-import com.ecut.agentops.model.Incident;
-import com.ecut.agentops.service.SampleResolver;
+import com.ecut.agentops.config.ProjectConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.net.ConnectException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * 真实调用链适配器（log-trace）：读取事故样本目录中由服务日志重建的 traces.json。
- * 事故上下文用于定位样本；找不到样本时返回原因，不读取其他事故样本冒充。
+ * 真实调用链适配器（log-trace）：通过 Loki query_range 读取实验床各服务的结构化 JSON 日志，
+ * 由 LokiTraceRebuilder 按 span 去重聚合重建调用链。
+ * 不读取本地样本目录或 traces.json；service 过滤在重建后应用，LogQL 不按 service 收窄。
  */
 @Component
 public class LogTraceConnectorAdapter implements ConnectorAdapter {
@@ -26,21 +30,25 @@ public class LogTraceConnectorAdapter implements ConnectorAdapter {
     public static final String TYPE = "log-trace";
     public static final String PROVIDER = "LogTrace";
     static final int MAX_TRACES = 50;
+    static final int PAGE_LIMIT = 5000;
+    static final int DEFAULT_MAX_LINES = 20000;
+    static final String DEFAULT_JOB = "cascade-fault-lab";
+    private static final Pattern TRACE_ID = Pattern.compile("[A-Za-z0-9_.-]{1,128}");
 
-    private final SampleResolver sampleResolver;
-    private final IncidentMapper incidentMapper;
+    private final ProjectConfig projectConfig;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final HttpClient http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3)).build();
 
-    public LogTraceConnectorAdapter(SampleResolver sampleResolver, IncidentMapper incidentMapper) {
-        this.sampleResolver = sampleResolver;
-        this.incidentMapper = incidentMapper;
+    public LogTraceConnectorAdapter(ProjectConfig projectConfig) {
+        this.projectConfig = projectConfig;
     }
 
     @Override public String type() { return TYPE; }
     @Override public String provider() { return PROVIDER; }
     @Override public String category() { return com.ecut.agentops.model.Connector.CATEGORY_MONITORING; }
     @Override public String displayName() { return "调用链重建"; }
-    @Override public String description() { return "从事故样本 traces.json（服务日志重建）查询调用链，支持 traceId 与服务过滤"; }
+    @Override public String description() { return "从 Loki 服务日志重建调用链，支持 traceId 与服务过滤"; }
     @Override public Set<String> capabilities() { return Set.of(Query.CAP_TRACE); }
     @Override public boolean mock() { return false; }
     @Override public int priority() { return 10; }
@@ -48,146 +56,192 @@ public class LogTraceConnectorAdapter implements ConnectorAdapter {
     @Override
     public ProbeResult probe(ConnectorContext context) {
         long start = System.currentTimeMillis();
-        Path root = sampleResolver.samplesRoot();
-        if (root == null || !Files.isDirectory(root)) {
-            return ProbeResult.failed("样本根目录不存在: " + root, System.currentTimeMillis() - start);
+        String base = LokiSupport.baseUrl(context);
+        if (base == null) {
+            return ProbeResult.failed("未配置 Loki 地址", 0);
         }
-        for (Path dir : sampleResolver.sampleDirs()) {
-            if (Files.isRegularFile(dir.resolve("traces.json"))) {
-                return ProbeResult.ok(System.currentTimeMillis() - start);
+        try {
+            HttpRequest req = LokiSupport.requestBuilder(base + "/ready", context)
+                    .timeout(Duration.ofSeconds(3)).GET().build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            long elapsed = System.currentTimeMillis() - start;
+            return res.statusCode() == 200
+                    ? ProbeResult.ok(elapsed)
+                    : ProbeResult.failed(LokiSupport.redact("Loki 返回 " + res.statusCode(), context), elapsed);
+        } catch (Exception e) {
+            String reason = e.getMessage();
+            if (reason == null || reason.isBlank()) {
+                reason = "无法连接 " + base + "（Loki 未启动或隧道未建立）";
             }
+            return ProbeResult.failed(LokiSupport.redact("Loki 不可达: " + reason, context),
+                    System.currentTimeMillis() - start);
         }
-        return ProbeResult.failed("样本目录中没有 traces.json", System.currentTimeMillis() - start);
     }
 
     @Override
     public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
-        String traceId = request == null ? null : request.traceId();
-        String service = request == null ? null : request.service();
-        return "事故取证样本 traces.json"
-                + (traceId == null || traceId.isBlank() ? "" : " traceId=" + traceId)
-                + (service == null || service.isBlank() ? "" : " service=" + service);
+        try {
+            String traceId = request == null ? null : request.traceId();
+            if (traceId != null && !traceId.isBlank() && !TRACE_ID.matcher(traceId.trim()).matches()) {
+                return "";
+            }
+            return LokiSupport.buildTraceLogQl(job(context), LokiSupport.extraSelector(context), traceId);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     @Override
     public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
+        String base = LokiSupport.baseUrl(context);
+        if (base == null) {
+            return Query.QueryResult.failure(TYPE, false, "未配置 Loki 地址");
+        }
+        String traceId = request == null ? null : trimToNull(request.traceId());
+        if (traceId != null && !TRACE_ID.matcher(traceId).matches()) {
+            return Query.QueryResult.failure(TYPE, false, "traceId 格式非法: " + traceId);
+        }
+        String logQl;
         try {
-            SampleResolution resolution = resolveSample(request);
-            if (resolution.error != null) {
-                return Query.QueryResult.failure(TYPE, false, resolution.error);
-            }
-            Path tracesFile = resolution.dir.resolve("traces.json");
-            if (!Files.isRegularFile(tracesFile)) {
-                return Query.QueryResult.failure(TYPE, false,
-                        "样本缺少 traces.json: " + resolution.dir.getFileName());
-            }
-            List<Query.TraceEntry> matched = readTraces(tracesFile, request);
-            int limit = request.effectiveLimit(MAX_TRACES);
-            matched.sort(Comparator.comparingLong(Query.TraceEntry::durationMs)
-                    .reversed().thenComparing(Query.TraceEntry::traceId));
-            int total = matched.size();
-            List<Query.TraceEntry> page = total > limit ? new ArrayList<>(matched.subList(0, limit)) : matched;
-            return new Query.QueryResult(TYPE, false, List.of(), List.of(), page, List.of(),
-                    List.of(), total, total > limit, null);
-        } catch (Exception e) {
-            return Query.QueryResult.failure(TYPE, false, "调用链查询失败: " + e.getMessage());
+            logQl = LokiSupport.buildTraceLogQl(job(context), LokiSupport.extraSelector(context), traceId);
+        } catch (IllegalArgumentException e) {
+            return Query.QueryResult.failure(TYPE, false, e.getMessage());
         }
-    }
-
-    private record SampleResolution(Path dir, String error) {
-    }
-
-    private SampleResolution resolveSample(Query.QueryRequest request) {
-        if (request.incidentId() != null) {
-            Incident incident = incidentMapper.selectById(request.incidentId());
-            if (incident == null) {
-                return new SampleResolution(null, "事故不存在: " + request.incidentId());
-            }
-            SampleResolver.Resolution r = sampleResolver.resolve(incident);
-            if (!r.found()) {
-                return new SampleResolution(null, "未找到事故取证样本: " + r.reason());
-            }
-            return new SampleResolution(r.sampleDir(), null);
+        LocalDateTime end = request != null && request.end() != null
+                ? request.end() : LocalDateTime.now();
+        LocalDateTime start = request != null && request.start() != null
+                ? request.start() : end.minus(LokiConnectorAdapter.DEFAULT_LOOKBACK);
+        if (end.isBefore(start)) {
+            return Query.QueryResult.failure(TYPE, false, "结束时间早于开始时间");
         }
-        if (request.start() != null) {
-            SampleResolver.Resolution r = sampleResolver.resolve(request.start());
-            if (!r.found()) {
-                return new SampleResolution(null, "未找到时间匹配的取证样本: " + r.reason());
-            }
-            return new SampleResolution(r.sampleDir(), null);
-        }
-        List<Path> dirs = sampleResolver.sampleDirs();
-        for (int i = dirs.size() - 1; i >= 0; i--) {
-            Path dir = dirs.get(i);
-            if (Files.isRegularFile(dir.resolve("traces.json"))) {
-                return new SampleResolution(dir, null);
-            }
-        }
-        return new SampleResolution(null, "没有包含 traces.json 的取证样本");
-    }
-
-    private List<Query.TraceEntry> readTraces(Path file, Query.QueryRequest request) throws IOException {
-        JsonNode root = mapper.readTree(Files.readString(file));
-        JsonNode traces = root.path("traces");
-        List<JsonNode> nodes = new ArrayList<>();
-        if (traces.isArray()) {
-            traces.forEach(nodes::add);
-        } else if (traces.isObject()) {
-            traces.fields().forEachRemaining(e -> nodes.add(e.getValue()));
-        }
-        String traceId = request.traceId() == null ? "" : request.traceId().trim();
-        String service = request.service() == null ? "" : request.service().trim();
-        List<Query.TraceEntry> out = new ArrayList<>();
-        for (JsonNode t : nodes) {
-            String id = t.path("traceId").asText("");
-            if (!traceId.isEmpty() && !traceId.equalsIgnoreCase(id)) {
-                continue;
-            }
-            Set<String> services = new LinkedHashSet<>();
-            boolean[] hasError = {t.path("hasError").asBoolean(false)};
-            int[] spanCount = {0};
-            String[] primary = {t.path("service").asText("")};
-            collectSpans(t.path("spans"), services, hasError, spanCount, primary);
-            JsonNode topServices = t.path("services");
-            if (topServices.isArray()) {
-                topServices.forEach(s -> {
-                    if (s.isTextual() && !s.asText().isBlank()) {
-                        services.add(s.asText());
+        int maxLines = maxLines();
+        try {
+            List<String> lines = new ArrayList<>();
+            boolean hitMaxLines = false;
+            long cursor = LokiSupport.toEpochNanosLong(start);
+            long endNanos = LokiSupport.toEpochNanosLong(end);
+            while (cursor <= endNanos) {
+                int pageSize = Math.min(PAGE_LIMIT, maxLines - lines.size());
+                if (pageSize <= 0) {
+                    hitMaxLines = true;
+                    break;
+                }
+                String url = base + "/loki/api/v1/query_range?query=" + LokiSupport.enc(logQl)
+                        + "&start=" + cursor + "&end=" + endNanos
+                        + "&limit=" + pageSize + "&direction=forward";
+                JsonNode root = fetchJson(url, base, context);
+                List<Entry> page = entries(root.path("data"));
+                if (page.isEmpty()) {
+                    break;
+                }
+                for (Entry e : page) {
+                    lines.add(e.line());
+                }
+                long maxTs = page.stream().mapToLong(Entry::tsNanos).max().orElse(cursor);
+                if (lines.size() >= maxLines) {
+                    if (page.size() < pageSize) {
+                        break;
                     }
-                });
+                    hitMaxLines = true;
+                    break;
+                }
+                if (page.size() < pageSize || maxTs >= endNanos) {
+                    break;
+                }
+                cursor = maxTs + 1;
             }
-            if (!service.isEmpty() && !services.contains(service)) {
+
+            String serviceFilter = request == null ? null : trimToNull(request.service());
+            List<Query.TraceEntry> rebuilt = LokiTraceRebuilder.rebuild(lines, traceId, serviceFilter);
+            int total = rebuilt.size();
+            int limit = request == null ? MAX_TRACES : request.effectiveLimit(MAX_TRACES);
+            List<Query.TraceEntry> out = total > limit
+                    ? new ArrayList<>(rebuilt.subList(0, limit)) : rebuilt;
+            boolean truncated = hitMaxLines || total > limit;
+            Query.QueryResult result = new Query.QueryResult(TYPE, false, List.of(), List.of(),
+                    out, List.of(), List.of(), total, truncated, null);
+            if (hitMaxLines) {
+                result = result.withProvenance(new Query.Provenance(TYPE, null, null, null,
+                        null, null, false, 0, true,
+                        "达到 trace.maxLines 行数上限: " + maxLines, null));
+            }
+            return result;
+        } catch (Exception e) {
+            return Query.QueryResult.failure(TYPE, false,
+                    LokiSupport.redact("Loki 调用链查询失败: " + e.getMessage(), context));
+        }
+    }
+
+    private int maxLines() {
+        int value = projectConfig == null ? DEFAULT_MAX_LINES : projectConfig.traceMaxLines();
+        return value <= 0 ? DEFAULT_MAX_LINES : value;
+    }
+
+    private static String job(ConnectorContext context) {
+        String job = context == null ? null : context.value("job", DEFAULT_JOB);
+        return job == null || job.isBlank() ? DEFAULT_JOB : job.trim();
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private List<Entry> entries(JsonNode data) {
+        List<Entry> out = new ArrayList<>();
+        JsonNode result = data.path("result");
+        if (!result.isArray()) {
+            return out;
+        }
+        for (JsonNode stream : result) {
+            JsonNode values = stream.path("values");
+            if (!values.isArray()) {
                 continue;
             }
-            String shown = service.isEmpty() ? primary[0] : service;
-            if (shown == null || shown.isBlank()) {
-                shown = services.isEmpty() ? "unknown" : services.iterator().next();
+            for (JsonNode pair : values) {
+                if (!pair.isArray() || pair.size() < 2) {
+                    continue;
+                }
+                long tsNanos;
+                try {
+                    tsNanos = Long.parseLong(pair.get(0).asText().trim());
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                out.add(new Entry(tsNanos, pair.get(1).asText("")));
             }
-            long duration = t.path("durationMs").asLong(0);
-            int spans = spanCount[0] > 0 ? spanCount[0] : t.path("spanCount").asInt(0);
-            out.add(new Query.TraceEntry(id.isEmpty() ? "unknown" : id, shown, spans, duration, hasError[0]));
         }
+        out.sort(Comparator.comparingLong(Entry::tsNanos));
         return out;
     }
 
-    private static void collectSpans(JsonNode spans, Set<String> services, boolean[] hasError,
-                                     int[] spanCount, String[] primary) {
-        if (spans == null || !spans.isArray()) {
-            return;
+    private JsonNode fetchJson(String url, String base, ConnectorContext context)
+            throws IOException, InterruptedException {
+        HttpRequest req = LokiSupport.requestBuilder(url, context)
+                .timeout(Duration.ofSeconds(10)).GET().build();
+        HttpResponse<String> res;
+        try {
+            res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        } catch (ConnectException e) {
+            throw new IOException("无法连接 " + base + "（Loki 未启动或隧道未建立）");
+        } catch (HttpTimeoutException e) {
+            throw new IOException("连接 " + base + " 超时");
         }
-        for (JsonNode span : spans) {
-            spanCount[0]++;
-            String svc = span.path("service").asText("");
-            if (!svc.isBlank()) {
-                services.add(svc);
-                if (primary[0] == null || primary[0].isBlank()) {
-                    primary[0] = svc;
-                }
-            }
-            if (!span.path("errorType").asText("").isBlank() || span.path("hasError").asBoolean(false)) {
-                hasError[0] = true;
-            }
-            collectSpans(span.path("children"), services, hasError, spanCount, primary);
+        if (res.statusCode() != 200) {
+            throw new IOException("Loki 返回 HTTP " + res.statusCode()
+                    + "，响应: " + LokiSupport.truncate(res.body(), 200));
         }
+        JsonNode root = mapper.readTree(res.body());
+        if (!"success".equals(root.path("status").asText())) {
+            String err = root.path("error").asText("");
+            throw new IOException(err.isBlank() ? "Loki 返回失败" : err);
+        }
+        return root;
+    }
+
+    private record Entry(long tsNanos, String line) {
     }
 }

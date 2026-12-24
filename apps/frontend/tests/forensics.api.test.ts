@@ -101,7 +101,6 @@ function evidence(): EvidenceItem[] {
 function topology(): TopologyView {
   return {
     available: true,
-    sampleDir: 'incident_20261216_132117',
     root: 'product-service',
     nodes: [
       { service: 'gateway-service', status: 'healthy', spanCount: 576, selfDurationMs: 2548.2 },

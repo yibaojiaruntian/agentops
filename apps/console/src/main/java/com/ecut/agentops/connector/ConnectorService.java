@@ -180,7 +180,7 @@ public class ConnectorService {
         if ("logfile".equals(def.adapterType())) {
             return "{\"rootDir\":\"" + projectConfig.logsRootDir() + "\"}";
         }
-        if ("loki".equals(def.adapterType())) {
+        if ("loki".equals(def.adapterType()) || "log-trace".equals(def.adapterType())) {
             return "{\"baseUrl\":\"" + projectConfig.lokiBaseUrl() + "\"}";
         }
         if ("ssh-log".equals(def.adapterType())) {
@@ -457,7 +457,11 @@ public class ConnectorService {
                     return Query.QueryResult.failure(capability, false,
                             "连接器实例的适配器不存在或不支持该能力: " + instance.getName());
                 }
-                return runWithProvenance(instanceAdapter, instance, request,
+                if (instanceAdapter.mock()) {
+                    return Query.QueryResult.failure(capability, false,
+                            "连接器实例使用已停用的 Mock 适配器: " + instance.getName());
+                }
+                return runWithProvenance(instanceAdapter, instance, capability, request,
                         toContextWithLabels(instance, instanceAdapterType, request == null ? null : request.service()));
             }
             ConnectorAdapter chosen = adapters.stream()
@@ -467,12 +471,16 @@ public class ConnectorService {
                 return Query.QueryResult.failure(capability, false,
                         "路由的适配器不存在或不支持该能力: " + route);
             }
+            if (chosen.mock()) {
+                return Query.QueryResult.failure(capability, false,
+                        "路由目标是已停用的 Mock 适配器: " + route);
+            }
             ConnectorContext context = contextFor(targetOrg, chosen, request == null ? null : request.service());
             if (context == null) {
                 return Query.QueryResult.failure(capability, false,
                         "当前组织未配置连接器: " + chosen.type());
             }
-            return runWithProvenance(chosen, findByAdapterType(targetOrg, chosen.type()), request, context);
+            return runWithProvenance(chosen, findByAdapterType(targetOrg, chosen.type()), capability, request, context);
         }
         List<ConnectorAdapter> real = adapters.stream()
                 .filter(a -> !a.mock())
@@ -489,7 +497,7 @@ public class ConnectorService {
                 }
                 attempted = true;
                 Query.QueryResult result = runWithProvenance(adapter, findByAdapterType(targetOrg, adapter.type()),
-                        request, context);
+                        capability, request, context);
                 if (result.error() == null) {
                     return result;
                 }
@@ -501,13 +509,7 @@ public class ConnectorService {
             }
             return lastError;
         }
-        for (ConnectorAdapter adapter : adapters) {
-            if (adapter.mock()) {
-                ConnectorContext context = contextFor(targetOrg, adapter, request == null ? null : request.service());
-                return runWithProvenance(adapter, findByAdapterType(targetOrg, adapter.type()), request, context);
-            }
-        }
-        return Query.QueryResult.failure(capability, false, "没有可用的数据源");
+        return Query.QueryResult.failure(capability, false, "没有可用的真实数据源: " + capability);
     }
 
     /**
@@ -515,15 +517,20 @@ public class ConnectorService {
      * 生效时间窗与是否由后端补齐、可公开查询描述、耗时与部分失败标记。
      * 只写入条件与元信息，绝不写入任何配置值或密钥。
      */
-    private Query.QueryResult runWithProvenance(ConnectorAdapter adapter, Connector row,
+    private Query.QueryResult runWithProvenance(ConnectorAdapter adapter, Connector row, String capability,
                                                 Query.QueryRequest request, ConnectorContext context) {
         long start = System.nanoTime();
+        String retentionMessage = retentionExceededMessage(capability, request);
         Query.QueryResult result;
-        try {
-            result = adapter.execute(request, context);
-        } catch (Exception e) {
-            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            result = Query.QueryResult.failure(adapter.type(), adapter.mock(), "执行失败: " + msg);
+        if (retentionMessage != null) {
+            result = Query.QueryResult.notObtained(adapter.type(), "retention_exceeded", retentionMessage);
+        } else {
+            try {
+                result = adapter.execute(request, context);
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                result = Query.QueryResult.failure(adapter.type(), adapter.mock(), "执行失败: " + msg);
+            }
         }
         long latencyMs = elapsedMs(start);
 
@@ -542,6 +549,12 @@ public class ConnectorService {
         boolean defaulted = request != null && (request.start() == null || request.end() == null);
 
         java.util.Map<String, String> labelsApplied = context == null ? java.util.Map.of() : context.labels();
+        Query.TimeWindow window = request == null ? null : request.timeWindow();
+        String timeRangeSource = window == null ? Query.TimeWindow.SOURCE_DEFAULT : window.source();
+        String requestedWindow = window == null ? null : window.requestedWindowText();
+        String effectiveWindow = window == null ? null : window.effectiveWindowText();
+        boolean windowClamped = window != null && window.clamped();
+        String clampReason = window == null ? null : window.clampReason();
         Query.Provenance provenance = new Query.Provenance(
                 adapter.type(),
                 row == null ? null : row.getId(),
@@ -554,8 +567,55 @@ public class ConnectorService {
                 partial,
                 partialReason,
                 LocalDateTime.now().toString(),
-                labelsApplied);
+                labelsApplied,
+                timeRangeSource,
+                requestedWindow,
+                effectiveWindow,
+                windowClamped,
+                clampReason,
+                result.notObtained(),
+                result.notObtainedReason());
         return result.withProvenance(provenance);
+    }
+
+    /**
+     * 保留期校验：metrics.query 按 retention.metricsHours，logs.search/trace.query 按
+     * retention.logsHours 校验生效窗口结束时间；alerts.query 与非时间能力不套用数据源保留期。
+     * 超过保留期时返回可读说明，调用方据此跳过适配器取数。
+     */
+    private String retentionExceededMessage(String capability, Query.QueryRequest request) {
+        int hours = retentionHours(capability);
+        if (hours <= 0) {
+            return null;
+        }
+        LocalDateTime end = effectiveWindowEnd(request);
+        if (end == null) {
+            return null;
+        }
+        if (end.isBefore(LocalDateTime.now().minusHours(hours))) {
+            return "查询时间窗超出数据源保留期（保留最近 " + hours + " 小时）";
+        }
+        return null;
+    }
+
+    private int retentionHours(String capability) {
+        if (Query.CAP_METRICS.equals(capability)) {
+            return projectConfig == null ? 168 : projectConfig.retentionMetricsHours();
+        }
+        if (Query.CAP_LOGS.equals(capability) || Query.CAP_TRACE.equals(capability)) {
+            return projectConfig == null ? 168 : projectConfig.retentionLogsHours();
+        }
+        return -1;
+    }
+
+    private static LocalDateTime effectiveWindowEnd(Query.QueryRequest request) {
+        if (request == null) {
+            return null;
+        }
+        if (request.timeWindow() != null && request.timeWindow().effectiveEnd() != null) {
+            return request.timeWindow().effectiveEnd();
+        }
+        return request.end();
     }
 
     /** 规范化时间窗描述：两端齐全时给出闭区间，否则标注由后端补齐默认窗口。 */

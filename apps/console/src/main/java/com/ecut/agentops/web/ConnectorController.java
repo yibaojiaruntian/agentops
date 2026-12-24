@@ -156,21 +156,13 @@ public class ConnectorController {
         }
         LocalDateTime start = parseTime(req.start(), "start");
         LocalDateTime end = parseTime(req.end(), "end");
-        if (start != null && end != null && end.isBefore(start)) {
-            throw new IllegalArgumentException("结束时间早于开始时间");
-        }
-        return new Query.QueryRequest(req.service(), req.metric(), req.keywords(), start, end, req.limit());
+        TimeParsing.validateRange(start, end);
+        return new Query.QueryRequest(req.service(), req.metric(), req.keywords(), start, end, req.limit(),
+                null, null, Query.TimeWindow.ofDefault(start, end));
     }
 
     private LocalDateTime parseTime(String raw, String field) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            return LocalDateTime.parse(raw.trim().replace(" ", "T"));
-        } catch (Exception e) {
-            throw new IllegalArgumentException("非法时间格式: " + field + "=" + raw);
-        }
+        return TimeParsing.parseTime(raw, field);
     }
 
     private Map<String, Object> toMap(Query.QueryResult r) {

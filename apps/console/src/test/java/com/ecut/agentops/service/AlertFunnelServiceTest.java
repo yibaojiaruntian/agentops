@@ -65,7 +65,7 @@ class AlertFunnelServiceTest {
     @Test
     void countsAreConservedWhenRootKnown() {
         when(reportMapper.selectLatestByIncident(9002L)).thenReturn(report("product-service"));
-        when(alertMapper.selectCluster(any(), any())).thenReturn(List.of(
+        when(alertMapper.selectCluster(any(), any(), any())).thenReturn(List.of(
                 row(1, "gateway-service"),
                 row(2, "product-service"),
                 row(3, "payment-service"),
@@ -87,7 +87,7 @@ class AlertFunnelServiceTest {
     @Test
     void downstreamAlertIsStripped() {
         when(reportMapper.selectLatestByIncident(9002L)).thenReturn(report("product-service"));
-        when(alertMapper.selectCluster(any(), any())).thenReturn(List.of(
+        when(alertMapper.selectCluster(any(), any(), any())).thenReturn(List.of(
                 row(1, "product-service"), row(2, "payment-service")));
         withTopology("product-service", "payment-service");
 
@@ -102,7 +102,7 @@ class AlertFunnelServiceTest {
     @Test
     void withoutReportNothingIsStripped() {
         when(reportMapper.selectLatestByIncident(9002L)).thenReturn(null);
-        when(alertMapper.selectCluster(any(), any())).thenReturn(List.of(
+        when(alertMapper.selectCluster(any(), any(), any())).thenReturn(List.of(
                 row(1, "gateway-service"), row(2, "product-service")));
 
         AlertFunnelService.FunnelView funnel = service().build(incident());
@@ -120,7 +120,7 @@ class AlertFunnelServiceTest {
         List<AlertClusterRow> rows = new ArrayList<>();
         rows.add(row(1, "product-service"));
         rows.add(row(2, "product-service"));
-        when(alertMapper.selectCluster(any(), any())).thenReturn(rows);
+        when(alertMapper.selectCluster(any(), any(), any())).thenReturn(rows);
         withTopology("product-service", "payment-service");
 
         AlertFunnelService.FunnelView funnel = service().build(incident());
@@ -133,7 +133,7 @@ class AlertFunnelServiceTest {
     @Test
     void extractsMetricValueAndThresholdFromPayload() {
         when(reportMapper.selectLatestByIncident(9002L)).thenReturn(report("product-service"));
-        when(alertMapper.selectCluster(any(), any())).thenReturn(List.of(row(1, "product-service")));
+        when(alertMapper.selectCluster(any(), any(), any())).thenReturn(List.of(row(1, "product-service")));
         withTopology("product-service", "payment-service");
 
         AlertFunnelService.FunnelView funnel = service().build(incident());
@@ -142,6 +142,22 @@ class AlertFunnelServiceTest {
         assertEquals("p95_ms", item.metric());
         assertEquals(350.22, item.value(), 0.001);
         assertEquals(200.0, item.threshold(), 0.001);
+    }
+
+    @Test
+    void clusterAlertsScopedToIncidentOrgAndFallsBackToDefaultOrg() {
+        when(alertMapper.selectCluster(any(), any(), any())).thenReturn(List.of());
+        Incident scoped = incident();
+        scoped.setOrgId(7L);
+        service().clusterAlerts(scoped);
+        Mockito.verify(alertMapper).selectCluster(Mockito.eq(7L), any(), any());
+
+        Mockito.clearInvocations(alertMapper);
+        Incident legacy = incident();
+        legacy.setOrgId(null);
+        service().clusterAlerts(legacy);
+        Mockito.verify(alertMapper).selectCluster(
+                Mockito.eq(com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID), any(), any());
     }
 
     private DiagnosisReport report(String root) {

@@ -45,7 +45,7 @@ function mockFetch(detailPayload: unknown, ok = true, status = 200) {
     } else if (path.endsWith('/evidence')) {
       data = []
     } else if (path.endsWith('/topology')) {
-      data = { available: false, sampleDir: null, root: null, nodes: [], edges: [], error: '未找到样本' }
+      data = { available: false, root: null, nodes: [], edges: [], error: '尚未配置服务拓扑' }
     } else if (path.endsWith('/funnel')) {
       data = {
         stages: { raw: 0, stripped: 0, candidate: 0, candidateServices: 0, pending: 0 },

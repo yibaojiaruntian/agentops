@@ -34,6 +34,56 @@ public final class Query {
     private Query() {
     }
 
+    /**
+     * 时间窗元数据：来源（model/incident/default）、请求窗口与生效窗口（截断后）。
+     * 仅作为查询元信息随请求传递，不包含任何配置值。
+     */
+    public record TimeWindow(
+            String source,
+            LocalDateTime requestedStart,
+            LocalDateTime requestedEnd,
+            LocalDateTime effectiveStart,
+            LocalDateTime effectiveEnd,
+            boolean clamped,
+            String clampReason
+    ) {
+        public static final String SOURCE_MODEL = "model";
+        public static final String SOURCE_INCIDENT = "incident";
+        public static final String SOURCE_DEFAULT = "default";
+        public static final String CLAMP_MAX_WINDOW = "max_window";
+
+        public static TimeWindow ofModel(LocalDateTime start, LocalDateTime end) {
+            return new TimeWindow(SOURCE_MODEL, start, end, start, end, false, null);
+        }
+
+        public static TimeWindow ofDefault(LocalDateTime start, LocalDateTime end) {
+            return new TimeWindow(SOURCE_DEFAULT, start, end, start, end, false, null);
+        }
+
+        public static TimeWindow ofIncident(LocalDateTime requestedStart, LocalDateTime requestedEnd,
+                                            LocalDateTime effectiveStart, LocalDateTime effectiveEnd,
+                                            boolean clamped, String clampReason) {
+            return new TimeWindow(SOURCE_INCIDENT, requestedStart, requestedEnd,
+                    effectiveStart, effectiveEnd, clamped, clampReason);
+        }
+
+        public String requestedWindowText() {
+            return windowText(requestedStart, requestedEnd);
+        }
+
+        public String effectiveWindowText() {
+            return windowText(effectiveStart, effectiveEnd);
+        }
+
+        private static String windowText(LocalDateTime start, LocalDateTime end) {
+            if (start == null && end == null) {
+                return null;
+            }
+            return (start == null ? "(未指定)" : start.toString()) + " ~ "
+                    + (end == null ? "(未指定)" : end.toString());
+        }
+    }
+
     /** 查询请求。 */
     public record QueryRequest(
             String service,
@@ -43,10 +93,18 @@ public final class Query {
             LocalDateTime end,
             Integer limit,
             String traceId,
-            Long incidentId
+            Long incidentId,
+            TimeWindow timeWindow
     ) {
         public QueryRequest {
             keywords = keywords == null ? List.of() : List.copyOf(keywords);
+        }
+
+        /** 兼容旧调用点：不带时间窗元数据的八参构造。 */
+        public QueryRequest(String service, String metric, List<String> keywords,
+                            LocalDateTime start, LocalDateTime end, Integer limit,
+                            String traceId, Long incidentId) {
+            this(service, metric, keywords, start, end, limit, traceId, incidentId, null);
         }
 
         /** 兼容旧调用点：不带事故上下文的七参构造。 */
@@ -145,14 +203,32 @@ public final class Query {
             boolean partial,
             String partialReason,
             String fetchedAt,
-            Map<String, String> labelsApplied
+            Map<String, String> labelsApplied,
+            String timeRangeSource,
+            String requestedWindow,
+            String effectiveWindow,
+            boolean windowClamped,
+            String clampReason,
+            boolean notObtained,
+            String notObtainedReason
     ) {
-        /** 兼容既有 11 参构造：实际应用标签为空。 */
+        /** 兼容既有 11 参构造：标签为空、时间窗元数据缺省。 */
         public Provenance(String adapterType, Long connectorId, String connectorName, String environment,
                           String query, String timeRange, boolean timeRangeDefaulted, long latencyMs,
                           boolean partial, String partialReason, String fetchedAt) {
             this(adapterType, connectorId, connectorName, environment, query, timeRange,
-                    timeRangeDefaulted, latencyMs, partial, partialReason, fetchedAt, Map.of());
+                    timeRangeDefaulted, latencyMs, partial, partialReason, fetchedAt, Map.of(),
+                    null, null, null, false, null, false, null);
+        }
+
+        /** 兼容既有 12 参构造：时间窗元数据缺省。 */
+        public Provenance(String adapterType, Long connectorId, String connectorName, String environment,
+                          String query, String timeRange, boolean timeRangeDefaulted, long latencyMs,
+                          boolean partial, String partialReason, String fetchedAt,
+                          Map<String, String> labelsApplied) {
+            this(adapterType, connectorId, connectorName, environment, query, timeRange,
+                    timeRangeDefaulted, latencyMs, partial, partialReason, fetchedAt, labelsApplied,
+                    null, null, null, false, null, false, null);
         }
 
         public Provenance {
@@ -173,7 +249,14 @@ public final class Query {
                     + ", partial=" + partial
                     + ", partialReason=" + partialReason
                     + ", fetchedAt=" + fetchedAt
-                    + ", labelsApplied=" + labelsApplied.keySet() + "}";
+                    + ", labelsApplied=" + labelsApplied.keySet()
+                    + ", timeRangeSource=" + timeRangeSource
+                    + ", requestedWindow=" + requestedWindow
+                    + ", effectiveWindow=" + effectiveWindow
+                    + ", windowClamped=" + windowClamped
+                    + ", clampReason=" + clampReason
+                    + ", notObtained=" + notObtained
+                    + ", notObtainedReason=" + notObtainedReason + "}";
         }
     }
 
@@ -191,8 +274,19 @@ public final class Query {
             String error,
             List<AlertItem> alerts,
             TopologyPayload topology,
-            Provenance provenance
+            Provenance provenance,
+            boolean notObtained,
+            String notObtainedReason
     ) {
+        /** 兼容既有 13 参构造：未获取标注缺省为 false。 */
+        public QueryResult(String source, boolean mock, List<Series> series, List<LogHit> logs,
+                           List<TraceEntry> traces, List<ServiceState> serviceStates,
+                           List<Deployment> deployments, long matchCount, boolean truncated, String error,
+                           List<AlertItem> alerts, TopologyPayload topology, Provenance provenance) {
+            this(source, mock, series, logs, traces, serviceStates, deployments, matchCount,
+                    truncated, error, alerts, topology, provenance, false, null);
+        }
+
         /** 兼容既有 10 参构造：新增载荷取空值、溯源为 null。 */
         public QueryResult(String source, boolean mock, List<Series> series, List<LogHit> logs,
                            List<TraceEntry> traces, List<ServiceState> serviceStates,
@@ -205,10 +299,16 @@ public final class Query {
             alerts = alerts == null ? List.of() : List.copyOf(alerts);
         }
 
-        /** 附加溯源信息；保持其余字段不变。 */
+        /** 附加溯源信息；保持其余字段不变（含未获取标注）。 */
         public QueryResult withProvenance(Provenance value) {
             return new QueryResult(source, mock, series, logs, traces, serviceStates, deployments,
-                    matchCount, truncated, error, alerts, topology, value);
+                    matchCount, truncated, error, alerts, topology, value, notObtained, notObtainedReason);
+        }
+
+        /** 附加未获取标注；保持其余字段不变。 */
+        public QueryResult withNotObtained(boolean value, String reason) {
+            return new QueryResult(source, mock, series, logs, traces, serviceStates, deployments,
+                    matchCount, truncated, error, alerts, topology, provenance, value, reason);
         }
 
         public static QueryResult empty(String source, boolean mock) {
@@ -219,6 +319,12 @@ public final class Query {
         public static QueryResult failure(String source, boolean mock, String error) {
             return new QueryResult(source, mock, List.of(), List.of(), List.of(), List.of(),
                     List.of(), 0, false, error);
+        }
+
+        /** 因超出保留期等原因未向数据源取数：notObtained=true 并带原因与可读说明。 */
+        public static QueryResult notObtained(String source, String notObtainedReason, String error) {
+            return new QueryResult(source, false, List.of(), List.of(), List.of(), List.of(),
+                    List.of(), 0, false, error, List.of(), null, null, true, notObtainedReason);
         }
 
         public static QueryResult ofSeries(String source, List<Series> series, boolean truncated) {

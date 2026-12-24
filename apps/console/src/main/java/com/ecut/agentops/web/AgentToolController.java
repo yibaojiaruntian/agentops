@@ -1,7 +1,10 @@
 package com.ecut.agentops.web;
 
+import com.ecut.agentops.config.ProjectConfig;
 import com.ecut.agentops.connector.ConnectorService;
 import com.ecut.agentops.connector.Query;
+import com.ecut.agentops.model.Incident;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Agent 工具网关：把 Python 工具调用映射到 M2 的连接器能力查询。
@@ -36,13 +40,27 @@ public class AgentToolController {
             Map.entry("get_topology", Query.CAP_TOPOLOGY)
     );
 
+    /** 可注入事故时间窗的能力；其余能力不注入事故窗口。 */
+    private static final Set<String> TIME_CAPABILITIES = Set.of(
+            Query.CAP_METRICS, Query.CAP_LOGS, Query.CAP_TRACE, Query.CAP_ALERTS);
+
     private final ConnectorService connectorService;
     private final com.ecut.agentops.service.IncidentService incidentService;
+    private final ProjectConfig projectConfig;
 
+    /** 兼容测试与旧调用点：时间窗配置取默认值。 */
     public AgentToolController(ConnectorService connectorService,
                                com.ecut.agentops.service.IncidentService incidentService) {
+        this(connectorService, incidentService, null);
+    }
+
+    @Autowired
+    public AgentToolController(ConnectorService connectorService,
+                               com.ecut.agentops.service.IncidentService incidentService,
+                               ProjectConfig projectConfig) {
         this.connectorService = connectorService;
         this.incidentService = incidentService;
+        this.projectConfig = projectConfig;
     }
 
     public record ToolRequest(String service, String metric, List<String> keywords,
@@ -58,16 +76,26 @@ public class AgentToolController {
         if (capability == null) {
             throw new IllegalArgumentException("未知工具: " + tool);
         }
+        Long incidentId = parseIncidentId(incidentIdRaw);
+        Incident incident = loadIncident(incidentId);
+        Long orgId = incident == null
+                ? com.ecut.agentops.auth.AuthContext.orgId()
+                : (incident.getOrgId() == null
+                    ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId());
+        LocalDateTime start = parseTime(req == null ? null : req.start(), "start");
+        LocalDateTime end = parseTime(req == null ? null : req.end(), "end");
+        TimeParsing.validateRange(start, end);
+        Query.TimeWindow window = resolveTimeWindow(capability, start, end, incident);
         Query.QueryRequest request = new Query.QueryRequest(
                 req == null ? null : req.service(),
                 req == null ? null : req.metric(),
                 req == null || req.keywords() == null ? List.of() : req.keywords(),
-                parseTime(req == null ? null : req.start(), "start"),
-                parseTime(req == null ? null : req.end(), "end"),
+                window.effectiveStart(),
+                window.effectiveEnd(),
                 req == null ? null : req.limit(),
                 req == null ? null : req.traceId(),
-                parseIncidentId(incidentIdRaw));
-        Long orgId = resolveOrgId(request.incidentId());
+                incidentId,
+                window);
         Query.QueryResult result = connectorService.query(capability, request, orgId);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tool", tool);
@@ -84,23 +112,54 @@ public class AgentToolController {
         m.put("alerts", result.alerts());
         m.put("topology", result.topology());
         m.put("provenance", result.provenance());
+        m.put("notObtained", result.notObtained());
+        if (result.notObtainedReason() != null) {
+            m.put("notObtainedReason", result.notObtainedReason());
+        }
         if (result.error() != null) {
             m.put("error", result.error());
         }
         return ApiResponse.ok(m);
     }
 
-    /** 事故所属组织；携带事故标识时必须按事故组织解析，不存在则返回可读错误。 */
-    private Long resolveOrgId(Long incidentId) {
+    /** 携带事故标识时加载事故；不存在返回可读错误。 */
+    private Incident loadIncident(Long incidentId) {
         if (incidentId == null) {
-            return com.ecut.agentops.auth.AuthContext.orgId();
+            return null;
         }
-        com.ecut.agentops.model.Incident incident = incidentService.findAnyById(incidentId);
+        Incident incident = incidentService.findAnyById(incidentId);
         if (incident == null) {
             throw new NotFoundException("事故不存在: " + incidentId);
         }
-        return incident.getOrgId() == null
-                ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId();
+        return incident;
+    }
+
+    /**
+     * 解析时间窗：模型显式 start/end 优先（model）；缺失时仅对时间序列能力按事故窗口注入
+     * （incident，结束时间受 started_at + maxWindow 截断并标注 clampReason）；其余记为 default。
+     */
+    private Query.TimeWindow resolveTimeWindow(String capability, LocalDateTime start, LocalDateTime end,
+                                               Incident incident) {
+        if (start != null || end != null) {
+            return Query.TimeWindow.ofModel(start, end);
+        }
+        if (incident != null && TIME_CAPABILITIES.contains(capability) && incident.getStartedAt() != null) {
+            int pre = projectConfig == null ? 60 : projectConfig.timeWindowPreMarginSeconds();
+            int post = projectConfig == null ? 60 : projectConfig.timeWindowPostMarginSeconds();
+            int maxWindow = projectConfig == null ? 600 : projectConfig.timeWindowMaxWindowSeconds();
+            LocalDateTime startedAt = incident.getStartedAt();
+            LocalDateTime requestedStart = startedAt.minusSeconds(pre);
+            LocalDateTime anchorEnd = incident.getResolvedAt() != null
+                    ? incident.getResolvedAt() : LocalDateTime.now();
+            LocalDateTime requestedEnd = anchorEnd.plusSeconds(post);
+            LocalDateTime maxEnd = startedAt.plusSeconds(maxWindow);
+            boolean clamped = anchorEnd.isAfter(maxEnd);
+            LocalDateTime effectiveEnd = clamped ? maxEnd.plusSeconds(post) : requestedEnd;
+            return Query.TimeWindow.ofIncident(requestedStart, requestedEnd,
+                    requestedStart, effectiveEnd, clamped,
+                    clamped ? Query.TimeWindow.CLAMP_MAX_WINDOW : null);
+        }
+        return Query.TimeWindow.ofDefault(null, null);
     }
 
     private Long parseIncidentId(String raw) {
@@ -119,13 +178,6 @@ public class AgentToolController {
     }
 
     private LocalDateTime parseTime(String raw, String field) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            return LocalDateTime.parse(raw.trim().replace(" ", "T"));
-        } catch (Exception e) {
-            throw new IllegalArgumentException("非法时间格式: " + field + "=" + raw);
-        }
+        return TimeParsing.parseTime(raw, field);
     }
 }

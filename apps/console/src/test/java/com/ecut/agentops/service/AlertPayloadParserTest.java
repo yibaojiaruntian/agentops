@@ -68,6 +68,81 @@ class AlertPayloadParserTest {
     }
 
     @Test
+    void parsesAllAggregateAlertsAndConvertsValueByScale() {
+        Map<String, Object> first = Map.of(
+                "labels", Map.of("alertname", "HighCPU", "service", "product-service",
+                        "severity", "high", "metric", "process_cpu_usage",
+                        "threshold", "350", "scale", "1000"),
+                "annotations", Map.of("value", "0.35", "summary", "CPU 持续高于阈值"),
+                "startsAt", "2026-12-18T10:00:00+08:00");
+        Map<String, Object> second = Map.of(
+                "labels", Map.of("alertname", "HighMemory", "service", "order-service"),
+                "startsAt", "2026-12-18T10:01:00+08:00");
+        Map<String, Object> payload = Map.of("status", "firing", "alerts", List.of(first, second));
+
+        List<AlertPayloadParser.NormalizedAlert> out =
+                AlertPayloadParser.parse(payload, "{}", "alertmanager");
+
+        assertEquals(2, out.size(), "遍历 alerts[] 返回全部条目而非只取第一条");
+        AlertPayloadParser.NormalizedAlert a = out.get(0);
+        assertEquals("process_cpu_usage", a.metric());
+        assertEquals(350.0, a.value(), 0.0001, "value = 原始值 0.35 × scale 1000");
+        assertEquals(350.0, a.threshold(), 0.0001, "threshold 不乘 scale");
+        assertEquals(1000.0, a.scale(), 0.0001);
+        assertEquals("CPU 持续高于阈值", a.summary());
+        assertEquals("product-service", a.labels().get("service"));
+        assertEquals("HighMemory", out.get(1).alertName());
+        assertEquals(1.0, out.get(1).scale(), 0.0001, "scale 缺省为 1");
+    }
+
+    @Test
+    void endsAtZeroOrBeforeStartsAtIsTreatedAsEmpty() {
+        Map<String, Object> zero = Map.of(
+                "labels", Map.of("alertname", "A", "service", "svc"),
+                "startsAt", "2026-12-18T10:00:00+08:00",
+                "endsAt", "0001-01-01T00:00:00Z");
+        assertEquals(null, AlertPayloadParser.parse(Map.of("alerts", List.of(zero)), "{}", "alertmanager")
+                .get(0).endsAt(), "零值 endsAt 视为空");
+
+        Map<String, Object> before = Map.of(
+                "labels", Map.of("alertname", "A", "service", "svc"),
+                "startsAt", "2026-12-18T10:00:00+08:00",
+                "endsAt", "2026-12-18T09:00:00+08:00");
+        assertEquals(null, AlertPayloadParser.parse(Map.of("alerts", List.of(before)), "{}", "alertmanager")
+                .get(0).endsAt(), "早于 startsAt 的 endsAt 视为空");
+
+        Map<String, Object> valid = Map.of(
+                "labels", Map.of("alertname", "A", "service", "svc"),
+                "startsAt", "2026-12-18T10:00:00+08:00",
+                "endsAt", "2026-12-18T11:00:00+08:00");
+        assertEquals(LocalDateTime.of(2026, 12, 18, 11, 0, 0),
+                AlertPayloadParser.parse(Map.of("alerts", List.of(valid)), "{}", "alertmanager")
+                        .get(0).endsAt());
+    }
+
+    @Test
+    void flatFormatKeepsStructuredFieldCompatibility() {
+        Map<String, Object> payload = Map.of(
+                "alertName", "HighLatency",
+                "serviceName", "product-service",
+                "status", "firing",
+                "metric", "p95_ms",
+                "value", 0.35,
+                "threshold", 200,
+                "scale", 1000,
+                "summary", "延迟超阈值",
+                "labels", Map.of("team", "core"));
+        AlertPayloadParser.NormalizedAlert a =
+                AlertPayloadParser.parse(payload, "{}", "manual").get(0);
+        assertEquals("p95_ms", a.metric());
+        assertEquals(350.0, a.value(), 0.0001);
+        assertEquals(200.0, a.threshold(), 0.0001);
+        assertEquals(1000.0, a.scale(), 0.0001);
+        assertEquals("延迟超阈值", a.summary());
+        assertEquals("core", a.labels().get("team"));
+    }
+
+    @Test
     void rejectsPayloadWithoutAlertName() {
         Map<String, Object> payload = Map.of("serviceName", "order-service");
         assertThrows(IllegalArgumentException.class,

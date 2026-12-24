@@ -74,9 +74,6 @@
           <div class="route-label">
             <span class="route-name">{{ routeCapLabel(cap) }}</span>
             <span class="route-cap">{{ cap }}</span>
-            <el-tag v-if="capabilityIsSkeleton(cap)" size="small" type="info" effect="plain" class="ml-6">
-              未接真实源
-            </el-tag>
           </div>
           <el-select
             :key="routeSelectKey(cap)"
@@ -684,9 +681,6 @@ import {
   connectorDomainLabel,
   connectorStatusLabel,
   countEntries,
-  isKnownMockAdapter,
-  isSkeletonAdapter,
-  isSkeletonCapability,
   type Connector,
   type ConnectorDomainKey,
   type ConnectorStatus,
@@ -823,7 +817,7 @@ function routeOptionLabel(type: string): string {
 
 function isMockSource(type: string): boolean {
   const c = findConnectorByAdapter(type)
-  return isKnownMockAdapter(type) || c?.status === 'mock'
+  return c?.status === 'mock'
 }
 
 function currentRoute(cap: string): string {
@@ -955,15 +949,6 @@ const preflightProvenance = computed(() => {
   const prov = p.candidate?.provenance || p.current?.provenance
   return prov && typeof prov === 'object' ? prov : null
 })
-
-/** 该能力是否尚无真实适配器（骨架占位，界面如实标注）。 */
-function capabilityIsSkeleton(cap: string): boolean {
-  const available = store.routes?.available?.[cap]
-  if (Array.isArray(available) && available.length > 0) {
-    return available.every((t) => isKnownMockAdapter(t) || isSkeletonAdapter(t))
-  }
-  return isSkeletonCapability(cap)
-}
 
 function resetPreflight() {
   preflightSeq += 1

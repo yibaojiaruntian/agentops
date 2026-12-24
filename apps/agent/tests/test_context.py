@@ -18,6 +18,51 @@ def test_normal_context_passes_leak_check():
     assert check_no_leak(msgs[1]['content']) == []
 
 
+def test_render_alerts_uses_structured_fields_and_marks_missing_unknown():
+    from agentops_agent.context import render_alerts
+
+    text = render_alerts([
+        {
+            'alert_name': 'HighCPU',
+            'service': 'product-service',
+            'metric': 'process_cpu_usage',
+            'value': 350.0,
+            'threshold': 350.0,
+            'scale': 1000.0,
+            'starts_at': '2026-12-22T08:57:07',
+            'ends_at': None,
+            'severity': 'high',
+            'status': 'firing',
+            'summary': 'CPU 持续高于阈值',
+            'labels': {'service': 'product-service', 'team': 'core'},
+        },
+        {'alert_name': 'Partial'},
+    ])
+    assert 'metric=process_cpu_usage' in text
+    assert 'value=350.0' in text and 'threshold=350.0' in text and 'scale=1000.0' in text
+    assert 'starts_at=2026-12-22T08:57:07' in text
+    assert 'ends_at=未知' in text
+    assert 'severity=high' in text and 'status=firing' in text
+    assert 'summary=CPU 持续高于阈值' in text
+    assert 'labels=service=product-service,team=core' in text
+    assert 'service=未知' in text
+
+
+def test_render_alerts_ignores_legacy_flat_keys():
+    from agentops_agent.context import render_alerts
+
+    text = render_alerts([{
+        'alert_name': 'Legacy',
+        'service_name': 'product-service',
+        'metric_name': 'p95_ms',
+        'value': None,
+    }])
+    # 只读结构化字段 service / metric；旧的扁平命名不作为兜底
+    assert 'service=未知' in text
+    assert 'product-service' not in text
+    assert 'metric=未知' in text
+
+
 def test_leak_words_are_detected():
     hits = check_no_leak('参考 label.json 与 root_cause_type')
     assert any('label.json' in h for h in hits)

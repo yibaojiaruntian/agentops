@@ -76,10 +76,8 @@ class CapabilityContractProvenanceTest {
         assertNotNull(real, "告警历史真实适配器已注册");
         assertFalse(real.mock(), "真实源不返回 mock");
         assertTrue(real.priority() < 900, "真实适配器优先级高于骨架");
-        // 骨架保留作为兜底（无真实数据时仍可显式路由），但 auto 必须命中真实源
-        assertTrue(registry.findOne("alert-source") != null, "告警源骨架适配器保留作兜底");
-        assertTrue(registry.findOne("alert-source").mock());
-        assertTrue(registry.findOne("alert-source").priority() >= 900);
+        // 骨架已移除：无真实数据时不再保留 Mock 兜底
+        assertNull(registry.findOne("alert-source"), "告警源骨架适配器已移除");
 
         connectorService.syncBuiltins(2L);
         Query.QueryResult alerts = connectorService.query(Query.CAP_ALERTS,
@@ -181,12 +179,12 @@ class CapabilityContractProvenanceTest {
             connectorService.saveConfig(lokiId, "{\"baseUrl\":\"http://127.0.0.1:13100\"}");
             routingService.update(2L, Map.of(Query.CAP_LOGS, "loki"));
         });
-        // 目标为骨架能力（无真实源），预检仍应给出目标与试查的溯源
+        // 目标为真实告警历史适配器，预检仍应给出目标与试查的溯源
         ConnectorService.RoutePreflight preflight = connectorService.preflightRoute(2L,
-                Query.CAP_ALERTS, "alert-source", null);
+                Query.CAP_ALERTS, "alert-history", null);
         assertNotNull(preflight.candidate().provenance(), "预检试查摘要必须带溯源");
-        assertEquals("alert-source", preflight.candidate().provenance().adapterType());
-        assertTrue(preflight.candidate().mock());
+        assertEquals("alert-history", preflight.candidate().provenance().adapterType());
+        assertFalse(preflight.candidate().mock());
         assertTrue(preflight.switchable());
         // 当前路由（logs.search=loki）的试查也应带溯源
         ConnectorService.RoutePreflight logs = connectorService.preflightRoute(2L,
@@ -198,11 +196,11 @@ class CapabilityContractProvenanceTest {
     @Test
     void preflightDigestCountsNewPayloads() {
         connectorService.syncBuiltins(2L);
-        // alerts.query 骨架返回 1 条占位告警，预检摘要必须计入
+        // alerts.query 真实适配器无告警时返回空列表，预检摘要按 0 条计入且不标 Mock
         ConnectorService.RoutePreflight alerts = connectorService.preflightRoute(2L,
-                Query.CAP_ALERTS, "alert-source", null);
-        assertEquals(1, alerts.candidate().itemCount(), "告警占位应计入条目数");
-        assertTrue(alerts.candidate().mock());
+                Query.CAP_ALERTS, "alert-history", null);
+        assertEquals(0, alerts.candidate().itemCount(), "无告警数据时条目数为 0");
+        assertFalse(alerts.candidate().mock());
         assertTrue(alerts.switchable());
     }
 
@@ -214,16 +212,16 @@ class CapabilityContractProvenanceTest {
         assertNull(logs.topology());
         assertNull(logs.provenance());
 
-        Query.QueryResult alerts = Query.QueryResult.ofAlerts("alert-source",
+        Query.QueryResult alerts = Query.QueryResult.ofAlerts("alert-history",
                 List.of(new Query.AlertItem("fp", "A", "svc", "warning", "firing", null, "s", Map.of())), true);
         assertEquals(1, alerts.alerts().size());
         assertEquals(1, alerts.matchCount());
 
-        Query.QueryResult topo = Query.QueryResult.ofTopology("service-catalog",
+        Query.QueryResult topo = Query.QueryResult.ofTopology("service-topology",
                 new Query.TopologyPayload(
                         List.of(new Query.TopologyNode("gateway-service", "service", Map.of())),
                         List.of(new Query.TopologyEdge("gateway-service", "order-service", "calls", Map.of())),
-                        "service-catalog"), true);
+                        "service-topology"), true);
         assertNotNull(topo.topology());
         assertEquals(1, topo.topology().nodes().size());
         assertEquals(1, topo.topology().edges().size());
@@ -254,7 +252,19 @@ class CapabilityContractProvenanceTest {
         assertEquals("up{service=\"order-service\"}", promql);
         assertFalse(promql.contains("secret-host"));
 
-        SkeletonConnectorAdapter skeleton = new SkeletonConnectorAdapter();
-        assertEquals("", skeleton.describeQuery(null, null), "未实现描述的适配器返回空串");
+        ConnectorAdapter plain = new ConnectorAdapter() {
+            @Override public String type() { return "plain"; }
+            @Override public String provider() { return "Plain"; }
+            @Override public String category() { return "Log"; }
+            @Override public String displayName() { return "无描述适配器"; }
+            @Override public String description() { return "未实现查询描述的适配器"; }
+            @Override public Set<String> capabilities() { return Set.of(); }
+            @Override public boolean mock() { return false; }
+            @Override public ProbeResult probe(ConnectorContext context) { return ProbeResult.ok(0); }
+            @Override public Query.QueryResult execute(Query.QueryRequest request, ConnectorContext context) {
+                return Query.QueryResult.empty("plain", false);
+            }
+        };
+        assertEquals("", plain.describeQuery(null, null), "未实现描述的适配器返回空串");
     }
 }

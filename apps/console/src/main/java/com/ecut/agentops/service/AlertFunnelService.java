@@ -122,7 +122,11 @@ public class AlertFunnelService {
         if (anchor == null) {
             return List.of();
         }
+        Long orgId = incident.getOrgId() == null
+                ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID
+                : incident.getOrgId();
         return alertMapper.selectCluster(
+                orgId,
                 anchor.minusMinutes(CLUSTER_MINUTES),
                 anchor.plusMinutes(CLUSTER_MINUTES));
     }

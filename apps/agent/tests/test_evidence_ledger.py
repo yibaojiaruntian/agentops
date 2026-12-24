@@ -72,6 +72,37 @@ def test_locator_marks_partial_failure_reason():
     assert 'partial=Prometheus 指标暂不可用: 连接超时' in locator
 
 
+def test_locator_prefers_effective_window_over_time_range():
+    ledger = Ledger()
+    observation = json.dumps({
+        'tool': 'query_logs', 'source': 'loki', 'matchCount': 0,
+        'provenance': {'adapterType': 'loki', 'query': 'service="x"',
+                       'timeRange': '默认窗口',
+                       'effectiveWindow': '2026-12-22 08:56:07 ~ 2026-12-22 09:06:07'}
+    })
+    ledger.record(2, 'query_logs', {'service': 'x'}, observation)
+    locator = ledger.evidence[0]['locator']
+    assert 'query=service="x"' in locator
+    assert 'effectiveWindow=2026-12-22 08:56:07 ~ 2026-12-22 09:06:07' in locator
+    assert 'timeRange=' not in locator
+
+
+def test_not_obtained_observation_recorded_with_reason():
+    ledger = Ledger()
+    observation = json.dumps({
+        'tool': 'query_metrics', 'source': 'prometheus', 'series': [],
+        'notObtained': True, 'notObtainedReason': 'retention_exceeded',
+        'provenance': {'adapterType': 'prometheus', 'notObtained': True,
+                       'notObtainedReason': 'retention_exceeded'}
+    })
+    ledger.record(3, 'query_metrics', {'service': 'x'}, observation)
+    ev = ledger.evidence[0]
+    assert ev['supports'] == 'not_obtained'
+    assert ev['id'] == 'N1'
+    assert ev['not_obtained_reason'] == 'retention_exceeded'
+    assert 'notObtained=retention_exceeded' in ev['locator']
+
+
 def test_locator_falls_back_to_args_when_no_provenance():
     ledger = Ledger()
     ledger.record(1, 'query_metrics', {'service': 'product-service', 'metric': 'up'},

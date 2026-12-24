@@ -313,9 +313,6 @@ const unavailableReason = computed(() => {
             根因：<b class="mono">{{ topology.root }}</b>；受影响 = 根因在受管拓扑上的直接下游。
           </template>
           <template v-else>尚未确认根因：节点仅按告警线索着色，不提前标红。</template>
-          <template v-if="topology?.sampleDir">
-            样本目录：<span class="mono">{{ topology.sampleDir }}</span>
-          </template>
         </div>
       </template>
     </div>

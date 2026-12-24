@@ -86,8 +86,24 @@ class ConnectorConfigSchemasTest {
     }
 
     @Test
+    void logTraceSchemaRequiresBaseUrlAndMarksBearerTokenSecret() {
+        List<ConnectorConfigField> schema = ConnectorConfigSchemas.forAdapterType("log-trace");
+        assertEquals(4, schema.size());
+        ConnectorConfigField baseUrl = pick(schema, "baseUrl");
+        assertTrue(baseUrl.required());
+        assertFalse(baseUrl.secret());
+        assertFalse(pick(schema, "tenant").secret());
+        ConnectorConfigField token = pick(schema, "bearerToken");
+        assertEquals("password", token.type());
+        assertFalse(token.required());
+        assertTrue(token.secret(), "bearerToken 命中统一敏感键规则，必须标记为密钥");
+        ConnectorConfigField extra = pick(schema, "extraSelector");
+        assertFalse(extra.required());
+        assertTrue(extra.help().contains("cascade-fault-lab"));
+    }
+
+    @Test
     void adaptersWithoutSchemaReturnEmptyList() {
-        assertTrue(ConnectorConfigSchemas.forAdapterType("log-trace").isEmpty());
         assertTrue(ConnectorConfigSchemas.forAdapterType("github").isEmpty());
         assertTrue(ConnectorConfigSchemas.forAdapterType(null).isEmpty());
         assertTrue(ConnectorConfigSchemas.forAdapterType("unknown").isEmpty());

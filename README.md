@@ -107,11 +107,14 @@ npm run dev
 | `logfile` | LogFile | `logs.search` | 真实（读本机日志/样本，用于离线回放与评测） |
 | `loki` | Loki | `logs.search` | 真实（默认日志源：控制面本地 Docker Loki，服务器 Fluent Bit 只读采集并经 SSH 反向隧道推送） |
 | `ssh-log` | SshLog | `logs.search` | 真实（显式回退源：只读 SSH 实时检索服务器日志，Loki 不可用时手动切回） |
-| `log-trace` | LogTrace | `trace.query` | 真实（读取事故样本中由服务日志重建的 `traces.json`） |
+| `log-trace` | LogTrace | `trace.query` | 真实（从控制面本地 Loki 日志按 traceId 重建调用链，不再读取样本 `traces.json`） |
 | `docker-state` | Docker | `service.state` | 真实（只读 SSH `docker inspect` + Prometheus 窗口指标） |
 | `docker-deploy` | Docker | `deploy.history` | 真实（只读 SSH `docker inspect` 容器创建/启动事实） |
-| `trace` / `service-state` / `deploy-history` | Skeleton | 对应能力 | Mock（仅显式路由或该能力没有真实适配器时兜底） |
-| `pagerduty` / `orchestrator` / `github` / `feishu` | 各自 | — | Mock（v1 不对接真实账号） |
+| `alert-history` | AlertHistory | `alerts.query` | 真实（按当前组织读取 MySQL 告警历史与事故簇） |
+| `service-topology` | ServiceTopology | `service.topology` | 真实（读取受管拓扑版本，无版本时返回可读错误） |
+| `github` | GitHub | — | Mock（v1 不对接真实账号） |
+
+> 骨架 Mock 适配器（`trace` / `service-state` / `deploy-history` / `alert-source` / `service-catalog`）与 `SkeletonAdaptersConfig`、`TraceTopologyService` 已删除；路由 `available` 与 `instances` 只列出真实适配器。
 
 **内置连接器清单**由代码定义（`connector/BuiltinConnectors.java`），启动时自动同步到 `connector` 表；用户在界面改的是状态与配置，清单本身不可增删。
 
@@ -144,13 +147,14 @@ npm run dev
   - `http://127.0.0.1:19093` —— 本地控制面 Prometheus（`ops-monitoring/`）经 `remote_read` 读同一份 TSDB，需要 Docker Desktop 在跑。
 - 日志默认由 `loki` 从控制面本地 Loki 按服务标签、关键字与时间窗检索（服务器 Fluent Bit 只读采集经 SSH 反向隧道推送，详见下文 Loki 章节）；`ssh-log` 保留为显式回退源，在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
+- 输入契约相关配置键（`config/project.template.json`，`user.project.json` 可覆盖）：`agent.timeWindow.{preMarginSeconds=60, postMarginSeconds=60, maxWindowSeconds=600}`（事故时间窗前后余量与最大窗口，超出时 `windowClamped=true`、`clampReason=max_window`）；`retention.{metricsHours=168, logsHours=168}`（查询时间窗结束时间早于保留期起点时返回 `notObtained=true`、`notObtainedReason=retention_exceeded`，`alerts.query` 不套用数据源保留期）；`trace.maxLines=20000`（`log-trace` 从 Loki 分页读取的最大行数，触顶标 `truncated=true` 与 `partial=true`）；`capture.sshTarget` 作为 Docker SSH 目标回退链末端。
 
 ### 服务目录与标签映射（service-catalog-label-mapping）
 
 - **服务目录不新建表**：`GET /api/service-catalog` 从当前组织受管拓扑**最新版本的 active 节点**派生服务条目（规范服务名、显示名、kind、来源、是否锁定、首末发现时间），并携带该目录来源的版本号与版本来源；服务身份以受管拓扑节点为**唯一真相源**，不产生第二份名单。无拓扑版本时返回空目录并给出说明，不伪造服务。
 - **标签映射独立建表**：`service_label_mapping`（`org_id + service_name + adapter_type + label_key → label_value`，四列唯一键，支持同一服务同适配器多标签，如 K8s 的 `namespace` + `app`）。接口：`GET /api/service-catalog`（目录+映射摘要）、`GET /api/service-catalog/services/{name}/mappings`、`POST /api/service-catalog/mappings`（admin/editor，upsert）、`DELETE /api/service-catalog/mappings/{id}`（admin，跨组织按不存在处理）。标签键须为合法标签名，值非空且不含引号/换行/反斜杠；保存与删除**不生成新拓扑版本**。
 - **查询期生效**：`ConnectorContext` 新增不可变 `labels` 快照，`ConnectorService` 在执行适配器前按 `orgId + adapterType + serviceName` 解析映射并构进本次调用的上下文。Prometheus 有映射时拼 `metric{app="order",namespace="prod"}`，Loki 有映射时按映射构造选择器；**无映射时行为逐字不变**（Prometheus 仍 `service="X"`、Loki 仍用 `serviceLabel`）。映射解析结果进入溯源 `labelsApplied`，换算后的选择器体现在 `query`，因此"规范服务名 → 实际标签值"可追溯。
-- **service.topology 转正**：新增 `ManagedTopologyConnectorAdapter`（type `service-topology`、真实源、`priority=50`），读取受管拓扑版本返回 active 节点与两端 active 的边，`mock=false`，溯源带版本号与来源；移除 `service-catalog` 骨架 bean（`alerts.query` 骨架保留）。组织无拓扑版本时返回可读错误，不返回伪造拓扑。
+- **service.topology 转正**：新增 `ManagedTopologyConnectorAdapter`（type `service-topology`、真实源、`priority=50`），读取受管拓扑版本返回 active 节点与两端 active 的边，`mock=false`，溯源带版本号与来源；`service-catalog` 骨架 bean 已移除；`alerts.query` 已由真实源 `alert-history` 提供。组织无拓扑版本时返回可读错误，不返回伪造拓扑。
 - **前端**：新增「服务目录」页（导航与路由 `/service-catalog`），展示目录来源版本与服务列表，映射按适配器分组；admin/editor 可新增/修改映射、admin 可删除（删除带二次确认），非 admin/editor 只读；保留既有服务拓扑页作为版本账本与差异确认界面，不合并。
 - **迁移**：已有库执行 `infra/db/migrate-service-label-mapping.sql`（幂等建表）。
 - **端到端实测**（2026-12-22，默认组织 1，控制台 8088）：目录返回版本 `v4（deploy_sync）`、**7 个服务**（含 1 个 `discovered` 节点）；保存 `order-service` 的 `prometheus/app=order` 与 `prometheus/namespace=prod` 两条映射后，查询下发 `process_cpu_usage{app="order",namespace="prod"}`、溯源 `labelsApplied={"namespace":"prod","app":"order"}`；**无映射的 `product-service` 仍下发 `process_cpu_usage{service="product-service"}` 且 `labelsApplied={}`**；非法标签值返回 400 + 40001；跨组织删除映射返回 404 + 40401；`service.topology` 返回 `mock=false`、7 节点 7 边、溯源 `受管拓扑版本 v4（deploy_sync）`；预检 `service.topology` `switchable=true`、`candItems=14`（节点+边），预检 `alerts.query` `candItems=1`（占位告警，`mock=true`）。
@@ -176,7 +180,7 @@ npm run dev
 - **溯源字段**：`adapterType`、`connectorId`、`connectorName`、`environment`、`query`（下发的 PromQL/LogQL/SSH 命令摘要）、`timeRange` 与 `timeRangeDefaulted`（时间窗是否由后端补齐默认窗口）、`latencyMs`、`partial` 与 `partialReason`、`fetchedAt`。`query` 由适配器 `describeQuery` 生成，只含查询条件，**不含任何配置值或密钥**（`Provenance.toString()` 亦不输出配置）。
 - **实例绑定**：`ConnectorService.executeRoute` 是唯一知道"实际用了哪个实例"的位置，统一包装溯源——`instance:<id>` 用该实例行、适配器类型/`auto` 用解析出的默认实例行；因此溯源天然携带实例 ID 与环境，与上一变更的实例模型对接。
 - **部分失败**：组合能力（`docker-state` = docker inspect + Prometheus 窗口指标）在指标子查询失败时置 `partial=true` 与 `partialReason` 并**保留已获取的容器事实**，不再整体报错；全部成功则不标部分失败。
-- **未接真实源能力**：`alerts.query` 与 `service.topology` 先由骨架适配器提供（`alert-source` / `service-catalog`，`mock()=true`、`priority=900` 低于一切真实适配器），返回占位告警与空拓扑，**绝不伪造真实数据**；`auto` 仅在无真实适配器时命中它们，前端路由矩阵对这两项标注「未接真实源」。
+- **骨架适配器已移除**：`alerts.query` 与 `service.topology` 均已由真实适配器提供（`alert-history` / `service-topology`，`mock()=false`）；`SkeletonAdaptersConfig` 与 `SkeletonConnectorAdapter` 已删除，路由 `available` 与 `instances` 跳过 `mock()==true` 的适配器，`auto` 只选择真实适配器，没有可用真实适配器时返回可读错误，**不返回 Mock 占位**。
 - **Agent 工具**：新增 `query_alerts` → `alerts.query`、`get_topology` → `service.topology`（共 7 个工具，全部经 Java 工具网关）；工具摘要统一保留 `provenance`，证据账本定位标识优先使用 `query` 与 `timeRange`（部分失败时附原因），使每条证据可回溯到具体实例与查询条件。
 - **接口**：`GET /api/connectors/routes` 现返回 7 项能力与实例列表；`POST /api/connectors/routes/preflight` 对 7 项能力均可用，`current`/`candidate` 试查摘要均携带 `provenance`；连接器查询接口与工具网关响应都包含 `alerts`/`topology`/`provenance`。
 - **端到端实测**（2026-12-22，默认组织 1，控制台 8088）：路由返回 **7 项能力**；`logs.search`（真实源 `loki`）溯源 `adapterType=loki`、`connectorId=305`、`environment=default`、`query={service="product-service"}`、`timeRange=默认窗口`、`defaulted=true`、`latencyMs=96`；`query_alerts` 返回 `mock=true`、1 条占位告警（`MockAlert`）、溯源 `alert-source`；`get_topology` 返回 `mock=true`、0 节点 0 边；预检 `alerts.query` `switchable=true`、`candidate.provenance.adapterType=alert-source`；预检 `logs.search` 溯源带实例与环境；`get_service_state` 返回容器事实且 `partial=false`。
@@ -187,7 +191,7 @@ npm run dev
 - 调用方只按**能力**查询（`logs.search` / `trace.query` / `service.state` / `deploy.history` / `metrics.query`），不感知具体适配器；新增数据源只需实现 `ConnectorAdapter` 并注册，再改路由。
 - 路由语义：
   - 显式路由（如 `ssh-log`、`logfile`、`log-trace`）只调用指定适配器；失败返回可读 `error`，**不静默换源、不回退 Mock**。
-  - `auto` 按 `priority()` 优先尝试真实适配器，全部失败返回真实错误；只有该能力**没有任何真实适配器**时才使用 Mock 并标 `mock=true`。
+  - `auto` 按 `priority()` 优先尝试真实适配器，全部失败返回真实错误，**不回退 Mock 适配器**。
 - 运行时切换接口：`GET /api/connectors/routes` 查看当前路由与可选适配器；`PUT /api/connectors/routes` 传 `{"logs.search":"logfile"}` 切换；切换前可用 `POST /api/connectors/routes/preflight` 做只读预检（目标探活 + 当前/目标同一示例请求试查对比，返回 `switchable/blockingReason`，不修改路由与连接器状态）。路由按组织持久化到 `connector_route` 表，重启后保持且不同组织互不影响；已有库执行 `infra/db/migrate-connector-route.sql`（幂等）。默认值只在组织首次初始化时从 `connectors.routes` 复制，之后不覆盖用户修改。
 - 可复现演示（控制台与隧道已启动时）：
 
@@ -206,7 +210,7 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 
 ### 配置表单、首次引导与路由切换界面（connector-onboarding-forms）
 
-- **配置 schema 元数据**：`GET /api/connectors` 与详情返回的每个连接器新增 `configSchema`（`key / label / type / required / secret / placeholder / help`），只描述字段不含任何配置值。内置 schema：`prometheus`（`baseUrl` 必填 + `apiToken` 可选密钥）、`loki`（`baseUrl` 必填 + `tenant` + `bearerToken` 密钥 + `serviceLabel` + `extraSelector`）、`logfile`（`rootDir`）、`ssh-log`（`sshTarget` 必填 + `remoteRoot` 可选）、`docker-state` / `docker-deploy`（`sshTarget`）；`log-trace` 与 Mock 适配器返回空列表。密钥字段由 `ConnectorContext.isSecretKey` 判断并标记为 `secret=true` 与 `password` 输入类型。
+- **配置 schema 元数据**：`GET /api/connectors` 与详情返回的每个连接器新增 `configSchema`（`key / label / type / required / secret / placeholder / help`），只描述字段不含任何配置值。内置 schema：`prometheus`（`baseUrl` 必填 + `apiToken` 可选密钥）、`loki`（`baseUrl` 必填 + `tenant` + `bearerToken` 密钥 + `serviceLabel` + `extraSelector`）、`logfile`（`rootDir`）、`ssh-log`（`sshTarget` 必填 + `remoteRoot` 可选）、`docker-state` / `docker-deploy`（`sshTarget`）、`log-trace`（`baseUrl` 必填 + `tenant` + `bearerToken` 密钥 + `extraSelector`）；Mock 适配器返回空列表。密钥字段由 `ConnectorContext.isSecretKey` 判断并标记为 `secret=true` 与 `password` 输入类型。
 - **前端配置弹窗**：有 schema 时按字段渲染表单（必填星号、占位与帮助文本、密钥 password 输入）；保存时以原配置 JSON 为底仅覆盖 schema 字段，未知字段保留，`***` 掩码原样回传后端；无 schema 时仍使用 JSON 文本域与合法性校验。
 - **首次引导状态**：`GET /api/onboarding` 按当前登录组织只读返回 `completed / connectors / topology`：`connectors.ready` = 至少一个 `connected` 真实连接器（Mock 不计）；`topology.ready` = 最新版本节点数 > 0 且（默认组织 1 或来源不是 `seed`），非默认组织的种子拓扑视为未完成并提示编辑或部署同步。接口不写入数据库、不触发拓扑种子，也不返回任何配置值。
 - **首次引导页**：前端路由 `/onboarding`（导航「开始使用」）展示连接器与拓扑两步状态、计数（已连接/总数、版本/节点/边/来源）、提示与跳转按钮，完成时展示「接入已完成」横幅，并给出「查看事故 / 接入告警（通知记录）」下一步入口；加载失败可重试。
@@ -235,6 +239,7 @@ powershell -ExecutionPolicy Bypass -File 'D:/graduation thesis/agentops/scripts/
 - **链路**：实验床 `/opt/cascade-fault-lab/logs/<service>/app.log`（JSON Lines）→ 服务器 Fluent Bit 只读采集（`/logs:ro`，JSON 解析时间戳，`service` 作为 Loki 标签，tail DB + 文件缓冲）→ 服务器 `127.0.0.1:3100`（SSH 反向隧道 `-R 127.0.0.1:3100:127.0.0.1:13100`，仅服务器 loopback）→ 本机 Docker Loki `127.0.0.1:13100`（容器内 3100，文件系统存储，7 天保留）→ 控制台 `loki` 适配器查询。
 - **部署资产**：`infra/logging/`（`docker-compose.yml` + `loki-config.yml` + `collector/` Fluent Bit 配置 + `deploy-collector.ps1`），说明见 `infra/logging/README.md`。隧道保活脚本 `ops-monitoring/tunnel.ps1` 已同时维护 Prometheus 正向转发与 Loki 反向转发。
 - **适配器 `loki`**：`probe` 请求 `GET {baseUrl}/ready`；`execute` 请求 `GET /loki/api/v1/query_range`，服务标签选择器（可由 `serviceLabel` 改名，`extraSelector` 附加）、多关键字不区分大小写任一命中、默认回看 1 小时、取最新 `limit+1` 条判断截断并按时间正序返回；`tenant` → `X-Scope-OrgID`，`bearerToken` → `Authorization: Bearer`，错误消息对令牌脱敏。
+- **调用链 `log-trace`（从 Loki 真实重建）**：不再依赖 `SampleResolver` 与本地样本 `traces.json`。配置 `baseUrl`（默认 `http://127.0.0.1:13100`）/`tenant`/`bearerToken`/`extraSelector`/`job`（默认 `cascade-fault-lab`），`probe` 请求 `/ready`；`execute` 以 `{job="cascade-fault-lab"}` 选择器请求 `GET /loki/api/v1/query_range`，`direction=forward` 按纳秒游标分页（单页 5000 行），最多读取 `trace.maxLines` 行（`config/project.template.json` 的 `trace.maxLines`，默认 20000；触顶返回 `truncated=true` 且溯源标 `partial=true` 与原因）。日志行按 `(traceId, spanId)` 去重取信息最全、过滤 `spanName` 含 `/actuator/` 的 span，按 `traceId` 聚合 `spanCount/durationMs/hasError/services` 与根 span 服务（按耗时倒序）；`traceId` 校验后追加为行过滤 `|= "<traceId>"`，`service` 过滤在重建后按 trace 是否包含该服务执行；`tenant`/`bearerToken` 注入请求头，错误消息对令牌脱敏。
 - **切换与回退**：模板默认与默认组织（id=1）的 `logs.search` 均已切到 `loki`，`ssh-log` 保留可显式切回（连接器页或 `PUT /api/connectors/routes`）。显式路由到 `loki` 时若 Loki 不可达返回可读错误，不静默换源；服务器 IP 变更后需同步更新 `datasources.*.sshTarget`、模板与 `ops-monitoring/tunnel.ps1`，已有组织的 `ssh-log` 连接器配置需在连接器页或接口更新。
 - **既有库迁移与回退命令**：已有库先执行 `infra/db/migrate-connector-route.sql`（幂等）；其他尚未切换的组织可在连接器页把 `logs.search` 切到 `loki`，或执行幂等 SQL：
 
@@ -260,11 +265,21 @@ ON DUPLICATE KEY UPDATE adapter_type='loki', updated_at=NOW();
   - 阻断：停止 `ops-loki` 后目标 `loki` 探测失败、`switchable=false`、`blockingReason` 为 `目标连接器探测失败: Loki 不可达: 无法连接 http://127.0.0.1:13100（Loki 未启动或隧道未建立）`，原路由不变；恢复容器后 `/ready` 返回 200。
 - **费用**：0 元（不调用大模型）。
 
+### 诊断输入契约收敛（diagnosis-input-contract）
+
+- **事故时间窗注入与溯源**：工具网关保留模型显式 `start/end`（`timeRangeSource=model`）；缺失时按 `X-Incident-Id` 对应事故的 `started_at/resolved_at` 注入 `[started_at-preMargin, min(resolved_at 或当前时间, started_at+maxWindow)+postMargin]`（`timeRangeSource=incident`），仅作用于 `metrics.query`/`logs.search`/`trace.query`/`alerts.query`，`service.state`/`deploy.history`/`service.topology` 不注入（`timeRangeSource=default`）。溯源新增 `timeRangeSource/requestedWindow/effectiveWindow/windowClamped/clampReason/notObtained/notObtainedReason`；超出 `maxWindow` 标 `windowClamped=true`、`clampReason=max_window`。
+- **时间解析与保留期**：`start/end` 统一支持带偏移 ISO-8601（`Z`/`+08:00`）并归一为服务器本地时间，非法格式、`start>end` 或晚于当前超过 60 秒返回 HTTP 400 且不发起查询；查询生效窗口结束时间早于数据源保留期起点时返回 `notObtained=true`、`notObtainedReason=retention_exceeded` 与可读说明，不调用适配器、不返回伪造数据。
+- **告警结构化与组织隔离**：`AlertPayloadParser` 遍历 Alertmanager 聚合 `alerts[]` 并从 `labels/annotations` 提取 `metric/value/threshold/scale/startsAt/endsAt` 等字段（`value=原始值×scale`、`threshold` 不乘 `scale`、`endsAt` 零值或早于 `startsAt` 视为空），扁平格式兼容；`DiagnosisRunService` 按「告警名+服务名 → 告警名 → 第一条」写入结构化负载；Python `render_alerts` 按结构化字段渲染。告警查询、同簇告警与告警漏斗按组织过滤，跨组织不可见。
+- **调用链从 Loki 重建**：`log-trace` 改为经 `query_range` 游标分页读取 Loki 日志重建调用链（`trace.maxLines` 默认 20000，触顶标截断与 `partial`），不读取样本 `traces.json`；配置 schema 补齐 `baseUrl/tenant/bearerToken/extraSelector`，`docker-state/docker-deploy` 的 SSH 目标支持 `capture.sshTarget` 回退。
+- **输出契约清理**：删除骨架 Mock 适配器与 `TraceTopologyService`，`TopologyView` 与前端移除 `sampleDir`；Python 工具层原样透传新增溯源与未获取标注，证据账本定位优先 `effectiveWindow`，`notObtained=true` 的观察记为 `not_obtained` 立场并保留原因。
+- **端到端实测**（2026-12-24，本地 Loki 13100 + SSH 隧道 19090 + 控制台 8088）：新建事故 9011 后经工具网关实测 `get_trace` 从 Loki 重建 4 条 trace（`spanCount=2`、根服务 `gateway-service`、`mock=false`、`timeRangeSource=incident`）；`query_metrics`/`query_logs`/`query_alerts` 均注入事故时间窗并返回新溯源字段；`get_topology` 保留 `timeRangeSource=default`（不注入）；事故 9009 长窗口被截断（`windowClamped=true`、`clampReason=max_window`）；超保留期查询返回 `notObtained=true`、`retention_exceeded`；倒置/未来时间返回 400；组织 2 告警不进入组织 1 查询结果；新注册组织路由与连接器列表不含骨架 Mock 适配器。
+- **费用**：0 元（不调用大模型）。完整命令与结果见归档 `openspec/changes/archive/2026-12-24-diagnosis-input-contract/VERIFICATION.md`。
+
 ### 实时日志缺口与边界
 
 - **旧缺口**：取证采集只落 `metrics.csv / traces.json / docker_stats.csv / experiment.log`，原始日志留在服务器；本地 `logfile` 读到的可能是旧样本，实时事故会“案发现场不是最新”。
 - **当前填法**：默认由 `loki` 经服务器只读 Fluent Bit 采集器 + SSH 反向隧道落本机 Loki，诊断内 `query_logs` 走 Loki 集中检索；`ssh-log` 保留为按需只读 SSH 的显式回退源；服务器 IP 或路径变更只需改配置、连接器配置与路由。
-- **真实边界**：依赖 SSH 可达（命令失败/超时 15 秒返回可读错误，不静默回退旧本地日志）；无集中索引，单次只查当前目录 `.log` 且最多 2000/3000 行尾部；调用链仍以事故取证样本的 `traces.json` 为准，若事故尚未取证则返回未找到样本，不借用其他事故样本。现已新增 `loki` 适配器与本地 Loki 采集链路（见上节），`ssh-log` 保留为实时回退；生产环境可在同一路由机制下接入托管 Loki/ELK 并切换，无需改诊断工具与业务代码。
+- **真实边界**：依赖 SSH 可达（命令失败/超时 15 秒返回可读错误，不静默回退旧本地日志）；无集中索引，单次只查当前目录 `.log` 且最多 2000/3000 行尾部；调用链已改为由 `log-trace` 从 Loki 日志重建（见上节 Loki 章节），不再以事故取证样本 `traces.json` 为准；窗口内无日志时返回 0 条并在溯源中给出查询条件。现已新增 `loki` 适配器与本地 Loki 采集链路（见上节），`ssh-log` 保留为实时回退；生产环境可在同一路由机制下接入托管 Loki/ELK 并切换，无需改诊断工具与业务代码。
 
 > **服务器 IP 会变**：阿里云实例停机再启动通常重分配公网 IP。当前地址 `118.31.111.236`（2026-12-22 确认可达）。地址变更后需要同步更新 `config/project.template.json`（本机 `user.project.json` 可覆盖）与 `ops-monitoring/tunnel.ps1` 的 `$sshTarget`，否则隧道与远程取证全部失效。
 
@@ -333,7 +348,7 @@ M2.5 是插入的自定义里程碑（不属于 Aurora 规格的 M0–M6），�
 
 ### 取证视图口径
 
-- **服务拓扑**：改为控制面持久化的受管服务拓扑（见下一节「受管服务拓扑」），按事故开始时间选择生效版本，样本 `traces.json` 不再作为拓扑可用性的先决条件；拓扑接口保留的 `spanCount` / `selfDurationMs` 等调用统计字段当前恒为 0。节点状态分 `root` / `affected` / `suspect` / `healthy`，其中「受影响」= 根因在受管拓扑上的直接下游。
+- **服务拓扑**：改为控制面持久化的受管服务拓扑（见下一节「受管服务拓扑」），按事故开始时间选择生效版本，样本 `traces.json` 不再作为拓扑可用性的先决条件；拓扑接口保留的 `spanCount` / `selfDurationMs` 等调用统计字段当前恒为 0，响应不含本地样本目录字段 `sampleDir`，也不依赖样本 `traces.json`。节点状态分 `root` / `affected` / `suspect` / `healthy`，其中「受影响」= 根因在受管拓扑上的直接下游。
 - **告警漏斗**：同簇告警（事件窗口 ±5 分钟）→ 根因服务在受管拓扑上的直接下游判次生剥离 → 根因服务的多条告警合并计 1 个候选 → 其余待核查。**数量守恒**：原始 = 剥离 + 候选 + 待核查。
 - **证据账本**：扁平列表，支持性证据编号 `E01`、排除项 `X1`、未获取项 `N1`，每条带 `supports` 立场。
 
@@ -409,7 +424,7 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 
 ## 实时取证（realtime-incident-capture）
 
-告警触发**新建事故**（首条 firing 告警）后，控制台异步在数据面执行 `scripts/capture_window.sh` 抓取事件窗口的 `metrics.csv / docker_stats.csv / traces.json`，再 `scp -r` 回控制面样本根，供 `log-trace` 适配器与 `SampleResolver` 按事故时间命中。
+告警触发**新建事故**（首条 firing 告警）后，控制台异步在数据面执行 `scripts/capture_window.sh` 抓取事件窗口的 `metrics.csv / docker_stats.csv / traces.json`，再 `scp -r` 回控制面样本根，供离线样本、评测与 `SampleResolver` 按事故时间命中（`log-trace` 调用链已改由 Loki 重建，不读取样本 `traces.json`）。
 
 - **触发条件**：只在新建事故的首条 firing 告警触发；同指纹重复告警、同服务合并告警、resolved 告警均不触发。取证失败只记日志，不阻断告警入库与事故创建。
 - **事件窗口**：`start = 事故 started_at - preMarginSeconds`（默认 30），`end = now + postMarginSeconds`（默认 30，上限 `maxLiveTailSeconds` 60）；目录名 `incident_<start yyyyMMdd_HHmmss>`，与 `SampleResolver` 的目录名时间口径一致。
@@ -430,8 +445,8 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 }
 ```
 
-  `sshTarget` 未配时回退 `topology.discovery.sshTarget`；`localRoot` 未配时回退 `agentops.samples.root`（默认 `server-data-live`）。
-- **实测**（2026-12-24）：发一条 UTC `startsAt=2026-12-23T16:28:01Z` 的 firing 告警 → 新建事故 `started_at=2026-12-24 00:28:01`（东八区）→ 异步取证成功 `incident_20261224_002731` → 样本落 `server-data-live`，`get_trace` 命中该样本（无压测时 `traces.json` 为 0 条属预期）。
+  `sshTarget` 未配时按回退链 `datasources.docker.sshTarget` → `topology.discovery.sshTarget` → `capture.sshTarget` 取值；`localRoot` 未配时回退 `agentops.samples.root`（默认 `server-data-live`）。
+- **实测**（2026-12-24）：发一条 UTC `startsAt=2026-12-23T16:28:01Z` 的 firing 告警 → 新建事故 `started_at=2026-12-24 00:28:01`（东八区）→ 异步取证成功 `incident_20261224_002731` → 样本落 `server-data-live`，`get_trace` 走 Loki 日志重建调用链（无压测时 0 条属预期）。
 
 ## 诊断链路（M3 Agent 工具调用闭环）
 
@@ -454,7 +469,7 @@ Python POST /diagnose  (后台线程执行)
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/incidents/{id}/diagnoses` | 提交诊断（`{"method":"agent"}`），建任务并派发到 Python；Python 不可达时任务与事故置 FAILED 并记录错误 |
-| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` / `query_alerts` / `get_topology` → 连接器能力查询，保留 `mock` 标注与 `provenance` 溯源；请求头 `X-Incident-Id` 透传事故上下文 |
+| POST | `/api/agent/tools/{tool}` | Agent 工具网关：`query_metrics` / `query_logs` / `get_trace` / `get_service_state` / `get_deploy_history` / `query_alerts` / `get_topology` → 连接器能力查询，保留 `mock` 标注、`provenance` 溯源（含时间窗来源/请求窗口/生效窗口/截断）与 `notObtained`/`notObtainedReason`；请求头 `X-Incident-Id` 解析组织并注入事故时间窗（仅 `metrics.query`/`logs.search`/`trace.query`/`alerts.query`）；非法/倒置/未来时间返回 400 |
 | POST | `/api/internal/runs/{taskId}/steps` | 内部回调：写一步调查步骤（需头 `X-Internal-Token`） |
 | POST | `/api/internal/runs/{taskId}/complete` | 内部回调：落库报告/证据、更新事故摘要与状态、任务 COMPLETED/FAILED（重复回调幂等） |
 | POST | `/api/agent` 的 `GET /diagnose/{taskId}`（Python 8000） | 查询 Python 侧任务状态（`taskId` 或提交返回的 `traceId`） |
@@ -471,11 +486,11 @@ Python POST /diagnose  (后台线程执行)
 | --- | --- | --- |
 | `query_metrics` | Prometheus（经 Java 工具网关） | 返回**摘要化**时序：first/last/min/max/mean + 首尾点（不返回完整序列） |
 | `query_logs` | 日志文件（经 Java 工具网关） | 返回 matchCount + 前 3 条样本 |
-| `get_service_state` | 服务状态骨架（经 Java 工具网关） | 摘要化 `serviceStates`，保留 `mock: true` |
-| `get_trace` | 调用链骨架（经 Java 工具网关） | 透传 `traceId`，摘要化 `traces`，保留 `mock: true` |
-| `get_deploy_history` | 部署历史骨架（经 Java 工具网关） | 摘要化 `deployments`，保留 `mock: true` |
-| `query_alerts` | 告警源骨架（经 Java 工具网关） | 摘要化 `alerts`（指纹/告警名/服务/级别/状态），保留 `mock: true` |
-| `get_topology` | 拓扑与服务目录骨架（经 Java 工具网关） | 摘要化 `topology` 节点与边，保留 `mock: true` |
+| `get_service_state` | 容器事实与 Prometheus 窗口指标（经 Java 工具网关 `docker-state` 适配器） | 摘要化 `serviceStates`（状态、重启次数、CPU/内存），`mock=false`，指标不可用时保留 `partial` 原因 |
+| `get_trace` | Loki 日志重建（经 Java 工具网关 `log-trace` 适配器） | 透传 `traceId`/`service`/`start`/`end`，摘要化 `traces`（span 数、耗时、是否含错误、根 span 服务），`mock=false` |
+| `get_deploy_history` | 只读 SSH `docker inspect`（经 Java 工具网关 `docker-deploy` 适配器） | 摘要化 `deployments`（服务、版本、变更时间、摘要），`mock=false` |
+| `query_alerts` | 组织内告警历史 DB（经 Java 工具网关 `alert-history` 适配器） | 摘要化 `alerts`（指纹/告警名/服务/级别/状态），`mock=false`，只返回当前组织数据 |
+| `get_topology` | 受管服务拓扑（经 Java 工具网关 `service-topology` 适配器） | 摘要化 `topology` 节点与边，`mock=false`，不注入事故时间窗 |
 
 > **5 个工具全部走 `POST /api/agent/tools/{tool}` 同一条链路**：Python 只负责 schema、摘要与账本，数据访问与 `mock` 标注由 Java 连接器适配器负责；换源时只需替换/新增 Java 适配器，agent 侧无感知。
 
@@ -511,7 +526,7 @@ $res.Content
 - **时间线回放**：步骤按轮次展示，每步含 `origin` 标签（实时工具调用 / 由历史报告还原）、命令块（工具名 + 摘要）与证据引用胶囊；支持「从头回放 / 下一步 / 播放 / 展开全部」。点击证据引用会高亮并滚动到证据账本对应条目，报告卡片中的证据编号胶囊同样可点击联动。
 - **术语高亮**：报告正文对根因服务名与故障类型术语做安全高亮（分段渲染，不使用 `v-html`）。
 - **人工复核**：`POST /api/incidents/{id}/review`，结论 `accepted`（采纳）/ `deviated`（有偏差，必须填写备注），落库到事故的 `review_status / review_note / reviewer / reviewed_at` 四列，缺省复核人 `console`；无诊断报告时不可复核；复核结论独立于诊断报告在详情页展示。
-- **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` / `query_alerts` / `get_topology` 也改为经 Java 工具网关调用（无真实源的能力由骨架适配器返回 `mock: true` 占位），7 个工具同一条链路，工具观察统一保留 `provenance` 溯源。
+- **工具链路**：`get_service_state` / `get_trace` / `get_deploy_history` / `query_alerts` / `get_topology` 全部经 Java 工具网关调用，7 个工具同一条链路，工具观察统一保留 `provenance` 溯源与 `notObtained`/`notObtainedReason` 未获取标注；已无 Mock 占位兜底。
 - **诊断入口（前端补全）**：事故详情页在事故状态为 `NEW` / `TRIAGED` 时显示「开始诊断」按钮，点击以 `method=agent` 调用 `POST /api/incidents/{id}/diagnoses`；`INVESTIGATING` 期间显示禁用的「诊断中…」与进度提示，并每 3 秒静默轮询事故详情与取证数据（报告/证据/拓扑/漏斗/步骤），到达 `COMPLETED` / `FAILED` 后自动停止；Python 不可达返回 `status=FAILED` 任务时直接展示 `error`。终态事故不提供重复提交入口（后端状态机拒绝）。
 
 ## 通知与评测（M5）
@@ -607,6 +622,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`connector-runtime-context`（适配器无状态化、不可变 `ConnectorContext`、按组织持久化路由与并发隔离测试，规格更新 `connector-registry` / `datasource-query`）。
 已完成：`connector-onboarding-forms`（连接器配置 schema 表单、首次引导页与连接器空状态引导、多源路由切换界面，规格更新 `connector-registry` 并新增 `workspace-onboarding`）。
 已完成：`route-switch-preflight`（路由切换只读预检接口、当前/目标试查对比、前端预检弹窗与失败保持原路由，规格更新 `connector-registry`）。
+已完成：`diagnosis-input-contract`（事故时间窗注入与溯源/保留期、告警结构化与组织隔离、调用链从 Loki 重建、删除骨架 Mock 适配器与 `sampleDir`、Python 透传与账本，规格更新 7 项）。
 当前 change：无。
 
 ## 认证与组织（organization-auth）

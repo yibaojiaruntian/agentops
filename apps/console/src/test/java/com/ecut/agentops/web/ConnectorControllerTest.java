@@ -10,6 +10,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -180,6 +183,46 @@ class ConnectorControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(40001))
                 .andExpect(jsonPath("$.message").value("适配器不存在: no-such"));
+    }
+
+    @Test
+    void timeParamsAcceptOffsetIsoAndNormalizeToServerZone() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_METRICS), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofSeries("prometheus", List.of(), false));
+        mvc.perform(post("/api/connectors/metrics/query")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\",\"metric\":\"process_cpu_usage\","
+                                + "\"start\":\"2026-12-16T10:00:00Z\","
+                                + "\"end\":\"2026-12-16T18:30:00+08:00\"}"))
+                .andExpect(status().isOk());
+        ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_METRICS), captor.capture());
+        assertEquals(OffsetDateTime.parse("2026-12-16T10:00:00Z")
+                        .atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime(),
+                captor.getValue().start());
+        assertEquals(OffsetDateTime.parse("2026-12-16T18:30:00+08:00")
+                        .atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime(),
+                captor.getValue().end());
+    }
+
+    @Test
+    void localTimeIsKeptAsIsAndInvalidFormatReturns400() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_LOGS), Mockito.any()))
+                .thenReturn(Query.QueryResult.ofLogs("loki", List.of(), 0, false));
+        mvc.perform(post("/api/connectors/logs/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\",\"start\":\"2026-12-16 10:00:00\"}"))
+                .andExpect(status().isOk());
+        ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_LOGS), captor.capture());
+        assertEquals(LocalDateTime.of(2026, 12, 16, 10, 0, 0), captor.getValue().start());
+
+        mvc.perform(post("/api/connectors/logs/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\",\"start\":\"not-a-time\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("非法时间格式: start=not-a-time"));
     }
 
     @Test

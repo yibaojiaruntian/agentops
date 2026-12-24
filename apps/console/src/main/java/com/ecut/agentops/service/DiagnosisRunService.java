@@ -150,27 +150,25 @@ public class DiagnosisRunService {
 
         List<Map<String, Object>> alerts = new ArrayList<>();
         for (Alert a : alertMapper.selectByIncidentId(incident.getId())) {
+            AlertPayloadParser.NormalizedAlert structured = matchStructuredAlert(a, incident.getServiceName());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("alert_name", a.getAlertName());
-            m.put("service", incident.getServiceName());
-            m.put("status", a.getStatus() == null ? null : a.getStatus().name());
+            m.put("service", structured != null && structured.serviceName() != null
+                    ? structured.serviceName() : incident.getServiceName());
+            m.put("metric", structured == null ? null : structured.metric());
+            m.put("value", structured == null ? null : structured.value());
+            m.put("threshold", structured == null ? null : structured.threshold());
+            m.put("scale", structured == null ? null : structured.scale());
+            m.put("starts_at", structured == null || structured.startsAt() == null
+                    ? null : structured.startsAt().toString());
+            m.put("ends_at", structured == null || structured.endsAt() == null
+                    ? null : structured.endsAt().toString());
+            m.put("severity", structured == null ? null : structured.severity());
+            m.put("status", structured != null && structured.status() != null
+                    ? structured.status() : (a.getStatus() == null ? null : a.getStatus().name()));
+            m.put("summary", structured == null ? null : structured.summary());
+            m.put("labels", structured == null ? Map.of() : structured.labels());
             m.put("received_at", a.getReceivedAt() == null ? null : a.getReceivedAt().toString());
-            // 从 raw_payload 里补 metric / value / threshold（告警接入时写入的原始字段）
-            try {
-                if (a.getRawPayload() != null && !a.getRawPayload().isBlank()) {
-                    JsonNode raw = objectMapper.readTree(a.getRawPayload());
-                    if (raw.has("metric")) m.put("metric", raw.get("metric").asText());
-                    if (raw.has("value") && raw.get("value").isNumber()) m.put("value", raw.get("value").asDouble());
-                    if (raw.has("threshold") && raw.get("threshold").isNumber()) {
-                        m.put("threshold", raw.get("threshold").asDouble());
-                    }
-                    if (raw.has("service") && raw.get("service").isTextual()) {
-                        m.put("service", raw.get("service").asText());
-                    }
-                }
-            } catch (Exception ignore) {
-                // 原始负载不是 JSON 时只发告警元信息，不影响派发
-            }
             alerts.add(m);
         }
 
@@ -187,6 +185,43 @@ public class DiagnosisRunService {
         String model = config.text("llm.agentModel", config.text("llm.model", "deepseek-chat"));
         return agentClient.buildPayload(task.getId(), incident.getId(), inc, alerts,
                 model, maxRounds, maxBudget, callbackUrl, token);
+    }
+
+    /**
+     * 从告警原始负载解析结构化条目并按「告警名+服务名」→告警名→第一条的优先级匹配。
+     * 原始负载不可解析时返回 null，仅保留告警表元信息。
+     */
+    private AlertPayloadParser.NormalizedAlert matchStructuredAlert(Alert alert, String incidentService) {
+        if (alert.getRawPayload() == null || alert.getRawPayload().isBlank()) {
+            return null;
+        }
+        List<AlertPayloadParser.NormalizedAlert> entries;
+        try {
+            java.util.Map<String, Object> raw = objectMapper.readValue(alert.getRawPayload(),
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {
+                    });
+            String source = alert.getSource() == null || alert.getSource().isBlank()
+                    ? "alertmanager" : alert.getSource();
+            entries = AlertPayloadParser.parse(raw, alert.getRawPayload(), source);
+        } catch (Exception e) {
+            return null;
+        }
+        if (entries.isEmpty()) {
+            return null;
+        }
+        String alertName = alert.getAlertName();
+        for (AlertPayloadParser.NormalizedAlert n : entries) {
+            if (java.util.Objects.equals(n.alertName(), alertName)
+                    && java.util.Objects.equals(n.serviceName(), incidentService)) {
+                return n;
+            }
+        }
+        for (AlertPayloadParser.NormalizedAlert n : entries) {
+            if (java.util.Objects.equals(n.alertName(), alertName)) {
+                return n;
+            }
+        }
+        return entries.get(0);
     }
 
     /** 校验内部回调令牌；不匹配或缺失直接拒绝。 */

@@ -24,7 +24,8 @@ public interface AlertMapper {
 
     long count();
 
-    /** 按接收时间窗口取同簇告警（含所属事故的服务名）。 */
-    List<AlertClusterRow> selectCluster(@Param("from") LocalDateTime from,
+    /** 按组织与接收时间窗口取同簇告警（含所属事故的服务名）。 */
+    List<AlertClusterRow> selectCluster(@Param("orgId") Long orgId,
+                                        @Param("from") LocalDateTime from,
                                         @Param("to") LocalDateTime to);
 }

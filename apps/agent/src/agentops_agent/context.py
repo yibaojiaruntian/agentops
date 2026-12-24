@@ -61,24 +61,32 @@ def page_incident(incident: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _alert_text(value: Any) -> str:
+    return "未知" if value is None or value == "" else str(value)
+
+
 def render_alerts(alerts: list[dict[str, Any]]) -> str:
+    """按结构化告警字段渲染；缺失字段标注「未知」，不读取顶层扁平键。"""
     if not alerts:
         return "原始告警：无"
     lines = ["原始告警（" + str(len(alerts)) + " 条）："]
     for a in alerts:
         parts = [
-            str(a.get("alert_name") or ""),
-            str(a.get("service") or a.get("service_name") or ""),
+            "alert_name=" + _alert_text(a.get("alert_name")),
+            "service=" + _alert_text(a.get("service")),
         ]
-        metric = a.get("metric")
-        if metric:
-            parts.append("metric=" + str(metric))
-        for field in ("value", "threshold"):
-            if a.get(field) is not None:
-                parts.append(field + "=" + str(a[field]))
-        if a.get("status"):
-            parts.append("status=" + str(a["status"]))
-        lines.append("  - " + " ".join(p for p in parts if p))
+        for field in ("severity", "status", "metric", "value", "threshold", "scale",
+                      "starts_at", "ends_at", "summary"):
+            parts.append(field + "=" + _alert_text(a.get(field)))
+        labels = a.get("labels")
+        if isinstance(labels, dict) and labels:
+            rendered = ",".join(
+                f"{k}={v}" for k, v in sorted(labels.items())
+                if k is not None and v is not None
+            )
+            if rendered:
+                parts.append("labels=" + rendered)
+        lines.append("  - " + " ".join(parts))
     return "\n".join(lines)
 
 

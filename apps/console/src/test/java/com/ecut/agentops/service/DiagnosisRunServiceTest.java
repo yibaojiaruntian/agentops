@@ -6,6 +6,8 @@ import com.ecut.agentops.mapper.DiagnosisReportMapper;
 import com.ecut.agentops.mapper.DiagnosisStepMapper;
 import com.ecut.agentops.mapper.DiagnosisTaskMapper;
 import com.ecut.agentops.mapper.EvidenceMapper;
+import com.ecut.agentops.model.Alert;
+import com.ecut.agentops.model.AlertStatus;
 import com.ecut.agentops.model.DiagnosisMethod;
 import com.ecut.agentops.model.DiagnosisReport;
 import com.ecut.agentops.model.DiagnosisTask;
@@ -28,6 +30,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -93,6 +96,98 @@ class DiagnosisRunServiceTest {
         assertEquals("trace-1", outcome.traceId());
         assertEquals(DiagnosisTaskStatus.RUNNING, outcome.task().getStatus());
         Mockito.verify(taskMapper).updateExternalRef(Mockito.eq(1L), Mockito.eq("trace-1"), Mockito.isNull(), Mockito.any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void payloadUsesStructuredAlertFieldsFromAggregateRawPayload() {
+        Incident inc = incident(9010L, IncidentStatus.NEW);
+        DiagnosisTask t = task(10L, 9010L, DiagnosisTaskStatus.PENDING);
+        Mockito.when(incidentService.require(9010L)).thenReturn(inc);
+        Mockito.when(incidentService.createTask(9010L, DiagnosisMethod.agent)).thenReturn(t);
+        Alert row = new Alert();
+        row.setId(1L);
+        row.setIncidentId(9010L);
+        row.setSource("alertmanager");
+        row.setAlertName("HighCPU");
+        row.setStatus(AlertStatus.firing);
+        row.setReceivedAt(LocalDateTime.of(2026, 12, 16, 13, 21, 17));
+        row.setRawPayload("{\"status\":\"firing\",\"alerts\":["
+                + "{\"labels\":{\"alertname\":\"Other\",\"service\":\"payment-service\"},"
+                + "\"startsAt\":\"2026-12-16T13:21:17+08:00\"},"
+                + "{\"labels\":{\"alertname\":\"HighCPU\",\"service\":\"product-service\","
+                + "\"severity\":\"high\",\"metric\":\"process_cpu_usage\","
+                + "\"threshold\":\"350\",\"scale\":\"1000\"},"
+                + "\"annotations\":{\"value\":\"0.35\",\"summary\":\"CPU 高\"},"
+                + "\"startsAt\":\"2026-12-16T13:21:17+08:00\","
+                + "\"endsAt\":\"0001-01-01T00:00:00Z\"}]}");
+        Mockito.when(alertMapper.selectByIncidentId(9010L)).thenReturn(List.of(row));
+        Mockito.when(agentClient.buildPayload(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(), Mockito.any(), Mockito.any()))
+                .thenReturn(Map.of());
+        Mockito.when(agentClient.dispatch(Mockito.any()))
+                .thenReturn(new AgentClient.DispatchResult("tr-1", "QUEUED"));
+
+        service.submit(9010L, DiagnosisMethod.agent);
+
+        ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(agentClient).buildPayload(Mockito.any(), Mockito.any(), Mockito.any(),
+                captor.capture(), Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(),
+                Mockito.any(), Mockito.any());
+        Map<String, Object> a = captor.getValue().get(0);
+        assertEquals("HighCPU", a.get("alert_name"));
+        assertEquals("product-service", a.get("service"));
+        assertEquals("process_cpu_usage", a.get("metric"));
+        assertEquals(350.0, a.get("value"), "value = 0.35 × 1000");
+        assertEquals(350.0, a.get("threshold"));
+        assertEquals(1000.0, a.get("scale"));
+        assertEquals("high", a.get("severity"));
+        assertEquals("firing", a.get("status"));
+        assertEquals("CPU 高", a.get("summary"));
+        assertEquals("2026-12-16T13:21:17", a.get("starts_at"));
+        assertNull(a.get("ends_at"));
+        assertEquals("product-service", ((Map<?, ?>) a.get("labels")).get("service"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void payloadFallsBackToAlertNameMatchWhenServiceDiffers() {
+        Incident inc = incident(9011L, IncidentStatus.NEW);
+        DiagnosisTask t = task(11L, 9011L, DiagnosisTaskStatus.PENDING);
+        Mockito.when(incidentService.require(9011L)).thenReturn(inc);
+        Mockito.when(incidentService.createTask(9011L, DiagnosisMethod.agent)).thenReturn(t);
+        Alert row = new Alert();
+        row.setId(2L);
+        row.setIncidentId(9011L);
+        row.setSource("alertmanager");
+        row.setAlertName("HighCPU");
+        row.setStatus(AlertStatus.firing);
+        row.setReceivedAt(LocalDateTime.of(2026, 12, 16, 13, 21, 17));
+        row.setRawPayload("{\"alerts\":["
+                + "{\"labels\":{\"alertname\":\"Other\",\"service\":\"payment-service\"}}"
+                + ",{\"labels\":{\"alertname\":\"HighCPU\",\"service\":\"payment-service\","
+                + "\"metric\":\"p95_ms\",\"threshold\":\"200\"},"
+                + "\"annotations\":{\"value\":\"300\"}}]}");
+        Mockito.when(alertMapper.selectByIncidentId(9011L)).thenReturn(List.of(row));
+        Mockito.when(agentClient.buildPayload(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+                Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(), Mockito.any(), Mockito.any()))
+                .thenReturn(Map.of());
+        Mockito.when(agentClient.dispatch(Mockito.any()))
+                .thenReturn(new AgentClient.DispatchResult("tr-2", "QUEUED"));
+
+        service.submit(9011L, DiagnosisMethod.agent);
+
+        ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(agentClient).buildPayload(Mockito.any(), Mockito.any(), Mockito.any(),
+                captor.capture(), Mockito.any(), Mockito.anyInt(), Mockito.anyDouble(),
+                Mockito.any(), Mockito.any());
+        Map<String, Object> a = captor.getValue().get(0);
+        assertEquals("HighCPU", a.get("alert_name"));
+        assertEquals("payment-service", a.get("service"));
+        assertEquals("p95_ms", a.get("metric"));
+        assertEquals(300.0, a.get("value"));
+        assertEquals(200.0, a.get("threshold"));
+        assertEquals(1.0, a.get("scale"));
     }
 
     @Test

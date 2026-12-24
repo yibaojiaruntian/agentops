@@ -213,13 +213,6 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   'service.topology': '拓扑与服务目录'
 }
 
-/** 尚无真实适配器的能力（骨架/占位，界面需如实标注）。 */
-export const SKELETON_CAPABILITIES = new Set(['alerts.query', 'service.topology'])
-
-export function isSkeletonCapability(capability: string): boolean {
-  return SKELETON_CAPABILITIES.has(capability)
-}
-
 export function capabilityLabel(capability: string): string {
   return CAPABILITY_LABELS[capability] || capability
 }
@@ -236,31 +229,6 @@ export const CONNECTOR_DOMAINS = [
 ] as const
 
 export type ConnectorDomainKey = (typeof CONNECTOR_DOMAINS)[number]['key']
-
-/** 已知的模拟/骨架适配器类型（不在内置连接器列表中以 connected 呈现）。 */
-const MOCK_ADAPTER_TYPES = new Set([
-  'trace',
-  'service-state',
-  'deploy-history',
-  'github'
-])
-
-export function isKnownMockAdapter(adapterType: string | undefined | null): boolean {
-  return MOCK_ADAPTER_TYPES.has((adapterType || '').trim().toLowerCase())
-}
-
-/** 未接入真实源的骨架适配器类型（界面需标注「未接真实源」）。 */
-const SKELETON_ADAPTER_TYPES = new Set([
-  'alert-source',
-  'service-catalog',
-  'trace',
-  'service-state',
-  'deploy-history'
-])
-
-export function isSkeletonAdapter(adapterType: string | undefined | null): boolean {
-  return SKELETON_ADAPTER_TYPES.has((adapterType || '').trim().toLowerCase())
-}
 
 /** 按适配器/能力/category 推断用户域，保证每个连接器只归入一个域。 */
 export function connectorDomain(c: {
@@ -280,7 +248,7 @@ export function connectorDomain(c: {
   if (
     category === 'Code' ||
     caps.includes('deploy.history') ||
-    ['docker-deploy', 'github', 'deploy-history'].includes(type)
+    ['docker-deploy', 'github'].includes(type)
   ) {
     return 'deploy'
   }
@@ -295,7 +263,7 @@ export function connectorDomain(c: {
   if (
     caps.includes('trace.query') ||
     caps.includes('service.state') ||
-    ['log-trace', 'trace', 'docker-state', 'service-state'].includes(type)
+    ['log-trace', 'docker-state'].includes(type)
   ) {
     return 'trace'
   }

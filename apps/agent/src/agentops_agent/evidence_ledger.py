@@ -34,6 +34,9 @@ class Ledger:
                supports: str = "support") -> dict[str, Any]:
         """记录一次工具调用：生成一条证据 + 一条步骤。"""
         stance = supports if supports in self._counters else "support"
+        not_obtained_reason = self._not_obtained_reason(observation)
+        if not_obtained_reason is not None:
+            stance = "not_obtained"
         self._counters[stance] += 1
         prefix = {"support": "E", "rule_out": "X", "not_obtained": "N"}[stance]
         n = self._counters[stance]
@@ -47,6 +50,8 @@ class Ledger:
             "observation": observation[:2000],
             "supports": stance,
         }
+        if not_obtained_reason is not None:
+            ev["not_obtained_reason"] = not_obtained_reason
         self.evidence.append(ev)
         step = {
             "round": round_no,
@@ -97,10 +102,27 @@ class Ledger:
         return {"steps": list(self.steps), "evidence": list(self.evidence)}
 
     @staticmethod
+    def _not_obtained_reason(observation: str) -> str | None:
+        """从工具观察中读取未获取标注：未获取返回原因（可为空串），否则返回 None。"""
+        try:
+            parsed = json.loads(observation)
+        except Exception:  # noqa: BLE001 —— 观察不是 JSON 时视为未标记
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        prov = parsed.get("provenance") if isinstance(parsed.get("provenance"), dict) else {}
+        if parsed.get("notObtained") is True:
+            return str(parsed.get("notObtainedReason") or prov.get("notObtainedReason") or "")
+        if prov.get("notObtained") is True:
+            return str(prov.get("notObtainedReason") or "")
+        return None
+
+    @staticmethod
     def _locator(round_no: int, args: dict[str, Any], observation: str) -> str:
-        """定位标识优先使用溯源中的查询条件与时间窗，便于证据回溯到具体实例与查询。"""
+        """定位标识优先使用溯源中的查询条件与生效时间窗，便于证据回溯到具体实例与查询。"""
         parts = ["round=" + str(round_no)]
         prov = None
+        parsed = None
         try:
             parsed = json.loads(observation)
             if isinstance(parsed, dict) and isinstance(parsed.get("provenance"), dict):
@@ -109,15 +131,26 @@ class Ledger:
             prov = None
         if prov:
             query = str(prov.get("query") or "").strip()
+            effective_window = str(prov.get("effectiveWindow") or "").strip()
             time_range = str(prov.get("timeRange") or "").strip()
             if query:
                 parts.append("query=" + query[:200])
-            if time_range:
+            if effective_window:
+                parts.append("effectiveWindow=" + effective_window[:120])
+            elif time_range:
                 parts.append("timeRange=" + time_range[:120])
             if prov.get("partial"):
                 parts.append("partial=" + str(prov.get("partialReason") or "")[:120])
-            if len(parts) > 1:
-                return " ".join(parts)
+            if prov.get("notObtained"):
+                reason = str(prov.get("notObtainedReason") or "").strip()
+                parts.append("notObtained=" + reason[:120] if reason else "notObtained")
+        if isinstance(parsed, dict) and parsed.get("notObtained") is True:
+            reason = str(parsed.get("notObtainedReason") or "").strip()
+            marker = "notObtained=" + reason[:120] if reason else "notObtained"
+            if not any(p.startswith("notObtained") for p in parts):
+                parts.append(marker)
+        if len(parts) > 1:
+            return " ".join(parts)
         short = Ledger._short_args(args)
         return ("round=" + str(round_no) + " " + short).strip()
 

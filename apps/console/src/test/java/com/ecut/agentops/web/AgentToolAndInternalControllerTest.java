@@ -13,6 +13,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import org.mockito.ArgumentCaptor;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -213,6 +215,33 @@ class AgentToolAndInternalControllerTest {
                         .content("{\"service\":\"order-service\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test
+    void timeParamsAcceptOffsetIsoAndInvalidFormatReturns400() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_LOGS), Mockito.any(), Mockito.anyLong()))
+                .thenReturn(Query.QueryResult.ofLogs("loki", java.util.List.of(), 0, false));
+        mvc.perform(post("/api/agent/tools/query_logs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\","
+                                + "\"start\":\"2026-12-16T10:00:00Z\","
+                                + "\"end\":\"2026-12-16T18:30:00+08:00\"}"))
+                .andExpect(status().isOk());
+        ArgumentCaptor<Query.QueryRequest> captor = ArgumentCaptor.forClass(Query.QueryRequest.class);
+        Mockito.verify(connectorService).query(Mockito.eq(Query.CAP_LOGS), captor.capture(), Mockito.anyLong());
+        assertEquals(OffsetDateTime.parse("2026-12-16T10:00:00Z")
+                        .atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime(),
+                captor.getValue().start());
+        assertEquals(OffsetDateTime.parse("2026-12-16T18:30:00+08:00")
+                        .atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime(),
+                captor.getValue().end());
+
+        mvc.perform(post("/api/agent/tools/query_logs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\",\"start\":\"bad-time\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001))
+                .andExpect(jsonPath("$.message").value("非法时间格式: start=bad-time"));
     }
 
     @Test

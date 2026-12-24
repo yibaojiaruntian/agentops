@@ -216,6 +216,12 @@ public class ProjectConfig {
         return out;
     }
     public int agentMaxRounds() { return integer("agent.maxRounds", 5); }
+    public int timeWindowPreMarginSeconds() { return integer("agent.timeWindow.preMarginSeconds", 60); }
+    public int timeWindowPostMarginSeconds() { return integer("agent.timeWindow.postMarginSeconds", 60); }
+    public int timeWindowMaxWindowSeconds() { return integer("agent.timeWindow.maxWindowSeconds", 600); }
+    public int retentionMetricsHours() { return integer("retention.metricsHours", 168); }
+    public int retentionLogsHours() { return integer("retention.logsHours", 168); }
+    public int traceMaxLines() { return integer("trace.maxLines", 20000); }
     public String llmAgentModel() { return text("llm.agentModel", text("llm.model", "deepseek-chat")); }
     public boolean topologyDiscoveryEnabled() { return bool("topology.discovery.enabled", true); }
     public String topologySshTarget() { return clean(text("topology.discovery.sshTarget", "")); }
@@ -237,10 +243,14 @@ public class ProjectConfig {
         return v == null ? "/opt/cascade-fault-lab/logs" : v;
     }
 
-    /** 容器状态/部署历史使用的 SSH 目标；未单配时回退到部署发现目标。 */
+    /** 容器状态/部署历史使用的 SSH 目标；未单配时依次回退部署发现目标与取证目标。 */
     public String dockerSshTarget() {
         String explicit = clean(text("datasources.docker.sshTarget", ""));
-        return explicit != null ? explicit : topologySshTarget();
+        if (explicit != null) {
+            return explicit;
+        }
+        String topology = topologySshTarget();
+        return topology != null ? topology : clean(text("capture.sshTarget", ""));
     }
 
     /** 连接器路由表：能力 → 适配器类型或 auto。键名含点，直接按 JSON 字段读取。 */

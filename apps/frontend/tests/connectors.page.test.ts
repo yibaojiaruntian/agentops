@@ -88,11 +88,11 @@ const ROUTES_VIEW: RoutesView = {
     'deploy.history': 'docker-deploy'
   },
   available: {
-    'metrics.query': ['prometheus', 'trace'],
+    'metrics.query': ['prometheus'],
     'logs.search': ['ssh-log', 'logfile'],
-    'trace.query': ['log-trace', 'trace'],
-    'service.state': ['docker-state', 'service-state'],
-    'deploy.history': ['docker-deploy', 'deploy-history']
+    'trace.query': ['log-trace'],
+    'service.state': ['docker-state'],
+    'deploy.history': ['docker-deploy']
   }
 }
 
@@ -139,7 +139,7 @@ function preflightView(over: Partial<RoutePreflightView> = {}): RoutePreflightVi
   }
 }
 
-/** 7 项能力的路由视图（含未接真实源的两项）。 */
+/** 7 项能力均为真实源的路由视图。 */
 const ROUTES_VIEW_SEVEN: RoutesView = {
   routes: {
     'metrics.query': 'prometheus',
@@ -156,18 +156,18 @@ const ROUTES_VIEW_SEVEN: RoutesView = {
     'trace.query': ['log-trace'],
     'service.state': ['docker-state'],
     'deploy.history': ['docker-deploy'],
-    'alerts.query': ['alert-source'],
-    'service.topology': ['service-catalog']
+    'alerts.query': ['alert-history'],
+    'service.topology': ['service-topology']
   },
   instances: {
     'alerts.query': [
       {
         connectorId: 41,
-        value: 'alert-source',
-        name: '告警源查询',
-        adapterType: 'alert-source',
+        value: 'alert-history',
+        name: '告警历史',
+        adapterType: 'alert-history',
         environment: 'default',
-        status: 'mock',
+        status: 'connected',
         isDefault: true
       }
     ]
@@ -741,18 +741,27 @@ describe('ConnectorsPage 连接器管理页', () => {
         adapterType: 'logfile',
         capabilities: ['logs.search'],
         status: 'disconnected'
+      }),
+      connector({
+        id: 25,
+        name: '调用链检索',
+        category: 'Monitoring',
+        provider: 'LogTrace',
+        adapterType: 'log-trace',
+        capabilities: ['trace.query'],
+        status: 'connected'
       })
     ]
     const routes: RoutesView = {
       routes: {
         'metrics.query': 'prometheus',
         'logs.search': 'loki',
-        'trace.query': 'trace'
+        'trace.query': 'log-trace'
       },
       available: {
-        'metrics.query': ['prometheus', 'trace'],
+        'metrics.query': ['prometheus'],
         'logs.search': ['loki', 'ssh-log', 'logfile'],
-        'trace.query': ['trace']
+        'trace.query': ['log-trace']
       }
     }
     mockFetch({
@@ -766,7 +775,7 @@ describe('ConnectorsPage 连接器管理页', () => {
     expect(html.indexOf('数据源路由切换')).toBeLessThan(html.indexOf('连接器目录'))
     const text = wrapper.text()
     expect(text).toContain('可用 · 真实源')
-    expect(text).toContain('模拟源')
+    expect(text).not.toContain('模拟源')
     expect(text).toContain('Loki 日志 (loki)')
     wrapper.unmount()
   })
@@ -920,7 +929,7 @@ describe('ConnectorsPage 连接器管理页', () => {
     wrapper.unmount()
   })
 
-  it('路由矩阵展示 7 项能力，未接真实源的能力如实标注', async () => {
+  it('路由矩阵展示 7 项真实源能力', async () => {
     mockFetch({
       list: { code: 0, message: 'ok', data: FIXTURES },
       routes: { code: 0, message: 'ok', data: ROUTES_VIEW_SEVEN }
@@ -932,7 +941,7 @@ describe('ConnectorsPage 连接器管理页', () => {
     expect(text).toContain('alerts.query')
     expect(text).toContain('拓扑与服务目录')
     expect(text).toContain('service.topology')
-    expect(text).toContain('未接真实源')
+    expect(text).not.toContain('未接真实源')
     expect(wrapper.findAll('.route-row')).toHaveLength(7)
     wrapper.unmount()
   })
@@ -969,11 +978,11 @@ describe('ConnectorsPage 连接器管理页', () => {
     })
     const wrapper = await mountPage()
 
-    // 选一个与当前不同的目标以触发预检（未接真实源的告警能力，当前为 auto）
+    // 选一个与当前不同的目标以触发预检（告警能力当前为 auto，目标为真实源 alert-history）
     const alertSelect = wrapper
       .findAllComponents({ name: 'ElSelect' })
       .find((s) => s.props('modelValue') === 'auto')!
-    alertSelect.vm.$emit('change', 'alert-source')
+    alertSelect.vm.$emit('change', 'alert-history')
     await flushPromises()
 
     const dialog = preflightDialogElement()

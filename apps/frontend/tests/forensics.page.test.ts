@@ -70,7 +70,6 @@ function evidence(): EvidenceItem[] {
 function topology(): TopologyView {
   return {
     available: true,
-    sampleDir: 'incident_20261216_132117',
     root: 'product-service',
     nodes: [
       { service: 'gateway-service', status: 'healthy', spanCount: 576, selfDurationMs: 2548.2 },
@@ -86,7 +85,6 @@ function topology(): TopologyView {
 function managedTopology(): TopologyView {
   return {
     available: true,
-    sampleDir: null,
     root: 'product-service',
     nodes: [
       {
@@ -199,7 +197,8 @@ describe('TopologyPanel 服务拓扑', () => {
       }
     })
     expect(wrapper.findAll('path').length).toBeGreaterThan(0)
-    expect(wrapper.text()).toContain('incident_20261216_132117')
+    expect(wrapper.text()).toContain('调用 576 次')
+    expect(wrapper.text()).not.toContain('incident_20261216_132117')
     wrapper.unmount()
   })
 
@@ -209,7 +208,6 @@ describe('TopologyPanel 服务拓扑', () => {
       props: {
         topology: {
           available: false,
-          sampleDir: null,
           root: null,
           nodes: [],
           edges: [],

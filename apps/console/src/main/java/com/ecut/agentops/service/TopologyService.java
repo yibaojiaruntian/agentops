@@ -59,14 +59,14 @@ public class TopologyService {
     }
 
     /** 拓扑视图：携带生效版本号、来源与生效时间。 */
-    public record TopologyView(boolean available, String sampleDir, String root,
+    public record TopologyView(boolean available, String root,
                                List<TopologyNode> nodes, List<TopologyEdge> edges,
                                int traceCount, int spanCount, String error,
                                Integer versionNo, String versionSource, String effectiveFrom) {
-        public TopologyView(boolean available, String sampleDir, String root,
+        public TopologyView(boolean available, String root,
                             List<TopologyNode> nodes, List<TopologyEdge> edges,
                             int traceCount, int spanCount, String error) {
-            this(available, sampleDir, root, nodes, edges, traceCount, spanCount, error, null, null, null);
+            this(available, root, nodes, edges, traceCount, spanCount, error, null, null, null);
         }
     }
 
@@ -78,7 +78,7 @@ public class TopologyService {
 
         ManagedTopologyService.TopologySnapshot snapshot = managedTopologyService.resolveForIncident(incident);
         if (snapshot == null) {
-            return new TopologyView(false, null, root, List.of(), List.of(), 0, 0, UNAVAILABLE_NO_TOPOLOGY);
+            return new TopologyView(false, root, List.of(), List.of(), 0, 0, UNAVAILABLE_NO_TOPOLOGY);
         }
         TopologyVersion version = snapshot.version();
 
@@ -113,7 +113,7 @@ public class TopologyService {
             edges.add(new TopologyEdge(edge.getFromService(), edge.getToService(),
                     0L, 0.0, 0.0, edge.getSource()));
         }
-        return new TopologyView(true, null, root, nodes, edges, 0, 0, null,
+        return new TopologyView(true, root, nodes, edges, 0, 0, null,
                 version == null ? null : version.getVersionNo(),
                 version == null ? null : version.getSource(),
                 version == null ? null : Dto.fmt(version.getEffectiveFrom()));

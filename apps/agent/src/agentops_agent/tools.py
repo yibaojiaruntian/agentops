@@ -116,8 +116,11 @@ def _provenance_of(data: dict[str, Any]) -> dict[str, Any] | None:
         return None
     out: dict[str, Any] = {}
     for key in ("adapterType", "connectorId", "connectorName", "environment",
-                "query", "timeRange", "timeRangeDefaulted", "latencyMs",
-                "partial", "partialReason", "fetchedAt"):
+                "query", "timeRange", "timeRangeDefaulted",
+                "timeRangeSource", "requestedWindow", "effectiveWindow",
+                "windowClamped", "clampReason",
+                "notObtained", "notObtainedReason",
+                "latencyMs", "partial", "partialReason", "fetchedAt"):
         if key in prov and prov.get(key) is not None:
             out[key] = prov.get(key)
     return out or None
@@ -141,6 +144,10 @@ def _call_gateway(tool_name: str, payload: dict[str, Any], summarize=None) -> st
         prov = _provenance_of(data)
         if prov is not None:
             summary["provenance"] = prov
+        # 未获取标注（如超出保留期）必须在摘要化后保留，不能被丢弃
+        for key in ("notObtained", "notObtainedReason"):
+            if key in data and data.get(key) is not None:
+                summary[key] = data[key]
     return json.dumps(summary, ensure_ascii=False)
 
 
