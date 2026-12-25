@@ -422,31 +422,15 @@ Set-Location 'D:/graduation thesis/agentops/infra/db/seed'
 - 人工保存（PUT）生成 v2（`manual`），回滚到 v1 生成 v3（`rollback`，6 节点 7 边）；历史列表 v3/v2/v1 正确；告警漏斗数量守恒。
 - 浏览器实测服务拓扑页 6 节点 / 7 边 / 3 历史版本，事故 9007 显示 `v1 · 初始种子`，无 console 报错与横向溢出。全程未调用真实 LLM，费用 0 元。
 
-## 实时取证（realtime-incident-capture）
+## 在线诊断不自动落本地取证（remove-live-capture，2026-12-25）
 
-告警触发**新建事故**（首条 firing 告警）后，控制台异步在数据面执行 `scripts/capture_window.sh` 抓取事件窗口的 `metrics.csv / docker_stats.csv / traces.json`，再 `scp -r` 回控制面样本根，供离线样本、评测与 `SampleResolver` 按事故时间命中（`log-trace` 调用链已改由 Loki 重建，不读取样本 `traces.json`）。
+此前 `realtime-incident-capture` 会在告警新建事故（首条 firing 告警）后，由控制台异步经 SSH 在数据面执行 `scripts/capture_window.sh`，再 `scp -r` 回控制面 `server-data-live/incident_*`。**该链路已移除**：
 
-- **触发条件**：只在新建事故的首条 firing 告警触发；同指纹重复告警、同服务合并告警、resolved 告警均不触发。取证失败只记日志，不阻断告警入库与事故创建。
-- **事件窗口**：`start = 事故 started_at - preMarginSeconds`（默认 30），`end = now + postMarginSeconds`（默认 30，上限 `maxLiveTailSeconds` 60）；目录名 `incident_<start yyyyMMdd_HHmmss>`，与 `SampleResolver` 的目录名时间口径一致。
-- **时间归一化**：告警 `startsAt`（Alertmanager 为 UTC，如 `2026-12-22T00:57:07.488Z`）与样本 `label.json` 的带偏移时间都按系统时区换算成本地时间后落库/比较；事故 `started_at` 与取证目录名、事件窗口使用同一时间基准。
-- **配置**（`config/project.template.json` 的 `capture` 段，`user.project.json` 可覆盖）：
-
-```json
-"capture": {
-  "enabled": false,
-  "sshTarget": "",
-  "remoteRoot": "/opt/cascade-fault-lab",
-  "localRoot": "",
-  "intervalSeconds": 5,
-  "preMarginSeconds": 30,
-  "postMarginSeconds": 30,
-  "maxLiveTailSeconds": 60,
-  "timeoutSeconds": 120
-}
-```
-
-  `sshTarget` 未配时按回退链 `datasources.docker.sshTarget` → `topology.discovery.sshTarget` → `capture.sshTarget` 取值；`localRoot` 未配时回退 `agentops.samples.root`（默认 `server-data-live`）。
-- **实测**（2026-12-24）：发一条 UTC `startsAt=2026-12-23T16:28:01Z` 的 firing 告警 → 新建事故 `started_at=2026-12-24 00:28:01`（东八区）→ 异步取证成功 `incident_20261224_002731` → 样本落 `server-data-live`，`get_trace` 走 Loki 日志重建调用链（无压测时 0 条属预期）。
+- 在线诊断已全部改为按事故时间窗查询真实数据源：`get_service_state` 查 Prometheus 窗口指标 + `docker inspect`，`query_metrics` 查 Prometheus，`get_trace` 从 Loki 日志重建，`get_logs` 走 Loki/SSH；适配器不读取本地样本目录。
+- 自动取证存在单线程队列积压、目录名只按 `startedAt` 生成导致同名覆盖、`now + 30s` 窗口跨入后续故障造成样本污染等问题，且对在线诊断没有消费方。
+- `AlertService` 不再触发任何远程取证；`RemoteCaptureService`、SSH 命令执行器与 `capture.*` 配置项已删除（`dockerSshTarget()` 保留历史 `capture.sshTarget` 作为兼容回退）。
+- **离线评测样本不变**：Python 评测框架与 `GET /api/samples` 继续读取 `server-data-*` 五件套（`metrics.csv`、`traces.json`、`docker_stats.csv`、`experiment.log`、`label.json`），由批量实验或显式导出生成，不在在线告警链路自动生成。历史 `server-data-live/` 文件保留不动。
+- 事件窗口时间归一化仍保留：告警 `startsAt` 带时区偏移时按系统时区换算为本地时间后写库。
 
 ## 诊断链路（M3 Agent 工具调用闭环）
 
@@ -634,6 +618,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`agent-runtime-contract`（`submit_conclusion` 终端提交与校验重试、最后一轮禁用工具强制提交、连续空/错 3/5 轮提醒、诊断 SOP/轮次预算、requestedWindow、告警摘要字段与 400 引导、弃权报告从账本抢救证据，`agent.maxRounds` 默认 8，规格更新 `agent-tool-loop` / `diagnosis-orchestration`）。
 已完成：`eval-granularity`（输出契约保留 `raw_fault_type`；评测区分 schema 粒度 `network` 与 lab 子类型粒度 `net_delay/net_loss`；按告警服务与根因关系分 simple/cascade/unknown/control 并输出 `by_relation`；`summary.json/md` 与 CSV 标注粒度，规格更新 `evaluation-framework`）。
 已完成：`fault-evidence-observability`（容器 cgroup 内存/shmem/limit 指标、service.state 窗口峰值/相对基线与容器内存证据、CPU 规则校准 0.35 与 ServiceMemoryHigh 32MiB、外置压测客户端与 2 核 4G 控制组/实验设计约束；规格更新 `datasource-query` / `diagnosis-orchestration` / `agent-tool-loop` / `evaluation-framework`）。
+已完成：`remove-live-capture`（移除告警触发的新事故自动本地取证与 `RemoteCaptureService` / SSH capture 配置；在线诊断完全按事故时间窗查询 Prometheus/Loki/SSH，离线五件套与 `/api/samples` 保留，规格更新 `alert-ingestion`）。
 当前 change：无。
 
 ## 真实故障注入 E2E（2026-12-24）

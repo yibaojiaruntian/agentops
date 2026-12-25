@@ -82,25 +82,6 @@
 - **WHEN** 收到 `startsAt` 为 `2026-12-22T08:57:07+08:00` 的告警且服务器时区为东八区
 - **THEN** 新建事故的 `started_at` 为 `2026-12-22 08:57:07`
 
-### Requirement: 新事故自动取证
-系统 SHALL 在告警触发新建事故（首条 firing 告警）后，按事故事件窗口异步执行数据面取证：经只读 SSH 在数据面运行 `scripts/capture_window.sh` 抓取事件窗口指标、容器资源与调用链，并将结果目录拉回控制面样本根。同指纹重复告警、同服务合并告警与 resolved 告警 MUST NOT 触发取证；取证关闭时 MUST NOT 执行任何远程命令；取证失败 MUST 只记录日志、不阻断告警入库与事故创建。
-
-#### Scenario: 新事故触发取证
-- **WHEN** 收到一条新建事故的 firing 告警且取证已开启
-- **THEN** 异步触发一次取证，样本目录名形如 `incident_<事件起点>`，事件窗口覆盖事故开始时间前余量到当前时刻后余量
-
-#### Scenario: 合并告警不重复取证
-- **WHEN** 同指纹或同服务的活动事故再次收到 firing 告警
-- **THEN** 不触发取证
-
-#### Scenario: 取证失败不阻断告警入库
-- **WHEN** 取证 SSH 命令失败或超时
-- **THEN** 告警与事故仍正常入库，失败原因记录日志
-
-#### Scenario: 取证关闭时不执行远程命令
-- **WHEN** `capture.enabled` 为 false 且收到新事故 firing 告警
-- **THEN** 不执行任何 SSH/scp 命令，告警正常入库
-
 ### Requirement: 告警语义字段结构化解析
 系统 SHALL 解析 Alertmanager 聚合格式的告警负载并逐条遍历 `alerts[]` 产出结构化告警条目，而不是只取 `alerts[0]` 或假定 `metric`、`value`、`threshold` 位于负载顶层；扁平格式 MUST 继续兼容。结构化条目 MUST 从 `labels` 与 `annotations` 提取 `metric`、`value`、`threshold`、`scale`、`startsAt`、`endsAt` 以及告警名、服务名、级别、摘要与关键标签。数值 MUST 按 `value = 原始值 × scale` 归一（`scale` 缺省为 1），`threshold` MUST NOT 乘以 `scale`；`endsAt` 为零值（早于 2000 年）或早于 `startsAt` 时 MUST 视为空。
 
@@ -151,3 +132,19 @@
 #### Scenario: 只返回当前事故的告警
 - **WHEN** 事故 A 与事故 B 在同一时间窗内各有一条告警，按事故 A 的上下文查询告警历史
 - **THEN** 结果只包含事故 A 的告警，不包含事故 B 的告警
+
+### Requirement: 告警接入不自动落本地取证目录
+
+系统 SHALL 在告警接入时（包括新建事故的首条 firing 告警、同指纹或同服务合并告警、resolved 告警）不触发远程取证：MUST NOT 通过 SSH/scp 执行 `capture_window.sh`，MUST NOT 向本地样本根目录写入或覆盖取证目录。在线诊断的证据 MUST 通过事故时间窗向已配置的 Prometheus/Loki/SSH 数据源查询获取；离线评测五件套文件（`metrics.csv`、`traces.json`、`docker_stats.csv`、`experiment.log`、`label.json`）保持独立，不在在线告警链路自动生成。
+
+#### Scenario: 新事故 firing 告警不触发本地取证
+- **WHEN** 收到一条新建事故的 firing 告警
+- **THEN** 告警与事故正常入库，不执行任何 SSH/scp 命令，不写入本地样本目录
+
+#### Scenario: 合并与恢复告警不触发本地取证
+- **WHEN** 收到同指纹重复告警、同服务合并告警或 resolved 告警
+- **THEN** 不执行远程取证命令，不写入本地样本目录
+
+#### Scenario: 残留开启配置也不落盘
+- **WHEN** 配置文件中仍保留 `capture.enabled=true`
+- **THEN** 告警接入仍不执行远程取证、不写入本地样本目录

@@ -35,7 +35,6 @@ public class AlertService {
     private final AlertMapper alertMapper;
     private final IncidentService incidentService;
     private final NotificationService notificationService;
-    private final RemoteCaptureService remoteCapture;
     private final int dedupeWindowSeconds;
     private final TransactionTemplate txTemplate;
     private final ConcurrentHashMap<String, Object> ingestLocks = new ConcurrentHashMap<>();
@@ -43,9 +42,8 @@ public class AlertService {
     public AlertService(IncidentMapper incidentMapper,
                         AlertMapper alertMapper,
                         IncidentService incidentService,
-                        NotificationService notificationService,
-                        RemoteCaptureService remoteCapture) {
-        this(incidentMapper, alertMapper, incidentService, notificationService, remoteCapture,
+                        NotificationService notificationService) {
+        this(incidentMapper, alertMapper, incidentService, notificationService,
                 DEFAULT_DEDUPE_WINDOW_SECONDS, null);
     }
 
@@ -54,10 +52,9 @@ public class AlertService {
                         AlertMapper alertMapper,
                         IncidentService incidentService,
                         NotificationService notificationService,
-                        RemoteCaptureService remoteCapture,
                         ProjectConfig projectConfig,
                         PlatformTransactionManager transactionManager) {
-        this(incidentMapper, alertMapper, incidentService, notificationService, remoteCapture,
+        this(incidentMapper, alertMapper, incidentService, notificationService,
                 projectConfig == null ? DEFAULT_DEDUPE_WINDOW_SECONDS
                         : projectConfig.alertDedupeWindowSeconds(),
                 transactionManager == null ? null : new TransactionTemplate(transactionManager));
@@ -67,14 +64,12 @@ public class AlertService {
                  AlertMapper alertMapper,
                  IncidentService incidentService,
                  NotificationService notificationService,
-                 RemoteCaptureService remoteCapture,
                  int dedupeWindowSeconds,
                  TransactionTemplate txTemplate) {
         this.incidentMapper = incidentMapper;
         this.alertMapper = alertMapper;
         this.incidentService = incidentService;
         this.notificationService = notificationService;
-        this.remoteCapture = remoteCapture;
         this.dedupeWindowSeconds = Math.max(0, dedupeWindowSeconds);
         this.txTemplate = txTemplate;
     }
@@ -159,20 +154,6 @@ public class AlertService {
             } catch (Exception e) {
                 log.warn("通知记录写入失败: incidentId={}, error={}", incident.getId(),
                         e.getClass().getSimpleName());
-            }
-        }
-
-        // 新建事故的首条 firing 告警触发一次取证（合并/恢复不重复取证）；失败只记日志、不阻断入库
-        if (!merged && alert.getStatus() == AlertStatus.firing) {
-            final Long incidentId = incident.getId();
-            try {
-                remoteCapture.captureEventAsync(incident.getStartedAt(), result -> {
-                    if (result != null && !result.ok()) {
-                        log.warn("事故 {} 取证未完成: {}", incidentId, result.error());
-                    }
-                });
-            } catch (Exception e) {
-                log.warn("事故 {} 取证触发失败: {}", incidentId, e.getMessage());
             }
         }
 
