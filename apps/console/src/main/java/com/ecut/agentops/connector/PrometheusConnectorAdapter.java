@@ -34,6 +34,10 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     private static final java.util.regex.Pattern LABEL_NAME =
             java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
 
+    /** rate 窗口规则（PromQL 时长，如 30s/1m/5m），避免把任意文本拼进表达式。 */
+    private static final java.util.regex.Pattern RATE_WINDOW =
+            java.util.regex.Pattern.compile("^[0-9]+[smhd]$");
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3)).build();
@@ -148,23 +152,33 @@ public class PrometheusConnectorAdapter implements ConnectorAdapter {
     /** 构造 PromQL：有标签映射时按映射拼选择器，无映射时行为与变更前逐字一致。 */
     String buildPromQl(Query.QueryRequest request, java.util.Map<String, String> labels) {
         String metric = request.metric().trim();
+        String selector;
         if (request.service() == null || request.service().isBlank()) {
-            return metric;
-        }
-        if (labels != null && !labels.isEmpty()) {
-            StringBuilder selector = new StringBuilder();
+            selector = metric;
+        } else if (labels != null && !labels.isEmpty()) {
+            StringBuilder scoped = new StringBuilder();
             for (java.util.Map.Entry<String, String> e : labels.entrySet()) {
                 if (!LABEL_NAME.matcher(e.getKey()).matches()) {
                     throw new IllegalArgumentException("标签键不合法: " + e.getKey());
                 }
-                if (selector.length() > 0) {
-                    selector.append(',');
+                if (scoped.length() > 0) {
+                    scoped.append(',');
                 }
-                selector.append(e.getKey()).append("=\"").append(escapeLabelValue(e.getValue())).append("\"");
+                scoped.append(e.getKey()).append("=\"").append(escapeLabelValue(e.getValue())).append("\"");
             }
-            return metric + "{" + selector + "}";
+            selector = metric + "{" + scoped + "}";
+        } else {
+            selector = metric + "{service=\"" + request.service().trim() + "\"}";
         }
-        return metric + "{service=\"" + request.service().trim() + "\"}";
+        String rateWindow = request.rateWindow();
+        if (rateWindow == null) {
+            return selector;
+        }
+        if (!RATE_WINDOW.matcher(rateWindow).matches()) {
+            throw new IllegalArgumentException("rate 窗口不合法: " + rateWindow);
+        }
+        // 累计计数器由 Prometheus 按原始抓取样本计算速率，避免区间查询步长网格把增量压短
+        return "rate(" + selector + "[" + rateWindow + "])";
     }
 
     /** Prometheus 标签值转义：反斜杠、双引号与换行。 */

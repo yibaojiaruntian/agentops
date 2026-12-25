@@ -84,7 +84,12 @@ public final class Query {
         }
     }
 
-    /** 查询请求。 */
+    /**
+     * 查询请求。
+     *
+     * <p>rateWindow 非空时表示该指标是累计计数器，由数据源适配器计算窗口速率
+     * （Prometheus 包装为 rate(选择器[窗口])）；其余适配器忽略该字段。
+     */
     public record QueryRequest(
             String service,
             String metric,
@@ -94,10 +99,19 @@ public final class Query {
             Integer limit,
             String traceId,
             Long incidentId,
-            TimeWindow timeWindow
+            TimeWindow timeWindow,
+            String rateWindow
     ) {
         public QueryRequest {
             keywords = keywords == null ? List.of() : List.copyOf(keywords);
+            rateWindow = rateWindow == null || rateWindow.isBlank() ? null : rateWindow.trim();
+        }
+
+        /** 兼容旧调用点：不带 rate 窗口的九参构造。 */
+        public QueryRequest(String service, String metric, List<String> keywords,
+                            LocalDateTime start, LocalDateTime end, Integer limit,
+                            String traceId, Long incidentId, TimeWindow timeWindow) {
+            this(service, metric, keywords, start, end, limit, traceId, incidentId, timeWindow, null);
         }
 
         /** 兼容旧调用点：不带时间窗元数据的八参构造。 */
@@ -144,18 +158,42 @@ public final class Query {
     public record TraceEntry(String traceId, String service, int spanCount, long durationMs, boolean hasError) {
     }
 
-    /** 服务状态（含事故窗口峰值、跨服务 CPU 相对基线与容器内存/shmem 证据）。 */
+    /**
+     * 服务状态（含事故窗口峰值、跨服务基线、容器内存/shmem 与容器级 CPU 证据）。
+     *
+     * <p>CPU 主判据是容器级字段：containerCpuUsagePeakCores（cgroup 累计用量速率峰值）、
+     * containerCpuQuotaCores（CPU 配额）、containerCpuSaturationPeakPercent（峰值/配额）、
+     * containerCpuThrottledRatioPercent（CFS 节流周期占比）；JVM process_cpu_usage 字段
+     * （cpuPercent/cpuWindowPeakPercent/cpuPeerMedianPeakPercent/cpuRelativeRatio）仅作辅助。
+     */
     public record ServiceState(String service, String status, Integer restartCount, Double cpuPercent,
                                Double memoryMb, boolean mock,
                                Double cpuWindowPeakPercent, Double cpuPeerMedianPeakPercent,
                                Double cpuRelativeRatio, Double containerMemoryPeakMb,
-                               Double containerShmemPeakMb, Double containerMemoryLimitMb) {
+                               Double containerShmemPeakMb, Double containerMemoryLimitMb,
+                               Double containerCpuUsagePeakCores, Double containerCpuQuotaCores,
+                               Double containerCpuSaturationPeakPercent,
+                               Double containerCpuPeerMedianPeakCores,
+                               Double containerCpuRelativeRatio,
+                               Double containerCpuThrottledRatioPercent) {
+
+        /** 兼容既有 12 参构造：容器 CPU 字段缺省。 */
+        public ServiceState(String service, String status, Integer restartCount, Double cpuPercent,
+                            Double memoryMb, boolean mock,
+                            Double cpuWindowPeakPercent, Double cpuPeerMedianPeakPercent,
+                            Double cpuRelativeRatio, Double containerMemoryPeakMb,
+                            Double containerShmemPeakMb, Double containerMemoryLimitMb) {
+            this(service, status, restartCount, cpuPercent, memoryMb, mock,
+                    cpuWindowPeakPercent, cpuPeerMedianPeakPercent, cpuRelativeRatio,
+                    containerMemoryPeakMb, containerShmemPeakMb, containerMemoryLimitMb,
+                    null, null, null, null, null, null);
+        }
 
         /** 兼容既有 6 参构造：新增故障证据字段缺省。 */
         public ServiceState(String service, String status, Integer restartCount, Double cpuPercent,
                             Double memoryMb, boolean mock) {
             this(service, status, restartCount, cpuPercent, memoryMb, mock,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

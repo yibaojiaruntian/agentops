@@ -223,6 +223,12 @@ def _summarize_service_states(data: dict[str, Any]) -> dict[str, Any]:
             "containerMemoryPeakMb": s.get("containerMemoryPeakMb"),
             "containerShmemPeakMb": s.get("containerShmemPeakMb"),
             "containerMemoryLimitMb": s.get("containerMemoryLimitMb"),
+            "containerCpuUsagePeakCores": s.get("containerCpuUsagePeakCores"),
+            "containerCpuQuotaCores": s.get("containerCpuQuotaCores"),
+            "containerCpuSaturationPeakPercent": s.get("containerCpuSaturationPeakPercent"),
+            "containerCpuPeerMedianPeakCores": s.get("containerCpuPeerMedianPeakCores"),
+            "containerCpuRelativeRatio": s.get("containerCpuRelativeRatio"),
+            "containerCpuThrottledRatioPercent": s.get("containerCpuThrottledRatioPercent"),
             "mock": s.get("mock"),
         })
     out: dict[str, Any] = {

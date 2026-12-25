@@ -89,7 +89,11 @@ def test_service_state_summary_includes_fault_evidence_fields(monkeypatch):
              'cpuPercent': 30.0, 'memoryMb': 2.0,
              'cpuWindowPeakPercent': 55.0, 'cpuPeerMedianPeakPercent': 20.0,
              'cpuRelativeRatio': 2.75, 'containerMemoryPeakMb': 350.0,
-             'containerShmemPeakMb': 60.0, 'containerMemoryLimitMb': 380.0, 'mock': False},
+             'containerShmemPeakMb': 60.0, 'containerMemoryLimitMb': 380.0,
+             'containerCpuUsagePeakCores': 0.7, 'containerCpuQuotaCores': 0.7,
+             'containerCpuSaturationPeakPercent': 100.0, 'containerCpuPeerMedianPeakCores': 0.05,
+             'containerCpuRelativeRatio': 14.0, 'containerCpuThrottledRatioPercent': 80.0,
+             'mock': False},
             {'service': 'other-service', 'status': 'running', 'restartCount': 0,
              'cpuPercent': None, 'memoryMb': None, 'mock': False},
         ],
@@ -104,10 +108,19 @@ def test_service_state_summary_includes_fault_evidence_fields(monkeypatch):
     assert first['containerMemoryPeakMb'] == 350.0
     assert first['containerShmemPeakMb'] == 60.0
     assert first['containerMemoryLimitMb'] == 380.0
+    assert first['containerCpuUsagePeakCores'] == 0.7
+    assert first['containerCpuQuotaCores'] == 0.7
+    assert first['containerCpuSaturationPeakPercent'] == 100.0
+    assert first['containerCpuPeerMedianPeakCores'] == 0.05
+    assert first['containerCpuRelativeRatio'] == 14.0
+    assert first['containerCpuThrottledRatioPercent'] == 80.0
     assert data['provenance']['timeRangeSource'] == 'incident'
     second = data['serviceStates'][1]
     for key in ('cpuWindowPeakPercent', 'cpuPeerMedianPeakPercent', 'cpuRelativeRatio',
-                'containerMemoryPeakMb', 'containerShmemPeakMb', 'containerMemoryLimitMb'):
+                'containerMemoryPeakMb', 'containerShmemPeakMb', 'containerMemoryLimitMb',
+                'containerCpuUsagePeakCores', 'containerCpuQuotaCores',
+                'containerCpuSaturationPeakPercent', 'containerCpuPeerMedianPeakCores',
+                'containerCpuRelativeRatio', 'containerCpuThrottledRatioPercent'):
         assert key in second and second[key] is None, key
 
 

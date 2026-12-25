@@ -69,7 +69,9 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
         try {
             String service = DockerInspectSupport.requireService(request.service());
             return "docker inspect " + service + " + Prometheus 窗口指标"
-                    + "（up/process_cpu_usage/jvm_memory_used_bytes"
+                    + "（up/rate(process_container_cpu_usage_seconds[1m])/process_container_cpu_quota_cores"
+                    + "/process_container_cpu_periods/process_container_cpu_throttled_periods"
+                    + "/process_cpu_usage/jvm_memory_used_bytes"
                     + "/process_container_memory_used_bytes/process_container_memory_shmem_bytes）";
         } catch (Exception e) {
             return "";
@@ -106,6 +108,12 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
             Double cpuRelativeRatio = null;
             Double containerMemoryPeakMb = null;
             Double containerShmemPeakMb = null;
+            Double containerCpuUsagePeakCores = null;
+            Double containerCpuQuotaCores = null;
+            Double containerCpuSaturationPeakPercent = null;
+            Double containerCpuPeerMedianPeakCores = null;
+            Double containerCpuRelativeRatio = null;
+            Double containerCpuThrottledRatioPercent = null;
 
             ConnectorContext promCtx = contextResolver == null
                     ? null : contextResolver.resolve(context == null ? null : context.orgId(), PrometheusConnectorAdapter.TYPE);
@@ -188,6 +196,90 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
                     }
                 }
 
+                // 容器级 CPU（主判据）：由 Prometheus rate()[1m] 计算 cgroup 累计用量速率峰值
+                // （区间查询步长网格会重复阶梯值，直接差分相邻点会把 5s 增量压进 2s 间隔而虚高）。
+                Query.QueryResult containerCpuResult = prometheus.execute(new Query.QueryRequest(
+                        service, "process_container_cpu_usage_seconds", List.of(), start, end, null, null,
+                        request.incidentId(), request.timeWindow(), "1m"), promCtx);
+                Double containerCpuPeakCores = null;
+                if (containerCpuResult.error() != null) {
+                    notes.add("容器 CPU 用量指标未获取: " + containerCpuResult.error());
+                } else {
+                    containerCpuPeakCores = maxValue(containerCpuResult.series());
+                    if (containerCpuPeakCores == null) {
+                        notes.add("容器 CPU 用量指标未获取: 窗口内无数据或数据点不足"
+                                + " (process_container_cpu_usage_seconds)");
+                    } else {
+                        containerCpuUsagePeakCores = round4(containerCpuPeakCores);
+                    }
+                }
+
+                Query.QueryResult quotaResult = prometheus.execute(new Query.QueryRequest(
+                        service, "process_container_cpu_quota_cores", List.of(), start, end, null, null,
+                        request.incidentId(), request.timeWindow()), promCtx);
+                if (quotaResult.error() != null) {
+                    notes.add("容器 CPU 配额指标未获取: " + quotaResult.error());
+                } else {
+                    // 配额取窗口内最小正值：注入限流后复位到常规配额时，末值会冲淡注入期间的饱和率。
+                    Double quota = minPositive(quotaResult.series());
+                    if (quota != null && quota > 0) {
+                        containerCpuQuotaCores = round4(quota);
+                        if (containerCpuPeakCores != null) {
+                            containerCpuSaturationPeakPercent = round2(containerCpuPeakCores / quota * 100.0);
+                        }
+                    } else {
+                        notes.add("容器 CPU 配额指标未获取: 窗口内无数据或配额无上限"
+                                + " (process_container_cpu_quota_cores)");
+                    }
+                }
+
+                Query.QueryResult periodsResult = prometheus.execute(new Query.QueryRequest(
+                        service, "process_container_cpu_periods", List.of(), start, end, null, null,
+                        request.incidentId(), request.timeWindow()), promCtx);
+                Query.QueryResult throttledResult = prometheus.execute(new Query.QueryRequest(
+                        service, "process_container_cpu_throttled_periods", List.of(), start, end, null, null,
+                        request.incidentId(), request.timeWindow()), promCtx);
+                if (periodsResult.error() != null || throttledResult.error() != null) {
+                    notes.add("容器 CPU 节流指标未获取: "
+                            + (periodsResult.error() != null ? periodsResult.error() : throttledResult.error()));
+                } else {
+                    Double periodDelta = deltaSum(periodsResult.series());
+                    Double throttledDelta = deltaSum(throttledResult.series());
+                    if (periodDelta != null && throttledDelta != null && periodDelta > 0) {
+                        containerCpuThrottledRatioPercent = round2(throttledDelta / periodDelta * 100.0);
+                    } else if (periodDelta == null || throttledDelta == null) {
+                        notes.add("容器 CPU 节流指标未获取: 窗口内无数据"
+                                + " (process_container_cpu_throttled_periods)");
+                    }
+                }
+
+                // 跨服务容器 CPU 相对基线：窗口内其他服务 rate()[1m] 峰值核数的中位数。
+                Query.QueryResult containerPeerResult = prometheus.execute(new Query.QueryRequest(
+                        null, "process_container_cpu_usage_seconds", List.of(), start, end, null, null,
+                        request.incidentId(), request.timeWindow(), "1m"), promCtx);
+                if (containerPeerResult.error() != null) {
+                    notes.add("其他服务容器 CPU 基线未获取: " + containerPeerResult.error());
+                } else {
+                    Map<String, Double> peerCpuPeaks = new HashMap<>();
+                    for (Query.Series s : containerPeerResult.series()) {
+                        String svc = s.labels() == null ? null : s.labels().get("service");
+                        if (svc == null || svc.isBlank() || svc.equals(service)) {
+                            continue;
+                        }
+                        Double peak = maxPoints(s.points());
+                        if (peak != null) {
+                            peerCpuPeaks.merge(svc, peak, Math::max);
+                        }
+                    }
+                    Double median = median(new ArrayList<>(peerCpuPeaks.values()));
+                    if (median != null && median > 0) {
+                        containerCpuPeerMedianPeakCores = round4(median);
+                        if (containerCpuPeakCores != null) {
+                            containerCpuRelativeRatio = round2(containerCpuPeakCores / median);
+                        }
+                    }
+                }
+
                 Double usedPeakBytes = queryPeakBytes("process_container_memory_used_bytes",
                         service, start, end, request, promCtx, notes);
                 if (usedPeakBytes != null) {
@@ -204,7 +296,10 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
             List<Query.ServiceState> states = List.of(new Query.ServiceState(
                     service, status, restarts, cpuPercent, memoryMb, false,
                     cpuWindowPeakPercent, cpuPeerMedianPeakPercent, cpuRelativeRatio,
-                    containerMemoryPeakMb, containerShmemPeakMb, containerMemoryLimitMb));
+                    containerMemoryPeakMb, containerShmemPeakMb, containerMemoryLimitMb,
+                    containerCpuUsagePeakCores, containerCpuQuotaCores,
+                    containerCpuSaturationPeakPercent, containerCpuPeerMedianPeakCores,
+                    containerCpuRelativeRatio, containerCpuThrottledRatioPercent));
             if (!notes.isEmpty()) {
                 // 容器事实已拿到、部分指标缺失：如实标注部分失败，保留已获取的数据
                 Query.QueryResult result = new Query.QueryResult(TYPE, false, List.of(), List.of(),
@@ -288,6 +383,47 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
         return max;
     }
 
+    /** 取窗口内最小正值（如配额 gauge）；无正值返回 null。 */
+    private static Double minPositive(List<Query.Series> series) {
+        if (series == null) {
+            return null;
+        }
+        Double min = null;
+        for (Query.Series s : series) {
+            List<Query.Point> points = s.points();
+            if (points == null) {
+                continue;
+            }
+            for (Query.Point p : points) {
+                if (p.value() > 0 && (min == null || p.value() < min)) {
+                    min = p.value();
+                }
+            }
+        }
+        return min;
+    }
+
+    /** 累计计数器窗口内总增量（末点减首点，跨序列求和）；无有效数据返回 null。 */
+    private static Double deltaSum(List<Query.Series> series) {
+        if (series == null) {
+            return null;
+        }
+        boolean any = false;
+        double sum = 0;
+        for (Query.Series s : series) {
+            List<Query.Point> points = s.points();
+            if (points == null || points.isEmpty()) {
+                continue;
+            }
+            double delta = points.get(points.size() - 1).value() - points.get(0).value();
+            if (delta >= 0) {
+                sum += delta;
+                any = true;
+            }
+        }
+        return any ? sum : null;
+    }
+
     /** 中位数；空列表返回 null。 */
     static Double median(List<Double> values) {
         if (values == null || values.isEmpty()) {
@@ -304,5 +440,9 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
 
     private static double round2(double value) {
         return Math.round(value * 100.0) / 100.0;
+    }
+
+    private static double round4(double value) {
+        return Math.round(value * 10000.0) / 10000.0;
     }
 }

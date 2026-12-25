@@ -27,6 +27,18 @@ def test_system_prompt_requires_window_baseline_and_container_memory_evidence():
     assert 'JVM' in SYSTEM_PROMPT
 
 
+def test_system_prompt_uses_container_cpu_as_primary_signal():
+    # CPU 主判据必须是容器级 cgroup 字段，JVM process_cpu_usage 只作辅助
+    for token in ('containerCpuSaturationPeakPercent', 'containerCpuUsagePeakCores',
+                  'containerCpuQuotaCores', 'containerCpuThrottledRatioPercent',
+                  'containerCpuPeerMedianPeakCores', 'containerCpuRelativeRatio',
+                  'process_container_cpu_usage_seconds'):
+        assert token in SYSTEM_PROMPT, token
+    assert '容器级 CPU' in SYSTEM_PROMPT
+    assert '辅助' in SYSTEM_PROMPT
+    assert '不得作为' in SYSTEM_PROMPT
+
+
 def test_user_message_says_output_json_when_ready():
     msgs = build_messages({'title': 't', 'service_name': 's'}, [])
     user = msgs[1]['content']

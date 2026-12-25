@@ -110,9 +110,11 @@ class ConnectorAdapterContextIsolationTest {
         String inspect = "[{\"Created\":\"2026-12-20T07:40:52Z\",\"Config\":{\"Image\":\"img\"},"
                 + "\"State\":{\"Status\":\"running\",\"StartedAt\":\"2026-12-20T07:40:52Z\"},\"RestartCount\":0}]";
         PrometheusConnectorAdapter prom = Mockito.mock(PrometheusConnectorAdapter.class);
+        java.util.List<String> usedUrls = new java.util.ArrayList<>();
         Mockito.when(prom.execute(any(), any())).thenAnswer(inv -> {
             ConnectorContext promCtx = inv.getArgument(1);
             String url = promCtx.value("baseUrl", "");
+            usedUrls.add(url);
             double value = url.contains(":1") ? 0.1 : 0.2;
             return Query.QueryResult.ofSeries("prometheus",
                     List.of(new Query.Series("m", Map.of("url", url), List.of(new Query.Point(1, value)))), false);
@@ -131,6 +133,14 @@ class ConnectorAdapterContextIsolationTest {
 
         assertEquals(10.0, ra.serviceStates().get(0).cpuPercent(), 0.01);
         assertEquals(20.0, rb.serviceStates().get(0).cpuPercent(), 0.01);
-        Mockito.verify(prom, Mockito.times(12)).execute(any(), any());
+        // 每次执行会发起多个 Prometheus 查询（含容器 CPU 与容器内存），全部必须走调用方组织自己的上下文。
+        assertFalse(usedUrls.isEmpty());
+        assertEquals(0, usedUrls.size() % 2, "两次查询的 Prometheus 调用数应成对出现");
+        int perCall = usedUrls.size() / 2;
+        assertTrue(perCall >= 11, "每次应查询基础指标与容器 CPU 指标，实际 " + perCall);
+        for (int i = 0; i < perCall; i++) {
+            assertEquals("http://127.0.0.1:1", usedUrls.get(i), "org1 的查询必须使用 org1 的 Prometheus 上下文");
+            assertEquals("http://127.0.0.1:2", usedUrls.get(perCall + i), "org2 的查询必须使用 org2 的 Prometheus 上下文");
+        }
     }
 }

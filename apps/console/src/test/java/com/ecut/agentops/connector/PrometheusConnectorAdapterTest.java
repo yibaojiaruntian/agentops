@@ -53,6 +53,25 @@ class PrometheusConnectorAdapterTest {
     }
 
     @Test
+    void promQlWrapsCounterInRateWhenRateWindowGiven() {
+        Query.QueryRequest scoped = new Query.QueryRequest("product-service",
+                "process_container_cpu_usage_seconds", java.util.List.of(), null, null, null, null, null, null, "1m");
+        assertEquals("rate(process_container_cpu_usage_seconds{service=\"product-service\"}[1m])",
+                adapter.buildPromQl(scoped));
+        Query.QueryRequest all = new Query.QueryRequest(null,
+                "process_container_cpu_usage_seconds", java.util.List.of(), null, null, null, null, null, null, "1m");
+        assertEquals("rate(process_container_cpu_usage_seconds[1m])", adapter.buildPromQl(all));
+    }
+
+    @Test
+    void promQlRejectsIllegalRateWindow() {
+        Query.QueryRequest bad = new Query.QueryRequest("product-service",
+                "process_container_cpu_usage_seconds", java.util.List.of(), null, null, null, null, null, null, "1m]) or up");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> adapter.buildPromQl(bad));
+    }
+
+    @Test
     void promQlWithoutServiceHasNoFilter() {
         Query.QueryRequest req = Query.QueryRequest.of(null, "jvm_memory_used_bytes");
         assertEquals("jvm_memory_used_bytes", adapter.buildPromQl(req));
