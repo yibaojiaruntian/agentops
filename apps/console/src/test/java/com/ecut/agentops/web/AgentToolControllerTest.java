@@ -164,6 +164,50 @@ class AgentToolControllerTest {
     }
 
     @Test
+    void serviceStateInjectsIncidentWindowAndReturnsEvidenceFields() throws Exception {
+        LocalDateTime started = LocalDateTime.of(2026, 12, 22, 8, 57, 7);
+        Mockito.when(incidentService.findAnyById(14L))
+                .thenReturn(incident(14L, 1L, started, LocalDateTime.of(2026, 12, 22, 8, 59, 0)));
+        Query.ServiceState state = new Query.ServiceState("product-service", "running", 0,
+                30.0, 2.0, false, 55.0, 20.0, 2.75, 350.0, 60.0, 380.0);
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_SERVICE_STATE), Mockito.any(), Mockito.eq(1L)))
+                .thenReturn(Query.QueryResult.ofServiceStates("docker-state", List.of(state), false));
+
+        mvc.perform(post("/api/agent/tools/get_service_state")
+                        .header("X-Incident-Id", "14")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.serviceStates[0].cpuWindowPeakPercent").value(55.0))
+                .andExpect(jsonPath("$.data.serviceStates[0].cpuRelativeRatio").value(2.75))
+                .andExpect(jsonPath("$.data.serviceStates[0].containerShmemPeakMb").value(60.0));
+
+        Query.QueryRequest req = captureRequest(Query.CAP_SERVICE_STATE, 1L, true);
+        assertEquals(LocalDateTime.of(2026, 12, 22, 8, 56, 7), req.start());
+        assertEquals(LocalDateTime.of(2026, 12, 22, 9, 0, 0), req.end());
+        assertEquals(Query.TimeWindow.SOURCE_INCIDENT, req.timeWindow().source());
+    }
+
+    @Test
+    void deployHistoryDoesNotInjectIncidentWindow() throws Exception {
+        Mockito.when(incidentService.findAnyById(12L))
+                .thenReturn(incident(12L, 1L, LocalDateTime.of(2026, 12, 22, 8, 57, 7), null));
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_DEPLOY_HISTORY), Mockito.any(), Mockito.eq(1L)))
+                .thenReturn(Query.QueryResult.ofDeployments("docker-deploy", List.of(), false));
+
+        mvc.perform(post("/api/agent/tools/get_deploy_history")
+                        .header("X-Incident-Id", "12")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"product-service\"}"))
+                .andExpect(status().isOk());
+
+        Query.QueryRequest req = captureRequest(Query.CAP_DEPLOY_HISTORY, 1L, true);
+        assertNull(req.start());
+        assertNull(req.end());
+        assertEquals(Query.TimeWindow.SOURCE_DEFAULT, req.timeWindow().source());
+    }
+
+    @Test
     void noIncidentNoTimeMarksDefaultSource() throws Exception {
         Mockito.when(connectorService.query(Mockito.eq(Query.CAP_METRICS), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofSeries("prometheus", List.of(), false));

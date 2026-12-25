@@ -42,7 +42,8 @@ public class AgentToolController {
 
     /** 可注入事故时间窗的能力；其余能力不注入事故窗口。 */
     private static final Set<String> TIME_CAPABILITIES = Set.of(
-            Query.CAP_METRICS, Query.CAP_LOGS, Query.CAP_TRACE, Query.CAP_ALERTS);
+            Query.CAP_METRICS, Query.CAP_LOGS, Query.CAP_TRACE, Query.CAP_ALERTS,
+            Query.CAP_SERVICE_STATE);
 
     private final ConnectorService connectorService;
     private final com.ecut.agentops.service.IncidentService incidentService;

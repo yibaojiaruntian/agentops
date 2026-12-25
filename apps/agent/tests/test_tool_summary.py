@@ -76,6 +76,41 @@ def test_service_state_observation_is_compact(monkeypatch):
     assert data['serviceStates'][0]['mock'] is True
 
 
+def test_service_state_summary_includes_fault_evidence_fields(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    _use_gateway(monkeypatch, {
+        'tool': 'get_service_state', 'mock': False, 'source': 'docker-state',
+        'serviceStates': [
+            {'service': 'product-service', 'status': 'running', 'restartCount': 0,
+             'cpuPercent': 30.0, 'memoryMb': 2.0,
+             'cpuWindowPeakPercent': 55.0, 'cpuPeerMedianPeakPercent': 20.0,
+             'cpuRelativeRatio': 2.75, 'containerMemoryPeakMb': 350.0,
+             'containerShmemPeakMb': 60.0, 'containerMemoryLimitMb': 380.0, 'mock': False},
+            {'service': 'other-service', 'status': 'running', 'restartCount': 0,
+             'cpuPercent': None, 'memoryMb': None, 'mock': False},
+        ],
+        'provenance': {'adapterType': 'docker-state', 'timeRangeSource': 'incident'},
+    }, recorded)
+    out = tools_mod.get_service_state('product-service')
+    data = json.loads(out)
+    first = data['serviceStates'][0]
+    assert first['cpuWindowPeakPercent'] == 55.0
+    assert first['cpuPeerMedianPeakPercent'] == 20.0
+    assert first['cpuRelativeRatio'] == 2.75
+    assert first['containerMemoryPeakMb'] == 350.0
+    assert first['containerShmemPeakMb'] == 60.0
+    assert first['containerMemoryLimitMb'] == 380.0
+    assert data['provenance']['timeRangeSource'] == 'incident'
+    second = data['serviceStates'][1]
+    for key in ('cpuWindowPeakPercent', 'cpuPeerMedianPeakPercent', 'cpuRelativeRatio',
+                'containerMemoryPeakMb', 'containerShmemPeakMb', 'containerMemoryLimitMb'):
+        assert key in second and second[key] is None, key
+
+
 def test_trace_observation_is_compact(monkeypatch):
     import json
 

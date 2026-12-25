@@ -17,6 +17,16 @@ def test_system_prompt_contains_sop_and_submit_tool():
     assert '连续 3' in SYSTEM_PROMPT and '连续 5' in SYSTEM_PROMPT
 
 
+def test_system_prompt_requires_window_baseline_and_container_memory_evidence():
+    # CPU/内存类故障必须看窗口峰值、跨服务相对基线与容器 shmem，不能只看绝对阈值或查询当刻状态
+    for token in ('cpuWindowPeakPercent', 'cpuRelativeRatio', 'containerMemoryPeakMb',
+                  'containerShmemPeakMb', 'not_obtained'):
+        assert token in SYSTEM_PROMPT, token
+    assert '相对基线' in SYSTEM_PROMPT or '相对倍数' in SYSTEM_PROMPT
+    assert '0.85' in SYSTEM_PROMPT
+    assert 'JVM' in SYSTEM_PROMPT
+
+
 def test_user_message_says_output_json_when_ready():
     msgs = build_messages({'title': 't', 'service_name': 's'}, [])
     user = msgs[1]['content']

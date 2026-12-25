@@ -144,9 +144,19 @@ public final class Query {
     public record TraceEntry(String traceId, String service, int spanCount, long durationMs, boolean hasError) {
     }
 
-    /** 服务状态。 */
+    /** 服务状态（含事故窗口峰值、跨服务 CPU 相对基线与容器内存/shmem 证据）。 */
     public record ServiceState(String service, String status, Integer restartCount, Double cpuPercent,
-                               Double memoryMb, boolean mock) {
+                               Double memoryMb, boolean mock,
+                               Double cpuWindowPeakPercent, Double cpuPeerMedianPeakPercent,
+                               Double cpuRelativeRatio, Double containerMemoryPeakMb,
+                               Double containerShmemPeakMb, Double containerMemoryLimitMb) {
+
+        /** 兼容既有 6 参构造：新增故障证据字段缺省。 */
+        public ServiceState(String service, String status, Integer restartCount, Double cpuPercent,
+                            Double memoryMb, boolean mock) {
+            this(service, status, restartCount, cpuPercent, memoryMb, mock,
+                    null, null, null, null, null, null);
+        }
     }
 
     /** 部署/配置变更条目。 */

@@ -217,6 +217,12 @@ def _summarize_service_states(data: dict[str, Any]) -> dict[str, Any]:
             "restartCount": s.get("restartCount"),
             "cpuPercent": s.get("cpuPercent"),
             "memoryMb": s.get("memoryMb"),
+            "cpuWindowPeakPercent": s.get("cpuWindowPeakPercent"),
+            "cpuPeerMedianPeakPercent": s.get("cpuPeerMedianPeakPercent"),
+            "cpuRelativeRatio": s.get("cpuRelativeRatio"),
+            "containerMemoryPeakMb": s.get("containerMemoryPeakMb"),
+            "containerShmemPeakMb": s.get("containerShmemPeakMb"),
+            "containerMemoryLimitMb": s.get("containerMemoryLimitMb"),
             "mock": s.get("mock"),
         })
     out: dict[str, Any] = {
@@ -282,7 +288,8 @@ def _summarize_deployments(data: dict[str, Any]) -> dict[str, Any]:
 
 @tool(
     "get_service_state",
-    "查询服务状态（健康、重启次数、CPU/内存）。经 Java 工具网关获取；"
+    "查询服务状态（健康、重启次数、CPU/内存，以及事故窗口 CPU 峰值、跨服务相对基线、"
+    "容器内存与 tmpfs/shmem 峰值）。经 Java 工具网关获取；"
     "数据源未接入时返回 mock=true 的占位结构。",
     _optional_params(service="服务名"),
 )

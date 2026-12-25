@@ -633,6 +633,7 @@ openspec archive <name>               # 归档已完成的 change
 已完成：`alert-dedupe-evidence-scope`（同服务去重时间窗 `alert.dedupeWindowSeconds` 默认 120 秒 + 按服务并发互斥；告警历史查询按事故过滤，避免证据跨事故引用，规格更新 `alert-ingestion` / `incident-forensics`）。
 已完成：`agent-runtime-contract`（`submit_conclusion` 终端提交与校验重试、最后一轮禁用工具强制提交、连续空/错 3/5 轮提醒、诊断 SOP/轮次预算、requestedWindow、告警摘要字段与 400 引导、弃权报告从账本抢救证据，`agent.maxRounds` 默认 8，规格更新 `agent-tool-loop` / `diagnosis-orchestration`）。
 已完成：`eval-granularity`（输出契约保留 `raw_fault_type`；评测区分 schema 粒度 `network` 与 lab 子类型粒度 `net_delay/net_loss`；按告警服务与根因关系分 simple/cascade/unknown/control 并输出 `by_relation`；`summary.json/md` 与 CSV 标注粒度，规格更新 `evaluation-framework`）。
+已完成：`fault-evidence-observability`（容器 cgroup 内存/shmem/limit 指标、service.state 窗口峰值/相对基线与容器内存证据、CPU 规则校准 0.35 与 ServiceMemoryHigh 32MiB、外置压测客户端与 2 核 4G 控制组/实验设计约束；规格更新 `datasource-query` / `diagnosis-orchestration` / `agent-tool-loop` / `evaluation-framework`）。
 当前 change：无。
 
 ## 真实故障注入 E2E（2026-12-24）
@@ -661,3 +662,13 @@ openspec archive <name>               # 归档已完成的 change
 - **拓扑修复**：`ManagedTopologyService.currentView()` 改为可写事务，新组织首次打开拓扑不再 500。
 - **前端**：注册页新增「创建新组织 / 加入已有组织」二选一与邀请码预览；新增 `/join` 确认页；组织与成员页新增邀请管理卡片（生成/复制链接/撤销，仅 admin）。
 - **数据库迁移**：已有库执行 `infra/db/migrate-invites.sql`（幂等）。
+
+
+## 故障证据可观测性与 2 核 4G 实验约束（fault-evidence-observability）
+
+- 实验床 `common-lib` 新增 cgroup v2/v1 容器内存读取与 Micrometer Gauge（`process_container_memory_used_bytes` / `shmem_bytes` / `limit_bytes`，缺失/上限为 `max` 时 NaN 不填 0）；修复 Spring 构造注入与 Micrometer 弱引用两个缺陷，6 服务镜像重建并部署，`/actuator/prometheus` 均有真实值。
+- Java `service.state` 注入事故时间窗并新增 `cpuWindowPeakPercent` / `cpuPeerMedianPeakPercent` / `cpuRelativeRatio` / `containerMemoryPeakMb` / `containerShmemPeakMb` / `containerMemoryLimitMb`（缺失 null + provenance partial）；Python 提示词与摘要同步消费这些证据。
+- 规则：`ServiceCpuHigh` 阈值校准为 0.35，新增 `ServiceMemoryHigh`（容器 shmem > 32MiB，for 20s）；`scripts/collect.sh` 加入三个容器内存指标；旧 `ops-console` 轮询阈值同步。
+- 实验设计：压测端外置（`scripts/load_client.py` 经 SSH 隧道 18080），控制组 L3 并发 1 实测 0 告警，设计文档见 `D:/graduation thesis/docs/06-2核4G实验设计.md`。
+- 端到端：CPU 注入（product 70%）告警 firing → 事故 9058/9064 → `get_service_state` 峰值 50.98%~54.29%、相对倍数 3.08~3.52 → 实时诊断 `product-service/cpu`（0.019593 元）；memory 注入（60MB tmpfs）告警 firing → 事故 9061 → shmem 60.0MB/limit 380MB → 实时诊断 `product-service/memory`（0.020447 元）。两样本 `assert_injection.py` PASS；矩阵当前仅 cpu/memory simple n=1（初证）。
+- 验证报告：`openspec/changes/archive/2026-12-25-fault-evidence-observability/VERIFICATION.md`（归档后路径）。

@@ -131,6 +131,6 @@ class ConnectorAdapterContextIsolationTest {
 
         assertEquals(10.0, ra.serviceStates().get(0).cpuPercent(), 0.01);
         assertEquals(20.0, rb.serviceStates().get(0).cpuPercent(), 0.01);
-        Mockito.verify(prom, Mockito.times(6)).execute(any(), any());
+        Mockito.verify(prom, Mockito.times(12)).execute(any(), any());
     }
 }
