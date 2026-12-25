@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS incident (
   status        VARCHAR(32)  NOT NULL DEFAULT 'NEW',
   source        VARCHAR(32)  NOT NULL DEFAULT 'manual',
   fingerprint   VARCHAR(255) NOT NULL,
+  incident_group VARCHAR(64),
+  parent_incident_id BIGINT,
   summary       CLOB,
   root_cause    CLOB,
   next_steps    CLOB,

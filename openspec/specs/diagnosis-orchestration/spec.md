@@ -6,7 +6,8 @@
 ## Requirements
 
 ### Requirement: 诊断任务提交与派发
-系统 SHALL 支持通过 `POST /api/incidents/{id}/diagnoses` 为事故提交诊断任务：创建 `diagnosis_task`（状态 PENDING）、将事故置为 `INVESTIGATING`、调用 Python 引擎 `POST /diagnose`；成功派发后任务置为 `RUNNING` 并记录外部引用。Python 引擎不可达时任务与事故 MUST 置为 `FAILED` 并记录错误原因。
+
+系统 SHALL 支持通过 `POST /api/incidents/{id}/diagnoses` 为事故提交诊断任务：创建 `diagnosis_task`（状态 PENDING）、将事故置为 `INVESTIGATING`、调用 Python 引擎 `POST /diagnose`；成功派发后任务置为 `RUNNING` 并记录外部引用。Python 引擎不可达时任务与事故 MUST 置为 `FAILED` 并记录错误原因。若事故是事故组中的症状事故（`parentIncidentId` 非空），系统 MUST 拒绝提交并返回业务冲突错误，错误信息 MUST 指明其所属事故组与根因事故标识；此时 MUST NOT 创建诊断任务，MUST NOT 改变事故状态。根因事故与未成组事故 MUST 仍可正常提交诊断。
 
 #### Scenario: 成功派发
 - **WHEN** 对存在的事故提交 `method=agent` 的诊断
@@ -19,6 +20,14 @@
 #### Scenario: 事故不存在
 - **WHEN** 对不存在的事故提交诊断
 - **THEN** 返回资源不存在错误（404）
+
+#### Scenario: 症状事故提交诊断被拒绝
+- **WHEN** 对事故组中的症状事故提交诊断
+- **THEN** 返回业务冲突错误，错误信息包含事故组与根因事故标识，不创建诊断任务，事故状态保持不变
+
+#### Scenario: 根因事故可正常诊断
+- **WHEN** 对事故组中的根因事故提交诊断
+- **THEN** 正常创建任务并派发
 
 ### Requirement: 工具网关
 系统 SHALL 提供 `POST /api/agent/tools/{tool}` 工具网关，把 Agent 的工具调用映射到连接器能力查询（`query_metrics` → 指标查询、`query_logs` → 日志检索、`get_trace` → 调用链能力、`get_service_state` → 服务状态能力、`get_deploy_history` → 部署历史能力、`query_alerts` → 告警查询、`get_topology` → 拓扑能力），并保留连接器返回的 `mock` 标注与 `provenance`、`notObtained`、`notObtainedReason` 字段。网关 MUST 保留模型显式提供的 `start/end` 并标记 `timeRangeSource=model`；缺失时 MUST 按 `X-Incident-Id` 对应事故的 `started_at` 与 `resolved_at` 注入事故时间窗并标记 `timeRangeSource=incident`（仅 `metrics.query`、`logs.search`、`trace.query`、`alerts.query`、`service.state`，`deploy.history`、`service.topology` 不注入）。时间格式非法、`start > end` 或时间晚于当前超过 60 秒 MUST 返回参数校验错误（HTTP 400）。未知工具 MUST 返回错误。

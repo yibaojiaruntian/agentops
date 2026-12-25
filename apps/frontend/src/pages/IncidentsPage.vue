@@ -263,7 +263,11 @@ onMounted(query);
         >
           <span class="row-sev">{{ severityText(row.severity) }}</span>
           <span class="row-main">
-            <span class="row-title">{{ row.title }}</span>
+            <span class="row-title">
+              {{ row.title }}
+              <span v-if="row.parentIncidentId" class="group-tag symptom">症状</span>
+              <span v-else-if="row.incidentGroup" class="group-tag root">根因</span>
+            </span>
             <span class="row-meta">
               <span class="svc">{{ row.serviceName }}</span><span class="sep">·</span>
               <span>{{ sourceText(row.source) }}</span><span class="sep">·</span>
@@ -325,4 +329,7 @@ onMounted(query);
 .group { display: flex; flex-direction: column; }
 .w-full { width: 100%; }
 .row-title, .row-main { display: block; }
+.group-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; vertical-align: 1px; }
+.group-tag.symptom { color: var(--warn, #b45309); border: 1px solid currentColor; }
+.group-tag.root { color: var(--ok, #15803d); border: 1px solid currentColor; }
 </style>

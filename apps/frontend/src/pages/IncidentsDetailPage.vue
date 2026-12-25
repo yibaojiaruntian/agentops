@@ -37,11 +37,24 @@ const activeEvidenceId = ref<string | null>(null)
 const diagnosing = ref(false)
 const diagnoseError = ref('')
 
+const isSymptom = computed(() =>
+  incident.value?.parentIncidentId !== null && incident.value?.parentIncidentId !== undefined
+)
+const isRootIncident = computed(() => Boolean(incident.value?.incidentGroup) && !isSymptom.value)
+/** 症状事故的诊断只在根因事故执行；未成组/根因事故在 NEW/TRIAGED 时可发起诊断。 */
 const canDiagnose = computed(() => {
   const s = incident.value?.status
+  if (isSymptom.value) return false
   return s === 'NEW' || s === 'TRIAGED'
 })
 const isInvestigating = computed(() => incident.value?.status === 'INVESTIGATING')
+
+function goRootIncident() {
+  const rootId = incident.value?.parentIncidentId
+  if (rootId !== null && rootId !== undefined) {
+    void router.push('/incidents/' + rootId)
+  }
+}
 
 /* ---------- 诊断中轮询：静默刷新详情与取证数据，到达终态后停止 ---------- */
 const POLL_INTERVAL_MS = 3000
@@ -203,6 +216,9 @@ onUnmounted(stopPolling);
               <span class="chip-dot"></span>{{ statusText(incident.status) }}
             </span>
             <span class="chip chip-mute">{{ sourceText(incident.source) }}</span>
+            <span v-if="isSymptom" class="chip chip-fail">症状事故</span>
+            <span v-else-if="isRootIncident" class="chip chip-done">根因事故</span>
+            <span v-if="incident.incidentGroup" class="chip chip-mute">事故组 {{ incident.incidentGroup }}</span>
           </div>
           <h1>{{ incident.title }}</h1>
           <div class="h-meta">
@@ -213,7 +229,16 @@ onUnmounted(stopPolling);
         </div>
         <div class="h-actions">
           <button
-            v-if="canDiagnose"
+            v-if="isSymptom"
+            type="button"
+            class="btn btn-sm"
+            :data-testid="'goto-root-' + incident.parentIncidentId"
+            @click="goRootIncident"
+          >
+            查看根因事故 #{{ incident.parentIncidentId }}
+          </button>
+          <button
+            v-else-if="canDiagnose"
             type="button"
             class="btn btn-accent btn-sm"
             :disabled="!auth.canWrite || diagnosing"
@@ -225,6 +250,21 @@ onUnmounted(stopPolling);
           <button type="button" class="btn btn-ghost btn-sm" @click="backToList">返回列表</button>
         </div>
       </div>
+
+      <el-alert
+        v-if="isSymptom"
+        type="warning"
+        show-icon
+        :closable="false"
+        :title="'该事故是事故组 ' + incident.incidentGroup + ' 的症状事故，诊断只在根因事故 #' + incident.parentIncidentId + ' 执行'"
+      >
+        <template #default>
+          <div class="alert-row">
+            <span class="alert-msg">症状事故只记录告警，不重复诊断；请到根因事故查看或发起诊断。</span>
+            <el-button size="small" @click="goRootIncident">前往根因事故</el-button>
+          </div>
+        </template>
+      </el-alert>
 
       <el-alert
         v-if="diagnoseError"

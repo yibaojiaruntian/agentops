@@ -227,4 +227,49 @@ describe('IncidentsDetailPage 事故详情', () => {
     expect(detailCalls.length).toBeGreaterThan(0)
     wrapper.unmount()
   })
+
+  it('症状事故显示事故组、隐藏诊断按钮并可跳转根因事故', async () => {
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        incident: incident({ id: 12, incidentGroup: 'GRP-10', parentIncidentId: 10 }),
+        alerts: []
+      }
+    })
+
+    const { wrapper, router } = await mountPage('12')
+    const head = wrapper.find('[data-testid="incident-head"]')
+    expect(head.text()).toContain('症状事故')
+    expect(head.text()).toContain('事故组 GRP-10')
+    expect(wrapper.text()).toContain('诊断只在根因事故 #10 执行')
+    const diagnose = wrapper.findAll('button').find((b) => b.text().includes('开始诊断'))
+    expect(diagnose).toBeFalsy()
+
+    const gotoRoot = wrapper.find('[data-testid="goto-root-10"]')
+    expect(gotoRoot.exists()).toBe(true)
+    await gotoRoot.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/incidents/10')
+    wrapper.unmount()
+  })
+
+  it('根因事故显示根因标记并保留开始诊断按钮', async () => {
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: {
+        incident: incident({ id: 10, incidentGroup: 'GRP-10', parentIncidentId: null }),
+        alerts: []
+      }
+    })
+
+    const { wrapper } = await mountPage('10')
+    const head = wrapper.find('[data-testid="incident-head"]')
+    expect(head.text()).toContain('根因事故')
+    expect(head.text()).toContain('事故组 GRP-10')
+    const diagnose = wrapper.findAll('button').find((b) => b.text().includes('开始诊断'))
+    expect(diagnose).toBeTruthy()
+    wrapper.unmount()
+  })
 })

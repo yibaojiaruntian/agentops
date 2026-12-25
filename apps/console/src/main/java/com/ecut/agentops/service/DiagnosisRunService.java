@@ -96,6 +96,11 @@ public class DiagnosisRunService {
     @Transactional
     public DispatchOutcome submit(Long incidentId, DiagnosisMethod method) {
         Incident incident = incidentService.require(incidentId);
+        if (incident.getParentIncidentId() != null) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT,
+                    "该事故是事故组 " + (incident.getIncidentGroup() == null ? "" : incident.getIncidentGroup())
+                            + " 的症状事故，诊断只在根因事故 #" + incident.getParentIncidentId() + " 执行");
+        }
         Long orgId = incident.getOrgId() == null ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId();
         quotaService.checkDiagnosisQuota(orgId);
         DiagnosisTask task = incidentService.createTask(incidentId, method);

@@ -17,6 +17,10 @@ public class Incident {
     private IncidentStatus status;
     private IncidentSource source;
     private String fingerprint;
+    /** 事故组标识：同一时间簇 + 静态上下游关联的告警事故共享同一组；未成组为 null。 */
+    private String incidentGroup;
+    /** 父事故（根因）标识：症状事故指向根因事故；根因事故为 null。 */
+    private Long parentIncidentId;
     private String summary;
     private String rootCause;
     private String nextSteps;
@@ -55,6 +59,10 @@ public class Incident {
     public void setSource(IncidentSource source) { this.source = source; }
     public String getFingerprint() { return fingerprint; }
     public void setFingerprint(String fingerprint) { this.fingerprint = fingerprint; }
+    public String getIncidentGroup() { return incidentGroup; }
+    public void setIncidentGroup(String incidentGroup) { this.incidentGroup = incidentGroup; }
+    public Long getParentIncidentId() { return parentIncidentId; }
+    public void setParentIncidentId(Long parentIncidentId) { this.parentIncidentId = parentIncidentId; }
     public String getSummary() { return summary; }
     public void setSummary(String summary) { this.summary = summary; }
     public String getRootCause() { return rootCause; }

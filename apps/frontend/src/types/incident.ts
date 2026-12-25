@@ -23,6 +23,10 @@ export interface Incident {
   serviceName: string
   status: IncidentStatus
   source: IncidentSource
+  /** 事故组键（GRP-<最小事故 id>）；未成组为 null。 */
+  incidentGroup?: string | null
+  /** 症状事故指向根因事故 id；根因/未成组为 null。 */
+  parentIncidentId?: number | null
   fingerprint: string
   summary: string | null
   rootCause: string | null

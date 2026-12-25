@@ -273,4 +273,21 @@ describe('IncidentsPage 事故列表', () => {
     expect(url).toContain('service=order-service')
     wrapper.unmount()
   })
+
+  it('列表行区分根因、症状与未成组事故', async () => {
+    const root = { ...incident(10, '根因事故', 'NEW'), incidentGroup: 'GRP-10', parentIncidentId: null }
+    const symptom = { ...incident(11, '症状事故', 'NEW'), incidentGroup: 'GRP-10', parentIncidentId: 10 }
+    const solo = { ...incident(12, '独立事故', 'NEW'), incidentGroup: null, parentIncidentId: null }
+    mockFetch({
+      code: 0,
+      message: 'ok',
+      data: { total: 3, groups: { NEW: [root, symptom, solo], TRIAGED: [], INVESTIGATING: [], COMPLETED: [], FAILED: [] } }
+    })
+
+    const { wrapper } = await mountPage()
+    expect(wrapper.find('[data-incident-id="10"] .group-tag.root').text()).toBe('根因')
+    expect(wrapper.find('[data-incident-id="11"] .group-tag.symptom').text()).toBe('症状')
+    expect(wrapper.find('[data-incident-id="12"] .group-tag').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

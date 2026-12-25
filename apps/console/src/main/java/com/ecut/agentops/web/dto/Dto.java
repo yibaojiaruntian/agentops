@@ -32,6 +32,8 @@ public final class Dto {
             String status,
             String source,
             String fingerprint,
+            String incidentGroup,
+            Long parentIncidentId,
             String summary,
             String rootCause,
             String nextSteps,
@@ -52,7 +54,8 @@ public final class Dto {
                     i.getUrgency(), i.getPriority(), i.getServiceName(),
                     i.getStatus() == null ? null : i.getStatus().name(),
                     i.getSource() == null ? null : i.getSource().name(),
-                    i.getFingerprint(), i.getSummary(), i.getRootCause(), i.getNextSteps(),
+                    i.getFingerprint(), i.getIncidentGroup(), i.getParentIncidentId(),
+                    i.getSummary(), i.getRootCause(), i.getNextSteps(),
                     i.getRunbookLink(), fmt(i.getStartedAt()), fmt(i.getResolvedAt()),
                     i.getReviewStatus(), i.getReviewNote(), i.getReviewer(), fmt(i.getReviewedAt()),
                     fmt(i.getCreatedAt()), fmt(i.getUpdatedAt()));
@@ -104,6 +107,10 @@ public final class Dto {
 
     /** 事故详情：事故 + 其告警列表。 */
     public record IncidentDetailView(IncidentView incident, List<AlertView> alerts) {
+    }
+
+    /** 事故组视图：根因事故在前，症状事故在后；未成组时 groupId 为 null。 */
+    public record IncidentGroupView(String groupId, Long rootIncidentId, List<IncidentView> incidents) {
     }
 
     /** 告警接入受理结果。 */

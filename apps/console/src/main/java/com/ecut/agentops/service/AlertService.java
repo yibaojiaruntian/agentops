@@ -37,6 +37,7 @@ public class AlertService {
     private final NotificationService notificationService;
     private final int dedupeWindowSeconds;
     private final TransactionTemplate txTemplate;
+    private final IncidentCorrelationService correlationService;
     private final ConcurrentHashMap<String, Object> ingestLocks = new ConcurrentHashMap<>();
 
     public AlertService(IncidentMapper incidentMapper,
@@ -44,7 +45,7 @@ public class AlertService {
                         IncidentService incidentService,
                         NotificationService notificationService) {
         this(incidentMapper, alertMapper, incidentService, notificationService,
-                DEFAULT_DEDUPE_WINDOW_SECONDS, null);
+                DEFAULT_DEDUPE_WINDOW_SECONDS, null, null);
     }
 
     @Autowired
@@ -53,11 +54,13 @@ public class AlertService {
                         IncidentService incidentService,
                         NotificationService notificationService,
                         ProjectConfig projectConfig,
-                        PlatformTransactionManager transactionManager) {
+                        PlatformTransactionManager transactionManager,
+                        IncidentCorrelationService correlationService) {
         this(incidentMapper, alertMapper, incidentService, notificationService,
                 projectConfig == null ? DEFAULT_DEDUPE_WINDOW_SECONDS
                         : projectConfig.alertDedupeWindowSeconds(),
-                transactionManager == null ? null : new TransactionTemplate(transactionManager));
+                transactionManager == null ? null : new TransactionTemplate(transactionManager),
+                correlationService);
     }
 
     AlertService(IncidentMapper incidentMapper,
@@ -66,21 +69,34 @@ public class AlertService {
                  NotificationService notificationService,
                  int dedupeWindowSeconds,
                  TransactionTemplate txTemplate) {
+        this(incidentMapper, alertMapper, incidentService, notificationService,
+                dedupeWindowSeconds, txTemplate, null);
+    }
+
+    AlertService(IncidentMapper incidentMapper,
+                 AlertMapper alertMapper,
+                 IncidentService incidentService,
+                 NotificationService notificationService,
+                 int dedupeWindowSeconds,
+                 TransactionTemplate txTemplate,
+                 IncidentCorrelationService correlationService) {
         this.incidentMapper = incidentMapper;
         this.alertMapper = alertMapper;
         this.incidentService = incidentService;
         this.notificationService = notificationService;
         this.dedupeWindowSeconds = Math.max(0, dedupeWindowSeconds);
         this.txTemplate = txTemplate;
+        this.correlationService = correlationService;
     }
 
     /**
      * 接入一条归一化告警。
-     * 按 orgId + service 加锁，并在锁内开启事务，保证并发 webhook 不会各自新建事故。
+     * 按 orgId 串行加锁并在锁内开启事务：同一服务并发告警不会重复建事故；
+     * 不同服务级联告警也必须有先后提交顺序，后到事故的轻量关联才能看到先到事故并成组。
      */
     public Dto.AlertIngestView ingest(AlertPayloadParser.NormalizedAlert normalized) {
         Long orgId = com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID;
-        String lockKey = orgId + "|" + normalized.serviceName();
+        String lockKey = "org:" + orgId;
         Object lock = ingestLocks.computeIfAbsent(lockKey, key -> new Object());
         synchronized (lock) {
             if (txTemplate == null) {
@@ -131,6 +147,15 @@ public class AlertService {
                     IncidentSource.webhook,
                     fingerprint,
                     normalized.startsAt());
+            // 轻量关联：同一时间簇 + 静态上下游关系 → 事故组 / 根因事故；失败不影响告警入库
+            if (correlationService != null) {
+                try {
+                    correlationService.linkNewIncident(incident);
+                } catch (Exception e) {
+                    log.warn("告警关联失败，保留独立事故: incidentId={}, error={}",
+                            incident.getId(), e.getClass().getSimpleName());
+                }
+            }
         }
 
         LocalDateTime now = LocalDateTime.now();

@@ -132,6 +132,34 @@ public class IncidentService {
                 alerts.stream().map(Dto.AlertView::of).toList());
     }
 
+    /** 事故组视图：根因事故在前，症状事故按开始时间与 id 排序；未成组时只返回自身。 */
+    @Transactional(readOnly = true)
+    public Dto.IncidentGroupView groupView(Long id) {
+        Incident incident = require(id);
+        Long orgId = incident.getOrgId() == null
+                ? com.ecut.agentops.auth.AuthContext.DEFAULT_ORG_ID : incident.getOrgId();
+        String group = incident.getIncidentGroup();
+        if (group == null || group.isBlank()) {
+            return new Dto.IncidentGroupView(null, incident.getId(),
+                    List.of(Dto.IncidentView.of(incident)));
+        }
+        List<Incident> all = incidentMapper.selectByGroup(orgId, group);
+        Incident root = all.stream()
+                .filter(i -> i.getParentIncidentId() == null)
+                .findFirst().orElse(incident);
+        List<Dto.IncidentView> views = new ArrayList<>();
+        views.add(Dto.IncidentView.of(root));
+        all.stream()
+                .filter(i -> !java.util.Objects.equals(i.getId(), root.getId()))
+                .sorted(java.util.Comparator
+                        .comparing(Incident::getStartedAt,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparing(Incident::getId,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .forEach(i -> views.add(Dto.IncidentView.of(i)));
+        return new Dto.IncidentGroupView(group, root.getId(), views);
+    }
+
     /** 写入人工复核结果（结论、备注、复核人、复核时间）。 */
     @Transactional
     public Incident updateReview(Long id, String reviewStatus, String reviewNote,

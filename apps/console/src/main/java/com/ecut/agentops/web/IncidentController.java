@@ -75,6 +75,12 @@ public class IncidentController {
         return ApiResponse.ok(incidentService.detail(id));
     }
 
+    /** 事故组：根因事故在前，症状事故在后；未成组时只返回自身。 */
+    @GetMapping("/incidents/{id}/group")
+    public ApiResponse<Dto.IncidentGroupView> group(@PathVariable Long id) {
+        return ApiResponse.ok(incidentService.groupView(id));
+    }
+
     /** 手动录入告警 / 事故（原型 09 表单）。 */
     @RequireRole({"admin", "editor"})
     @PostMapping("/incidents")

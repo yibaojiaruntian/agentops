@@ -14,6 +14,8 @@
     <result column="status" property="status"/>
     <result column="source" property="source"/>
     <result column="fingerprint" property="fingerprint"/>
+    <result column="incident_group" property="incidentGroup"/>
+    <result column="parent_incident_id" property="parentIncidentId"/>
     <result column="summary" property="summary"/>
     <result column="root_cause" property="rootCause"/>
     <result column="next_steps" property="nextSteps"/>
@@ -30,6 +32,7 @@
 
   <sql id="columns">
     id, title, severity, urgency, priority, service_name, org_id, status, source, fingerprint,
+    incident_group, parent_incident_id,
     summary, root_cause, next_steps, runbook_link, started_at, resolved_at,
     review_status, review_note, reviewer, reviewed_at, created_at, updated_at
   </sql>
@@ -38,10 +41,12 @@
           useGeneratedKeys="true" keyProperty="id">
     INSERT INTO incident
       (title, severity, urgency, priority, service_name, org_id, status, source, fingerprint,
+       incident_group, parent_incident_id,
        summary, root_cause, next_steps, runbook_link, started_at, resolved_at,
        review_status, review_note, reviewer, reviewed_at, created_at, updated_at)
     VALUES
       (#{title}, #{severity}, #{urgency}, #{priority}, #{serviceName}, #{orgId}, #{status}, #{source}, #{fingerprint},
+       #{incidentGroup}, #{parentIncidentId},
        #{summary}, #{rootCause}, #{nextSteps}, #{runbookLink}, #{startedAt}, #{resolvedAt},
        #{reviewStatus}, #{reviewNote}, #{reviewer}, #{reviewedAt}, #{createdAt}, #{updatedAt})
   </insert>
@@ -103,6 +108,8 @@
       <if test="status != null">status = #{status},</if>
       <if test="source != null">source = #{source},</if>
       <if test="fingerprint != null">fingerprint = #{fingerprint},</if>
+      <if test="incidentGroup != null">incident_group = #{incidentGroup},</if>
+      parent_incident_id = #{parentIncidentId,jdbcType=BIGINT},
       <if test="summary != null">summary = #{summary},</if>
       <if test="rootCause != null">root_cause = #{rootCause},</if>
       <if test="nextSteps != null">next_steps = #{nextSteps},</if>
@@ -115,6 +122,29 @@
       <if test="reviewedAt != null">reviewed_at = #{reviewedAt},</if>
       updated_at = #{updatedAt}
     </set>
+    WHERE id = #{id}
+  </update>
+
+  <select id="selectAlertIncidentsBetween" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    WHERE org_id = #{orgId}
+      AND source &lt;&gt; 'manual'
+      AND started_at &gt;= #{from}
+      AND started_at &lt;= #{to}
+    ORDER BY started_at ASC, id ASC
+  </select>
+
+  <select id="selectByGroup" resultMap="IncidentMap">
+    SELECT <include refid="columns"/> FROM incident
+    WHERE org_id = #{orgId} AND incident_group = #{incidentGroup}
+    ORDER BY started_at ASC, id ASC
+  </select>
+
+  <update id="updateGroup">
+    UPDATE incident
+    SET incident_group = #{incidentGroup},
+        parent_incident_id = #{parentIncidentId,jdbcType=BIGINT},
+        updated_at = #{updatedAt}
     WHERE id = #{id}
   </update>
 

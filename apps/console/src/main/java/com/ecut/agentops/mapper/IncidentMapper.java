@@ -45,6 +45,21 @@ public interface IncidentMapper {
                      @Param("reviewedAt") LocalDateTime reviewedAt,
                      @Param("updatedAt") LocalDateTime updatedAt);
 
+    /** 按组织与开始时间窗口取告警类事故（不含 manual），用于告警轻量关联。 */
+    List<Incident> selectAlertIncidentsBetween(@Param("orgId") Long orgId,
+                                               @Param("from") LocalDateTime from,
+                                               @Param("to") LocalDateTime to);
+
+    /** 同组织同事故组的全部事故。 */
+    List<Incident> selectByGroup(@Param("orgId") Long orgId,
+                                 @Param("incidentGroup") String incidentGroup);
+
+    /** 更新事故组与父事故（根因事故 parentIncidentId 为 null）。 */
+    int updateGroup(@Param("id") Long id,
+                    @Param("incidentGroup") String incidentGroup,
+                    @Param("parentIncidentId") Long parentIncidentId,
+                    @Param("updatedAt") LocalDateTime updatedAt);
+
     long count();
 
     long countByOrg(@Param("orgId") Long orgId);
