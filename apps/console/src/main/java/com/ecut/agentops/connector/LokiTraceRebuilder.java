@@ -3,8 +3,12 @@ package com.ecut.agentops.connector;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -20,6 +24,7 @@ import java.util.Set;
 final class LokiTraceRebuilder {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final int MAX_SPANS_PER_TRACE = 50;
 
     private LokiTraceRebuilder() {
     }
@@ -80,11 +85,73 @@ final class LokiTraceRebuilder {
                 }
             }
             out.add(new Query.TraceEntry(entry.getKey(), rootService(traceSpans),
-                    traceSpans.size(), durationMs, hasError));
+                    traceSpans.size(), durationMs, hasError, buildSpans(traceSpans)));
         }
         out.sort(Comparator.comparingLong(Query.TraceEntry::durationMs).reversed()
                 .thenComparing(Query.TraceEntry::traceId));
         return out;
+    }
+
+    /**
+     * 构造逐 span 明细：自耗时 = 自身 durationMs - 直接子 span durationMs 之和
+     * （任一子 span 耗时缺失则不可计算，置 null，不算负值）；startOffsetMs 相对该 trace 最早 span；
+     * 按 durationMs 倒序保留前 {@value #MAX_SPANS_PER_TRACE} 个。
+     */
+    private static List<Query.TraceSpan> buildSpans(List<Span> traceSpans) {
+        Map<String, Long> childDurSum = new HashMap<>();
+        Set<String> incompleteParents = new HashSet<>();
+        for (Span span : traceSpans) {
+            String parent = span.parentSpanId();
+            if (parent == null || parent.isBlank() || parent.equals(span.spanId())) {
+                continue;
+            }
+            if (span.durationMs() == null) {
+                incompleteParents.add(parent);
+            } else {
+                childDurSum.merge(parent, span.durationMs(), Long::sum);
+            }
+        }
+        Long minTs = null;
+        Map<Span, Long> spanTs = new HashMap<>();
+        for (Span span : traceSpans) {
+            Long ts = parseTimestampMillis(span.timestamp());
+            spanTs.put(span, ts);
+            if (ts != null && (minTs == null || ts < minTs)) {
+                minTs = ts;
+            }
+        }
+        List<Query.TraceSpan> out = new ArrayList<>();
+        for (Span span : traceSpans) {
+            Long selfTime = null;
+            if (span.durationMs() != null && !incompleteParents.contains(span.spanId())) {
+                selfTime = Math.max(0L, span.durationMs() - childDurSum.getOrDefault(span.spanId(), 0L));
+            }
+            Long ts = spanTs.get(span);
+            Long offset = ts != null && minTs != null ? Math.max(0L, ts - minTs) : null;
+            out.add(new Query.TraceSpan(span.spanId(), span.parentSpanId(), span.service(),
+                    span.spanName(), span.durationMs(), selfTime, span.errorType(), offset));
+        }
+        out.sort(Comparator.comparing((Query.TraceSpan sp) -> sp.durationMs() == null ? -1L : sp.durationMs())
+                .reversed().thenComparing(sp -> sp.spanId() == null ? "" : sp.spanId()));
+        return out.size() > MAX_SPANS_PER_TRACE
+                ? new ArrayList<>(out.subList(0, MAX_SPANS_PER_TRACE)) : out;
+    }
+
+    private static Long parseTimestampMillis(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String trimmed = text.trim();
+        try {
+            return OffsetDateTime.parse(trimmed).toInstant().toEpochMilli();
+        } catch (Exception ignored) {
+            // 尝试无偏移的本地时间
+        }
+        try {
+            return LocalDateTime.parse(trimmed).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static String rootService(List<Span> spans) {

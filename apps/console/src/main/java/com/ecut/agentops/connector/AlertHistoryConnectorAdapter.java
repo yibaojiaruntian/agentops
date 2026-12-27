@@ -2,6 +2,9 @@ package com.ecut.agentops.connector;
 
 import com.ecut.agentops.mapper.AlertMapper;
 import com.ecut.agentops.model.AlertClusterRow;
+import com.ecut.agentops.service.AlertPayloadParser;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -9,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 告警历史适配器（真实源）：读取控制面本地 alert 表（由 Alertmanager Webhook 写入）。
@@ -19,6 +23,9 @@ public class AlertHistoryConnectorAdapter implements ConnectorAdapter {
 
     public static final String TYPE = "alert-history";
     public static final String PROVIDER = "AlertHistory";
+
+    /** 解析 raw_payload 用；只读反序列化，可在并发请求间共享。 */
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final AlertMapper alertMapper;
 
@@ -98,22 +105,78 @@ public class AlertHistoryConnectorAdapter implements ConnectorAdapter {
     }
 
     private Query.AlertItem toAlertItem(AlertClusterRow row) {
+        AlertPayloadParser.NormalizedAlert parsed = parseAlert(row);
         Map<String, String> labels = new LinkedHashMap<>();
+        if (parsed != null) {
+            labels.putAll(parsed.labels());
+        }
         if (row.getServiceName() != null) {
             labels.put("service", row.getServiceName());
         }
         if (row.getIncidentId() != null) {
             labels.put("incidentId", String.valueOf(row.getIncidentId()));
         }
+        String startsAt = parsed != null && parsed.startsAt() != null
+                ? parsed.startsAt().toString()
+                : (row.getReceivedAt() == null ? null : row.getReceivedAt().toString());
+        String summary = parsed != null && parsed.summary() != null && !parsed.summary().isBlank()
+                ? parsed.summary()
+                : row.getRawPayload();
         return new Query.AlertItem(
                 row.getRawPayload() == null ? "alert-" + row.getId() : "alert-" + row.getId(),
                 row.getAlertName(),
                 row.getServiceName(),
-                null,
+                parsed == null ? null : parsed.severity(),
                 row.getStatus(),
-                row.getReceivedAt() == null ? null : row.getReceivedAt().toString(),
-                row.getRawPayload(),
-                labels);
+                startsAt,
+                summary,
+                labels,
+                parsed == null ? null : parsed.labels().get("rule"),
+                parsed == null ? null : parsed.metric(),
+                parsed == null ? null : parsed.value(),
+                parsed == null ? null : parsed.threshold(),
+                parsed == null ? null : parsed.scale(),
+                parsed != null && parsed.endsAt() != null ? parsed.endsAt().toString() : null);
+    }
+
+    /**
+     * 从 raw_payload 解析单条告警：Alertmanager 聚合载荷含多条 alert 时，先按
+     * alertName + service + status 匹配，再按 alertName + service 匹配，最后取第一条。
+     * 解析失败或缺少标识时返回 null，调用方回退旧字段行为且不抛错。
+     */
+    private AlertPayloadParser.NormalizedAlert parseAlert(AlertClusterRow row) {
+        String raw = row.getRawPayload();
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            Map<String, Object> payload = JSON.readValue(raw, new TypeReference<Map<String, Object>>() { });
+            List<AlertPayloadParser.NormalizedAlert> alerts =
+                    AlertPayloadParser.parse(payload, raw, "Alertmanager");
+            if (alerts.isEmpty()) {
+                return null;
+            }
+            for (AlertPayloadParser.NormalizedAlert a : alerts) {
+                if (matches(a, row) && Objects.equals(a.status(), row.getStatus())) {
+                    return a;
+                }
+            }
+            for (AlertPayloadParser.NormalizedAlert a : alerts) {
+                if (matches(a, row)) {
+                    return a;
+                }
+            }
+            return alerts.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean matches(AlertPayloadParser.NormalizedAlert a, AlertClusterRow row) {
+        if (row.getAlertName() != null && !row.getAlertName().equals(a.alertName())) {
+            return false;
+        }
+        return row.getServiceName() == null || row.getServiceName().equals(a.serviceName());
     }
 
     private String describeWindow(Query.QueryRequest request) {

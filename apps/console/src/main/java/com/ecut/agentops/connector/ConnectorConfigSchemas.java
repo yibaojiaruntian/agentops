@@ -15,7 +15,7 @@ public final class ConnectorConfigSchemas {
         return switch (adapterType) {
             case "prometheus" -> List.of(
                     field("baseUrl", "Prometheus 地址", "text", true,
-                            "http://127.0.0.1:9090", "Prometheus HTTP API 根地址"),
+                            "http://192.168.133.130:9090", "Prometheus HTTP API 根地址"),
                     field("apiToken", "访问令牌（可选）", "password", false,
                             "", "Bearer token，可留空；读取时返回 ***"));
             case "logfile" -> List.of(
@@ -23,12 +23,12 @@ public final class ConnectorConfigSchemas {
                             "D:/graduation thesis/cascade-fault-lab/logs", "包含各服务日志子目录的本机路径"));
             case "ssh-log" -> List.of(
                     field("sshTarget", "SSH 目标", "text", true,
-                            "root@118.31.111.236", "只读 SSH 目标，需已配置免密登录"),
+                            "lab@192.168.133.130", "只读 SSH 目标，需已配置免密登录"),
                     field("remoteRoot", "远程日志根目录", "text", false,
                             "/opt/cascade-fault-lab/logs", "留空使用默认目录"));
             case "loki" -> List.of(
                     field("baseUrl", "Loki 地址", "text", true,
-                            "http://127.0.0.1:13100", "Loki HTTP API 根地址，控制面本地默认 127.0.0.1:13100"),
+                            "http://192.168.133.130:3100", "Loki HTTP API 根地址"),
                     field("tenant", "租户 ID（可选）", "text", false,
                             "", "多租户 Loki 的 X-Scope-OrgID，单租户留空"),
                     field("bearerToken", "访问令牌（可选）", "password", false,
@@ -39,7 +39,7 @@ public final class ConnectorConfigSchemas {
                             "env=\"prod\"", "附加标签匹配条件，如 env=\"prod\", namespace=\"lab\""));
             case "log-trace" -> List.of(
                     field("baseUrl", "Loki 地址", "text", true,
-                            "http://127.0.0.1:13100", "用于重建调用链的 Loki HTTP API 根地址"),
+                            "http://192.168.133.130:3100", "用于重建调用链的 Loki HTTP API 根地址"),
                     field("tenant", "租户 ID（可选）", "text", false,
                             "", "多租户 Loki 的 X-Scope-OrgID，单租户留空"),
                     field("bearerToken", "访问令牌（可选）", "password", false,
@@ -48,7 +48,7 @@ public final class ConnectorConfigSchemas {
                             "env=\"prod\"", "附加标签匹配条件；未填时默认按 job=\"cascade-fault-lab\" 查询"));
             case "docker-state", "docker-deploy" -> List.of(
                     field("sshTarget", "SSH 目标", "text", true,
-                            "root@118.31.111.236", "只读 SSH 目标，需已配置免密登录"));
+                            "lab@192.168.133.130", "只读 SSH 目标，需已配置免密登录"));
             default -> List.of();
         };
     }

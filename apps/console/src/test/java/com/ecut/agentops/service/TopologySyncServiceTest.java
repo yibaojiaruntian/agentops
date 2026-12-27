@@ -83,7 +83,7 @@ class TopologySyncServiceTest {
         List<ManagedTopologyService.NodeInput> inputs = new ArrayList<>();
         for (TopologyNode n : base.nodes()) {
             inputs.add(new ManagedTopologyService.NodeInput(n.getServiceName(), n.getDisplayName(), n.getKind(),
-                    "notify-service".equals(n.getServiceName()), true));
+                    "notify-service".equals(n.getServiceName()) || "rabbitmq".equals(n.getServiceName()), true));
         }
         inputs.add(new ManagedTopologyService.NodeInput("manual-svc", null, "business", false, true));
         List<ManagedTopologyService.EdgeInput> edgeInputs = new ArrayList<>();

@@ -58,11 +58,12 @@ class TopologyCandidateServiceTest {
         return new TopologyCandidateService.CandidateEdgeInput(from, to);
     }
 
-    /** 种子 6 服务 + 7 边的完整候选（与当前版本一致，无差异）。 */
+    /** 种子 6 业务服务 + rabbitmq 中间件 + 9 边的完整候选（与当前版本一致，无差异）。 */
     private static List<TopologyCandidateService.CandidateNodeInput> seedNodes() {
         return new ArrayList<>(List.of(
                 node("gateway-service"), node("user-service"), node("product-service"),
-                node("order-service"), node("payment-service"), node("notify-service")));
+                node("order-service"), node("payment-service"), node("notify-service"),
+                new TopologyCandidateService.CandidateNodeInput("rabbitmq", null, "middleware")));
     }
 
     private static List<TopologyCandidateService.CandidateEdgeInput> seedEdges() {
@@ -73,7 +74,9 @@ class TopologyCandidateServiceTest {
                 edge("order-service", "product-service"),
                 edge("order-service", "payment-service"),
                 edge("order-service", "notify-service"),
-                edge("payment-service", "product-service")));
+                edge("payment-service", "product-service"),
+                edge("order-service", "rabbitmq"),
+                edge("rabbitmq", "notify-service")));
     }
 
     private static TopologyCandidateService.ConfirmCommand acceptAll() {
@@ -132,6 +135,7 @@ class TopologyCandidateServiceTest {
                     node("product-service"),
                     new TopologyCandidateService.CandidateNodeInput("order-service", null, "middleware"),
                     node("payment-service"),
+                    new TopologyCandidateService.CandidateNodeInput("rabbitmq", null, "middleware"),
                     new TopologyCandidateService.CandidateNodeInput("search-service", "搜索", "business"));
             List<TopologyCandidateService.CandidateEdgeInput> edges = List.of(
                     edge("gateway-service", "order-service"),
@@ -157,7 +161,7 @@ class TopologyCandidateServiceTest {
             assertEquals(List.of("search-service->product-service"), diff.addedEdges().stream()
                     .map(TopologyCandidateService.EdgeDiff::key).toList(),
                     "gateway->order 已存在不算新增");
-            assertEquals(6, diff.retainedEdges().size(), "候选未包含的既有边只展示不删除");
+            assertEquals(8, diff.retainedEdges().size(), "候选未包含的既有边只展示不删除");
         });
     }
 
@@ -235,8 +239,8 @@ class TopologyCandidateServiceTest {
             assertEquals("搜索服务", search.displayName());
             assertTrue(after.edges().stream().anyMatch(e -> "order-service".equals(e.fromService())
                     && "search-service".equals(e.toService()) && "external".equals(e.source())));
-            assertEquals(7, after.nodes().size(), "既有节点均保留");
-            assertEquals(8, after.edges().size());
+            assertEquals(8, after.nodes().size(), "既有节点均保留");
+            assertEquals(10, after.edges().size());
 
             // 终态不可重复确认或丢弃
             assertThrows(IllegalArgumentException.class, () -> candidateService.confirm(view.id(), acceptAll()));
@@ -267,7 +271,7 @@ class TopologyCandidateServiceTest {
             assertTrue(after.nodes().stream().anyMatch(n -> "search-service".equals(n.serviceName())));
             assertFalse(after.nodes().stream().anyMatch(n -> "report-service".equals(n.serviceName())),
                     "被排除的节点不进入新版本");
-            assertEquals(7, after.edges().size(), "关闭新增边开关，边不增加");
+            assertEquals(9, after.edges().size(), "关闭新增边开关，边不增加");
         });
     }
 

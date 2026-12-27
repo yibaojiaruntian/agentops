@@ -143,6 +143,25 @@ class AgentToolAndInternalControllerTest {
     }
 
     @Test
+    void getServiceStateCarriesHostBlock() throws Exception {
+        Mockito.when(connectorService.query(Mockito.eq(Query.CAP_SERVICE_STATE), Mockito.any(), Mockito.anyLong()))
+                .thenReturn(Query.QueryResult.empty("docker-state", false)
+                        .withHost(new Query.HostState(0.47, 0.31, 0.22, 2, 42.1,
+                                3623L, 1488L, 2048L, 0L, false, null, null)));
+
+        mvc.perform(post("/api/agent/tools/get_service_state")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"service\":\"host\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tool").value("get_service_state"))
+                .andExpect(jsonPath("$.data.host.load1").value(0.47))
+                .andExpect(jsonPath("$.data.host.cpuCores").value(2))
+                .andExpect(jsonPath("$.data.host.cpuPercent").value(42.1))
+                .andExpect(jsonPath("$.data.host.swapUsedMb").value(0))
+                .andExpect(jsonPath("$.data.host.notObtained").value(false));
+    }
+
+    @Test
     void getDeployHistoryMapsToCapabilityAndReturnsDeployments() throws Exception {
         Mockito.when(connectorService.query(Mockito.eq(Query.CAP_DEPLOY_HISTORY), Mockito.any(), Mockito.anyLong()))
                 .thenReturn(Query.QueryResult.ofDeployments("deploy-history", java.util.List.of(), true));

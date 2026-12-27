@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 纯函数调用链重建：去重、过滤 actuator、聚合、根服务与排序。 */
@@ -91,6 +92,63 @@ class LokiTraceRebuilderTest {
 
         List<Query.TraceEntry> none = LokiTraceRebuilder.rebuild(lines, null, "no-such-service");
         assertTrue(none.isEmpty());
+    }
+
+    @Test
+    void buildsPerSpanDetailsWithSelfTimeOffsetsAndErrorType() {
+        List<String> lines = List.of(
+                line("t1", "s1", "", "gateway-service", "POST /api/order",
+                        "2026-12-20T12:00:00.000+08:00", 200, ""),
+                line("t1", "s2", "s1", "order-service", "POST /order",
+                        "2026-12-20T12:00:00.050+08:00", 80, "DataAccessException"),
+                line("t1", "s3", "s2", "product-service", "POST /product/stock/deduct",
+                        "2026-12-20T12:00:00.060+08:00", 50, ""),
+                line("t1", "s4", "s2", "payment-service", "POST /payment/pay",
+                        "2026-12-20T12:00:00.070+08:00", 20, ""));
+
+        List<Query.TraceEntry> out = LokiTraceRebuilder.rebuild(lines, null, null);
+
+        Query.TraceEntry e = out.get(0);
+        assertEquals(4, e.spans().size());
+        Query.TraceSpan gateway = findSpan(e, "s1");
+        Query.TraceSpan order = findSpan(e, "s2");
+        Query.TraceSpan product = findSpan(e, "s3");
+        Query.TraceSpan payment = findSpan(e, "s4");
+        assertEquals(120L, gateway.selfTimeMs(), "gateway 自耗时 = 200 - 80");
+        assertEquals(10L, order.selfTimeMs(), "order 自耗时 = 80 - 50 - 20");
+        assertEquals(50L, product.selfTimeMs(), "叶子 span 自耗时 = 自身耗时");
+        assertEquals(20L, payment.selfTimeMs());
+        assertEquals("DataAccessException", order.errorType());
+        assertEquals(0L, gateway.startOffsetMs());
+        assertEquals(50L, order.startOffsetMs());
+        assertEquals(60L, product.startOffsetMs());
+        assertEquals("s1", order.parentSpanId());
+        assertEquals(4, e.spanCount());
+    }
+
+    @Test
+    void nullChildDurationMakesParentSelfTimeUnavailable() {
+        List<String> lines = List.of(
+                line("t1", "s1", "", "gateway-service", "POST /api/order",
+                        "2026-12-20T12:00:00+08:00", 200, ""),
+                line("t1", "s2", "s1", "order-service", "POST /order",
+                        "2026-12-20T12:00:00.050+08:00", 80, ""),
+                line("t1", "s3", "s2", "product-service", "POST /product/stock/deduct",
+                        "2026-12-20T12:00:00.060+08:00", null, ""));
+
+        Query.TraceEntry e = LokiTraceRebuilder.rebuild(lines, null, null).get(0);
+
+        assertEquals(3, e.spans().size(), "耗时缺失的 span 仍保留在明细里");
+        assertEquals(120L, findSpan(e, "s1").selfTimeMs(), "s1 自耗时 = 200 - 80（子 span 耗时存在，可计算）");
+        Query.TraceSpan order = findSpan(e, "s2");
+        assertNull(order.selfTimeMs(), "子 span 耗时缺失 -> 父 span 自耗时不可计算");
+        Query.TraceSpan product = findSpan(e, "s3");
+        assertNull(product.durationMs());
+        assertNull(product.selfTimeMs());
+    }
+
+    private static Query.TraceSpan findSpan(Query.TraceEntry entry, String spanId) {
+        return entry.spans().stream().filter(s -> spanId.equals(s.spanId())).findFirst().orElseThrow();
     }
 
     @Test

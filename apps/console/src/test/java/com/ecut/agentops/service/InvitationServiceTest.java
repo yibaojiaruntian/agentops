@@ -162,7 +162,7 @@ class InvitationServiceTest {
             var view = managedTopologyService.currentView();
             assertNotNull(view);
             assertEquals(1, view.versionNo());
-            assertEquals(6, view.nodes().size());
+            assertEquals(7, view.nodes().size());
         } finally {
             AuthContext.clear();
         }

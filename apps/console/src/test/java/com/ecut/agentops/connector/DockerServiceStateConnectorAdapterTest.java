@@ -234,4 +234,181 @@ class DockerServiceStateConnectorAdapterTest {
         adapter.execute(Query.QueryRequest.of("gateway-service", null), ctx("root@org-b"));
         assertEquals("root@org-b", target.get());
     }
+
+    private static final String RABBIT_INSPECT = """
+            [{"State":{"Status":"running","OOMKilled":false},"RestartCount":0,"HostConfig":{"Memory":0}}]
+            """;
+    private static final String RABBIT_STATUS = """
+            Status of node rabbit@b047f4f21e32 ...
+            Runtime
+            RabbitMQ version: 3.12.14
+            Node name: rabbit@b047f4f21e32
+            """;
+    private static final String RABBIT_QUEUES = """
+            Timeout: 60.0 seconds ...
+            Listing queues for vhost / ...
+            name\tmessages_ready\tmessages_unacknowledged\tconsumers
+            order.notify\t3\t1\t1
+            """;
+
+    @Test
+    void rabbitmqStateReadsApplicationAndQueuesReadOnly() {
+        List<String> commands = new java.util.ArrayList<>();
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> {
+                    commands.add(c);
+                    if (c.startsWith("docker inspect")) return RABBIT_INSPECT;
+                    if (c.contains("rabbitmqctl status")) return RABBIT_STATUS;
+                    if (c.contains("list_queues")) return RABBIT_QUEUES;
+                    throw new IllegalStateException("unexpected command: " + c);
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("rabbitmq", null), ctx("root@test"));
+
+        assertNotNull(r.middleware());
+        assertTrue(r.serviceStates().isEmpty());
+        Query.MiddlewareState mw = r.middleware();
+        assertEquals("rabbitmq", mw.service());
+        assertEquals("running", mw.status());
+        assertEquals(Boolean.TRUE, mw.appRunning());
+        assertEquals("3.12.14", mw.version());
+        assertFalse(mw.notObtained());
+        assertEquals(1, mw.queues().size());
+        assertEquals("order.notify", mw.queues().get(0).name());
+        assertEquals(3L, mw.queues().get(0).ready());
+        assertEquals(1L, mw.queues().get(0).unacknowledged());
+        assertEquals(1, mw.queues().get(0).consumers());
+        assertEquals(3, commands.size());
+        assertTrue(commands.stream().allMatch(c -> c.contains("rabbitmq")));
+    }
+
+    @Test
+    void rabbitmqStoppedAppMarksQueuesNotObtained() {
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> {
+                    if (c.startsWith("docker inspect")) return RABBIT_INSPECT;
+                    if (c.contains("rabbitmqctl status")) {
+                        throw new IllegalStateException("Error: RabbitMQ application is not running");
+                    }
+                    throw new IllegalStateException("should not list queues while app stopped");
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("rabbitmq", null), ctx("root@test"));
+
+        Query.MiddlewareState mw = r.middleware();
+        assertNotNull(mw);
+        assertEquals("running", mw.status(), "stop_app 只停应用，容器仍是 running");
+        assertEquals(Boolean.FALSE, mw.appRunning());
+        assertTrue(mw.queues().isEmpty());
+        assertTrue(mw.notObtained());
+        assertEquals("app_stopped", mw.reason());
+        assertNotNull(mw.error());
+    }
+
+    @Test
+    void rabbitmqSshFailureMarksNotObtainedInsteadOfFakeZeros() {
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> {
+                    throw new IllegalStateException("SSH timed out");
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("rabbitmq", null), ctx("root@test"));
+
+        Query.MiddlewareState mw = r.middleware();
+        assertNotNull(mw);
+        assertNull(mw.appRunning());
+        assertTrue(mw.queues().isEmpty());
+        assertTrue(mw.notObtained());
+        assertEquals("ssh_failed", mw.reason());
+        assertTrue(mw.error().contains("SSH timed out"));
+        assertFalse(r.mock());
+    }
+
+    @Test
+    void rabbitmqQueueParserSkipsHeadersAndPromptLines() {
+        List<Query.QueueState> queues = DockerServiceStateConnectorAdapter.parseRabbitmqQueues(
+                RABBIT_QUEUES + "warning: something\n");
+        assertEquals(1, queues.size());
+        assertEquals("order.notify", queues.get(0).name());
+    }
+
+    private static final String HOST_SNAPSHOT = """
+             0.47 0.31 0.22 2/456 7890
+            cpu  12345 678 9012 543210 321 0 45 0 0 0
+            cpu  12350 678 9015 543220 322 0 45 0 0 0
+            MemTotal:        3709444 kB
+            MemAvailable:    1523456 kB
+            SwapTotal:       2097148 kB
+            SwapFree:        2097148 kB
+            2
+            """;
+
+    @Test
+    void hostSnapshotComputesLoadCpuPercentAndMemorySwap() {
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> {
+                    assertTrue(c.contains("/proc/loadavg"), c);
+                    assertTrue(c.contains("/proc/stat"), c);
+                    assertTrue(c.contains("/proc/meminfo"), c);
+                    assertTrue(c.contains("nproc"), c);
+                    return HOST_SNAPSHOT;
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("host", null), ctx("root@test"));
+
+        assertNotNull(r.host());
+        Query.HostState h = r.host();
+        assertFalse(h.notObtained());
+        assertNull(h.reason());
+        assertEquals(0.47, h.load1(), 0.001);
+        assertEquals(0.31, h.load5(), 0.001);
+        assertEquals(0.22, h.load15(), 0.001);
+        assertEquals(2, h.cpuCores());
+        assertEquals(42.11, h.cpuPercent(), 0.01);
+        assertEquals(3623L, h.memTotalMb());
+        assertEquals(1488L, h.memAvailableMb());
+        assertEquals(2048L, h.swapTotalMb());
+        assertEquals(0L, h.swapUsedMb());
+        assertFalse(r.notObtained());
+        assertTrue(r.serviceStates().isEmpty());
+    }
+
+    @Test
+    void hostSshFailureMarksNotObtainedInsteadOfFakeZeros() {
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> {
+                    throw new IllegalStateException("SSH timed out");
+                }, prometheus(1.0, 0.1), resolver("http://127.0.0.1:19090"));
+
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("host", null), ctx("root@test"));
+
+        assertNotNull(r.host());
+        Query.HostState h = r.host();
+        assertTrue(h.notObtained());
+        assertEquals("ssh_failed", h.reason());
+        assertTrue(h.error().contains("SSH timed out"));
+        assertNull(h.load1());
+        assertNull(h.cpuPercent());
+        assertTrue(r.notObtained());
+        assertEquals("host_state_failed", r.notObtainedReason());
+        assertFalse(r.mock());
+        assertNull(r.error());
+    }
+
+    @Test
+    void hostIncompleteOutputMarksParseFailed() {
+        DockerServiceStateConnectorAdapter adapter = new DockerServiceStateConnectorAdapter(
+                (t, c) -> "0.10 0.05 0.01 1/100 999\n", prometheus(1.0, 0.1),
+                resolver("http://127.0.0.1:19090"));
+
+        Query.QueryResult r = adapter.execute(Query.QueryRequest.of("host", null), ctx("root@test"));
+
+        Query.HostState h = r.host();
+        assertNotNull(h);
+        assertTrue(h.notObtained());
+        assertEquals("parse_failed", h.reason());
+        assertEquals(0.10, h.load1(), 0.001, "已解析出的字段如实保留");
+        assertNull(h.cpuPercent());
+        assertTrue(r.notObtained());
+    }
 }

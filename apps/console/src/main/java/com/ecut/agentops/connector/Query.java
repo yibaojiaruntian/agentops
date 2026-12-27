@@ -154,8 +154,22 @@ public final class Query {
     public record LogHit(String service, String file, long lineNumber, String timestamp, String message) {
     }
 
-    /** 调用链条目。 */
-    public record TraceEntry(String traceId, String service, int spanCount, long durationMs, boolean hasError) {
+    /** 调用链中的单个 span（逐 span 明细，用于自耗时与错误类型对照）。 */
+    public record TraceSpan(String spanId, String parentSpanId, String service, String spanName,
+                            Long durationMs, Long selfTimeMs, String errorType, Long startOffsetMs) {
+    }
+
+    /** 调用链条目（保留既有 5 字段，新增逐 span 明细）。 */
+    public record TraceEntry(String traceId, String service, int spanCount, long durationMs, boolean hasError,
+                             List<TraceSpan> spans) {
+        public TraceEntry {
+            spans = spans == null ? List.of() : List.copyOf(spans);
+        }
+
+        /** 兼容既有 5 参构造：逐 span 明细缺省为空。 */
+        public TraceEntry(String traceId, String service, int spanCount, long durationMs, boolean hasError) {
+            this(traceId, service, spanCount, durationMs, hasError, List.of());
+        }
     }
 
     /**
@@ -201,11 +215,24 @@ public final class Query {
     public record Deployment(String service, String version, String changedAt, String summary) {
     }
 
-    /** 活动告警条目（告警源查询能力的载荷）。 */
+    /**
+     * 活动告警条目（告警源查询能力的载荷）。
+     * 结构化语义字段（rule/metric/value/threshold/scale/endsAt）来自告警原始载荷的解析，
+     * 解析失败时可为 null，不影响既有 8 个字段。
+     */
     public record AlertItem(String fingerprint, String alertName, String service, String severity,
-                            String status, String startsAt, String summary, Map<String, String> labels) {
+                            String status, String startsAt, String summary, Map<String, String> labels,
+                            String rule, String metric, Double value, Double threshold, Double scale,
+                            String endsAt) {
         public AlertItem {
             labels = labelsOf(labels);
+        }
+
+        /** 兼容既有 8 参构造：结构化字段缺省。 */
+        public AlertItem(String fingerprint, String alertName, String service, String severity,
+                         String status, String startsAt, String summary, Map<String, String> labels) {
+            this(fingerprint, alertName, service, severity, status, startsAt, summary, labels,
+                    null, null, null, null, null, null);
         }
     }
 
@@ -308,6 +335,32 @@ public final class Query {
         }
     }
 
+    /** RabbitMQ 队列快照（rabbitmqctl list_queues 的一行）。 */
+    public record QueueState(String name, long ready, long unacknowledged, int consumers) {
+    }
+
+    /**
+     * 中间件只读状态（当前为 RabbitMQ）：容器状态、应用是否运行、版本与队列快照。
+     * 应用停止 / SSH 失败 / 队列查询失败时 notObtained=true 并给 reason
+     * （app_stopped / ssh_failed / list_queues_failed），不以 0 或空列表冒充正常。
+     */
+    public record MiddlewareState(String service, String status, Boolean appRunning, String version,
+                                  List<QueueState> queues, boolean notObtained, String reason, String error) {
+        public MiddlewareState {
+            queues = queues == null ? List.of() : List.copyOf(queues);
+        }
+    }
+
+    /**
+     * 宿主只读状态（无 node_exporter，经 SSH 读取 /proc/loadavg、/proc/stat 差分、/proc/meminfo、nproc）。
+     * SSH 或解析失败时 notObtained=true 并给 reason（ssh_failed / parse_failed），不伪造 0。
+     */
+    public record HostState(Double load1, Double load5, Double load15, Integer cpuCores,
+                            Double cpuPercent, Long memTotalMb, Long memAvailableMb,
+                            Long swapTotalMb, Long swapUsedMb,
+                            boolean notObtained, String reason, String error) {
+    }
+
     /** 查询结果。 */
     public record QueryResult(
             String source,
@@ -324,15 +377,39 @@ public final class Query {
             TopologyPayload topology,
             Provenance provenance,
             boolean notObtained,
-            String notObtainedReason
+            String notObtainedReason,
+            MiddlewareState middleware,
+            HostState host
     ) {
+        /** 兼容既有 16 参构造：宿主状态缺省为 null。 */
+        public QueryResult(String source, boolean mock, List<Series> series, List<LogHit> logs,
+                           List<TraceEntry> traces, List<ServiceState> serviceStates,
+                           List<Deployment> deployments, long matchCount, boolean truncated, String error,
+                           List<AlertItem> alerts, TopologyPayload topology, Provenance provenance,
+                           boolean notObtained, String notObtainedReason, MiddlewareState middleware) {
+            this(source, mock, series, logs, traces, serviceStates, deployments, matchCount,
+                    truncated, error, alerts, topology, provenance, notObtained, notObtainedReason,
+                    middleware, null);
+        }
+
+        /** 兼容既有 15 参构造：中间件状态缺省为 null。 */
+        public QueryResult(String source, boolean mock, List<Series> series, List<LogHit> logs,
+                           List<TraceEntry> traces, List<ServiceState> serviceStates,
+                           List<Deployment> deployments, long matchCount, boolean truncated, String error,
+                           List<AlertItem> alerts, TopologyPayload topology, Provenance provenance,
+                           boolean notObtained, String notObtainedReason) {
+            this(source, mock, series, logs, traces, serviceStates, deployments, matchCount,
+                    truncated, error, alerts, topology, provenance, notObtained, notObtainedReason,
+                    null, null);
+        }
+
         /** 兼容既有 13 参构造：未获取标注缺省为 false。 */
         public QueryResult(String source, boolean mock, List<Series> series, List<LogHit> logs,
                            List<TraceEntry> traces, List<ServiceState> serviceStates,
                            List<Deployment> deployments, long matchCount, boolean truncated, String error,
                            List<AlertItem> alerts, TopologyPayload topology, Provenance provenance) {
             this(source, mock, series, logs, traces, serviceStates, deployments, matchCount,
-                    truncated, error, alerts, topology, provenance, false, null);
+                    truncated, error, alerts, topology, provenance, false, null, null, null);
         }
 
         /** 兼容既有 10 参构造：新增载荷取空值、溯源为 null。 */
@@ -347,16 +424,32 @@ public final class Query {
             alerts = alerts == null ? List.of() : List.copyOf(alerts);
         }
 
-        /** 附加溯源信息；保持其余字段不变（含未获取标注）。 */
+        /** 附加溯源信息；保持其余字段不变（含未获取标注、中间件与宿主状态）。 */
         public QueryResult withProvenance(Provenance value) {
             return new QueryResult(source, mock, series, logs, traces, serviceStates, deployments,
-                    matchCount, truncated, error, alerts, topology, value, notObtained, notObtainedReason);
+                    matchCount, truncated, error, alerts, topology, value, notObtained, notObtainedReason,
+                    middleware, host);
         }
 
         /** 附加未获取标注；保持其余字段不变。 */
         public QueryResult withNotObtained(boolean value, String reason) {
             return new QueryResult(source, mock, series, logs, traces, serviceStates, deployments,
-                    matchCount, truncated, error, alerts, topology, provenance, value, reason);
+                    matchCount, truncated, error, alerts, topology, provenance, value, reason,
+                    middleware, host);
+        }
+
+        /** 附加中间件状态；保持其余字段不变。 */
+        public QueryResult withMiddleware(MiddlewareState value) {
+            return new QueryResult(source, mock, series, logs, traces, serviceStates, deployments,
+                    matchCount, truncated, error, alerts, topology, provenance, notObtained,
+                    notObtainedReason, value, host);
+        }
+
+        /** 附加宿主状态；保持其余字段不变。 */
+        public QueryResult withHost(HostState value) {
+            return new QueryResult(source, mock, series, logs, traces, serviceStates, deployments,
+                    matchCount, truncated, error, alerts, topology, provenance, notObtained,
+                    notObtainedReason, middleware, value);
         }
 
         public static QueryResult empty(String source, boolean mock) {

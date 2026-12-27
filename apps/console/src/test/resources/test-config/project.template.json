@@ -3,6 +3,9 @@
     "prometheus": {
       "baseUrl": "http://127.0.0.1:1"
     },
+    "loki": {
+      "baseUrl": "http://127.0.0.1:1"
+    },
     "logs": {
       "rootDir": "src/test/resources/no-logs",
       "sshTarget": "root@invalid",

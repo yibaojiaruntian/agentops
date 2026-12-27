@@ -62,7 +62,7 @@ class ConnectorConfigSchemasTest {
         assertEquals("text", baseUrl.type());
         assertTrue(baseUrl.required());
         assertFalse(baseUrl.secret());
-        assertTrue(baseUrl.placeholder().contains("13100"));
+        assertTrue(baseUrl.placeholder().contains("192.168.133.130:3100"));
 
         assertFalse(pick(schema, "tenant").secret());
         ConnectorConfigField token = pick(schema, "bearerToken");

@@ -68,6 +68,12 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
     public String describeQuery(Query.QueryRequest request, ConnectorContext context) {
         try {
             String service = DockerInspectSupport.requireService(request.service());
+            if ("rabbitmq".equalsIgnoreCase(service)) {
+                return "docker inspect " + service + " + rabbitmqctl status/list_queues（只读）";
+            }
+            if ("host".equalsIgnoreCase(service)) {
+                return "宿主快照（只读）：/proc/loadavg + /proc/stat 1s 差分 + /proc/meminfo + nproc";
+            }
             return "docker inspect " + service + " + Prometheus 窗口指标"
                     + "（up/rate(process_container_cpu_usage_seconds[1m])/process_container_cpu_quota_cores"
                     + "/process_container_cpu_periods/process_container_cpu_throttled_periods"
@@ -85,6 +91,14 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
             String target = sshTarget(context);
             if (target == null) {
                 return Query.QueryResult.failure(TYPE, false, "未配置 SSH 目标");
+            }
+            // RabbitMQ 是中间件而非业务容器：只读查容器状态与 rabbitmqctl 应用/队列状态
+            if ("rabbitmq".equalsIgnoreCase(service)) {
+                return queryRabbitmq(target, service);
+            }
+            // 宿主状态（无 node_exporter）：只读 /proc 快照，与其他服务共用 get_service_state
+            if ("host".equalsIgnoreCase(service)) {
+                return queryHost(target);
             }
             String output = ssh.execute(target, "docker inspect " + service);
             JsonNode c = DockerInspectSupport.firstContainer(output, service);
@@ -312,6 +326,293 @@ public class DockerServiceStateConnectorAdapter implements ConnectorAdapter {
         } catch (Exception e) {
             return Query.QueryResult.failure(TYPE, false, "服务状态查询失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 宿主只读状态：一次 SSH 读取 /proc/loadavg、两次 /proc/stat（间隔 1s 差分算整机 CPU%）、
+     * /proc/meminfo 的 MemTotal/MemAvailable/SwapTotal/SwapFree 与 nproc。
+     * SSH 失败 mark ssh_failed；输出缺失或解析不出关键字段标 parse_failed，均 notObtained，不伪造 0。
+     */
+    private Query.QueryResult queryHost(String target) {
+        try {
+            String out = ssh.execute(target,
+                    "cat /proc/loadavg; head -1 /proc/stat; sleep 1; head -1 /proc/stat; "
+                            + "grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo; nproc");
+            Query.HostState host = parseHostState(out);
+            Query.QueryResult result = Query.QueryResult.empty(TYPE, false).withHost(host);
+            return host.notObtained()
+                    ? result.withNotObtained(true, "host_state_failed") : result;
+        } catch (Exception e) {
+            Query.HostState host = new Query.HostState(null, null, null, null, null, null, null,
+                    null, null, true, "ssh_failed", firstLine(e.getMessage()));
+            return Query.QueryResult.empty(TYPE, false).withHost(host)
+                    .withNotObtained(true, "host_state_failed");
+        }
+    }
+
+    /**
+     * 解析宿主快照输出（loadavg / 两行 cpu / meminfo 四项 / nproc）。
+     * 顺序无关：按行特征识别，遇到无关行忽略；关键字段缺失时 notObtained=true（parse_failed），
+     * 已解析的字段如实保留。
+     */
+    static Query.HostState parseHostState(String out) {
+        Double load1 = null;
+        Double load5 = null;
+        Double load15 = null;
+        Double cpuPercent = null;
+        Integer cpuCores = null;
+        Long memTotalKb = null;
+        Long memAvailableKb = null;
+        Long swapTotalKb = null;
+        Long swapFreeKb = null;
+        long[] stat1 = null;
+        long[] stat2 = null;
+
+        if (out != null) {
+            for (String rawLine : out.split("\\R")) {
+                String line = rawLine.strip();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                if (line.startsWith("cpu ")) {
+                    long[] vals = parseCpuLine(line);
+                    if (vals != null) {
+                        if (stat1 == null) {
+                            stat1 = vals;
+                        } else if (stat2 == null) {
+                            stat2 = vals;
+                        }
+                    }
+                    continue;
+                }
+                if (line.startsWith("MemTotal:")) {
+                    memTotalKb = parseKb(line);
+                } else if (line.startsWith("MemAvailable:")) {
+                    memAvailableKb = parseKb(line);
+                } else if (line.startsWith("SwapTotal:")) {
+                    swapTotalKb = parseKb(line);
+                } else if (line.startsWith("SwapFree:")) {
+                    swapFreeKb = parseKb(line);
+                } else if (line.matches("\\d{1,4}")) {
+                    if (cpuCores == null) {
+                        cpuCores = Integer.parseInt(line);
+                    }
+                } else if (load1 == null) {
+                    String[] parts = line.split("\\s+");
+                    if (parts.length >= 3) {
+                        try {
+                            load1 = Double.parseDouble(parts[0]);
+                            load5 = Double.parseDouble(parts[1]);
+                            load15 = Double.parseDouble(parts[2]);
+                        } catch (NumberFormatException ignored) {
+                            load1 = null;
+                            load5 = null;
+                            load15 = null;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (stat1 != null && stat2 != null) {
+            long t1 = sumOf(stat1);
+            long t2 = sumOf(stat2);
+            long idle1 = idleOf(stat1);
+            long idle2 = idleOf(stat2);
+            if (t2 > t1 && idle2 >= idle1) {
+                double busy = 1.0 - ((double) (idle2 - idle1) / (double) (t2 - t1));
+                double pct = Math.max(0.0, Math.min(100.0, busy * 100.0));
+                cpuPercent = round2(pct);
+            }
+        }
+
+        Long memTotalMb = toMb(memTotalKb);
+        Long memAvailableMb = toMb(memAvailableKb);
+        Long swapTotalMb = toMb(swapTotalKb);
+        Long swapUsedMb = swapTotalKb != null && swapFreeKb != null
+                ? toMb(Math.max(0L, swapTotalKb - swapFreeKb)) : null;
+
+        boolean missing = load1 == null || cpuPercent == null || cpuCores == null
+                || memTotalMb == null || swapTotalMb == null || swapUsedMb == null;
+        return new Query.HostState(
+                load1 == null ? null : round2(load1),
+                load5 == null ? null : round2(load5),
+                load15 == null ? null : round2(load15),
+                cpuCores, cpuPercent, memTotalMb, memAvailableMb, swapTotalMb, swapUsedMb,
+                missing, missing ? "parse_failed" : null,
+                missing ? "宿主快照输出不完整: " + (out == null ? "" : firstLine(out)) : null);
+    }
+
+    private static long[] parseCpuLine(String line) {
+        String[] parts = line.split("\\s+");
+        if (parts.length < 5) {
+            return null;
+        }
+        long[] vals = new long[parts.length - 1];
+        for (int i = 1; i < parts.length; i++) {
+            try {
+                vals[i - 1] = Long.parseLong(parts[i]);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return vals;
+    }
+
+    private static long sumOf(long[] vals) {
+        long sum = 0;
+        for (long v : vals) {
+            sum += v;
+        }
+        return sum;
+    }
+
+    /** /proc/stat 的 idle = 第 4 列 idle + 第 5 列 iowait。 */
+    private static long idleOf(long[] vals) {
+        long idle = vals.length > 3 ? vals[3] : 0;
+        long iowait = vals.length > 4 ? vals[4] : 0;
+        return idle + iowait;
+    }
+
+    private static Long parseKb(String line) {
+        String[] parts = line.replace(":", " ").trim().split("\\s+");
+        if (parts.length < 2) {
+            return null;
+        }
+        try {
+            return Long.parseLong(parts[1]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static Long toMb(Long kb) {
+        return kb == null ? null : Math.round(kb / 1024.0);
+    }
+
+    /**
+     * RabbitMQ 只读状态：docker inspect 取容器状态，SSH docker exec 执行
+     * rabbitmqctl status 与 list_queues（3.12 实测可用，无需 -u）。
+     * stop_app 下应用未运行、list_queues 不可用：appRunning=false 且 notObtained=true（app_stopped），
+     * 不伪造队列数值；SSH/解析失败同样标注 notObtained 与原因。
+     */
+    private Query.QueryResult queryRabbitmq(String target, String service) {
+        List<String> notes = new ArrayList<>();
+        String status = "unknown";
+        try {
+            String output = ssh.execute(target, "docker inspect " + service);
+            JsonNode c = DockerInspectSupport.firstContainer(output, service);
+            status = c.path("State").path("Status").asText("unknown");
+        } catch (Exception e) {
+            notes.add("docker inspect 未获取: " + firstLine(e.getMessage()));
+        }
+
+        Boolean appRunning = null;
+        String version = null;
+        String reason = null;
+        boolean notObtained = false;
+        List<Query.QueueState> queues = List.of();
+
+        try {
+            String out = ssh.execute(target, "docker exec " + service + " rabbitmqctl status");
+            if (out != null && out.contains("Status of node") && !out.contains("Error:")) {
+                appRunning = true;
+                version = parseRabbitmqVersion(out);
+            } else {
+                appRunning = false;
+                notObtained = true;
+                reason = "app_stopped";
+                notes.add("rabbitmq 应用未运行: " + firstLine(out));
+            }
+        } catch (Exception e) {
+            String message = e.getMessage() == null ? "" : e.getMessage();
+            notObtained = true;
+            if (isRabbitmqAppStopped(message)) {
+                appRunning = false;
+                reason = "app_stopped";
+                notes.add("rabbitmq 应用未运行: " + firstLine(message));
+            } else {
+                reason = "ssh_failed";
+                notes.add("rabbitmqctl status 未获取: " + firstLine(message));
+            }
+        }
+
+        if (Boolean.TRUE.equals(appRunning)) {
+            try {
+                String out = ssh.execute(target,
+                        "docker exec " + service + " rabbitmqctl list_queues "
+                                + "name messages_ready messages_unacknowledged consumers");
+                queues = parseRabbitmqQueues(out);
+            } catch (Exception e) {
+                notObtained = true;
+                reason = "list_queues_failed";
+                notes.add("rabbitmq 队列快照未获取: " + firstLine(e.getMessage()));
+            }
+        }
+
+        Query.MiddlewareState middleware = new Query.MiddlewareState(
+                service, status, appRunning, version, queues, notObtained, reason,
+                notes.isEmpty() ? null : String.join("；", notes));
+        return new Query.QueryResult(TYPE, false, List.of(), List.of(), List.of(), List.of(),
+                List.of(), 0, false, null).withMiddleware(middleware);
+    }
+
+    private static boolean isRabbitmqAppStopped(String message) {
+        String m = message == null ? "" : message.toLowerCase();
+        return m.contains("not running") || m.contains("nodedown")
+                || m.contains("unable to connect to node") || m.contains("application is not running");
+    }
+
+    private static String parseRabbitmqVersion(String out) {
+        if (out == null) {
+            return null;
+        }
+        for (String line : out.split("\\R")) {
+            String t = line.strip();
+            if (t.startsWith("RabbitMQ version:")) {
+                String v = t.substring("RabbitMQ version:".length()).strip();
+                return v.isEmpty() ? null : v;
+            }
+        }
+        return null;
+    }
+
+    /** 解析 rabbitmqctl list_queues 输出：跳过提示与表头行，只收三列均为数字的数据行。 */
+    static List<Query.QueueState> parseRabbitmqQueues(String out) {
+        List<Query.QueueState> queues = new ArrayList<>();
+        if (out == null) {
+            return queues;
+        }
+        for (String line : out.split("\\R")) {
+            String t = line.strip();
+            if (t.isEmpty() || t.startsWith("Timeout:") || t.startsWith("Listing queues")
+                    || t.startsWith("name\t") || t.startsWith("name ")) {
+                continue;
+            }
+            String[] parts = t.split("\\s+");
+            if (parts.length < 4) {
+                continue;
+            }
+            try {
+                queues.add(new Query.QueueState(parts[0], Long.parseLong(parts[1]),
+                        Long.parseLong(parts[2]), Integer.parseInt(parts[3])));
+            } catch (NumberFormatException ignored) {
+                // 非数据行（提示/警告）跳过，不伪造队列
+            }
+        }
+        return queues;
+    }
+
+    private static String firstLine(String value) {
+        if (value == null) {
+            return "";
+        }
+        for (String line : value.split("\\R")) {
+            if (!line.isBlank()) {
+                return line.strip();
+            }
+        }
+        return "";
     }
 
     /** 查询某容器内存指标的窗口峰值（字节）；缺失/失败返回 null 并记录未获取原因。 */

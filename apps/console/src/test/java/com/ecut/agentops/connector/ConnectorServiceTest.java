@@ -82,7 +82,7 @@ class ConnectorServiceTest {
         BuiltinConnectors.Definition trace = builtinConnectors.findByAdapterType("log-trace");
         assertNotNull(trace);
         String cfg = connectorService.initialConfig(trace);
-        assertTrue(cfg.contains("\"baseUrl\":\"http://127.0.0.1:13100\""), cfg);
+        assertTrue(cfg.contains("\"baseUrl\":\"http://127.0.0.1:1\""), cfg);
         String merged = connectorService.mergeMissingConfig(
                 "{\"baseUrl\":\"http://custom:9999\",\"tenant\":\"t1\"}", cfg);
         assertTrue(merged.contains("http://custom:9999"), merged);
@@ -187,7 +187,7 @@ class ConnectorServiceTest {
                 .filter(c -> "调用链重建".equals(c.getName()))
                 .findFirst().orElseThrow();
         ConnectorService.ConnectorView after = connectorService.connect(target.getId());
-        // 测试环境未运行本地 Loki，真实适配器探测失败后应回写 disconnected 并带错误原因
+        // 测试模板把 loki 指向不可达地址，真实适配器探测失败后应回写 disconnected 并带错误原因
         assertEquals(Connector.STATUS_DISCONNECTED, after.getStatus());
         assertNotNull(after.getProbeError());
     }

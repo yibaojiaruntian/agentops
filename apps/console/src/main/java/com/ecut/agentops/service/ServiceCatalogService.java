@@ -86,6 +86,10 @@ public class ServiceCatalogService {
             if (!node.active()) {
                 continue;
             }
+            // 目录只列业务服务：中间件节点（如 rabbitmq）不接标签映射与 Prometheus 抓取
+            if ("middleware".equalsIgnoreCase(node.kind())) {
+                continue;
+            }
             List<LabelMappingView> mappings = byService.getOrDefault(node.serviceName(), List.of());
             entries.add(new ServiceCatalogEntry(node.serviceName(), node.displayName(), node.kind(),
                     node.source(), node.locked(), node.firstSeenAt(), node.lastSeenAt(), mappings));

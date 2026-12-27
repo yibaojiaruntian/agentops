@@ -103,27 +103,35 @@ public class ManagedTopologyService {
         return ensureSeed(AuthContext.orgId());
     }
 
-    /** 为指定组织确保种子版本存在（无版本时写入实验床 6 个业务服务与已知依赖边，版本 1）。 */
+    /**
+     * 为指定组织确保种子版本存在：
+     * 无版本时写入实验床 6 个业务服务 + rabbitmq 中间件与已知依赖边（共 7 节点 9 边）；
+     * 最新版本仍是旧种子（缺 rabbitmq 节点）时自动补写新种子版本（版本号递增）。
+     */
     @Transactional
     public TopologySnapshot ensureSeed(Long orgId) {
         TopologyVersion latest = versionMapper.selectLatest(orgId);
         if (latest != null) {
-            return load(latest);
+            TopologySnapshot snapshot = load(latest);
+            boolean legacySeed = SOURCE_SEED.equals(latest.getSource())
+                    && snapshot.nodes().stream().noneMatch(n -> "rabbitmq".equals(n.getServiceName()));
+            return legacySeed ? writeSeed(orgId) : snapshot;
         }
+        return writeSeed(orgId);
+    }
+
+    private TopologySnapshot writeSeed(Long orgId) {
         LocalDateTime now = LocalDateTime.now();
         List<TopologyNode> nodes = new ArrayList<>();
         for (String service : List.of("gateway-service", "user-service", "product-service",
                 "order-service", "payment-service", "notify-service")) {
-            TopologyNode n = new TopologyNode();
-            n.setServiceName(service);
-            n.setKind("business");
-            n.setSource(SOURCE_SEED);
-            n.setLocked(false);
-            n.setActive(true);
-            n.setFirstSeenAt(now);
-            n.setLastSeenAt(now);
-            nodes.add(n);
+            nodes.add(seedNode(service, "business", now));
         }
+        // RabbitMQ 是异步链路中间件：order-service 发布 order.created，notify-service 消费。
+        // 锁定：容器发现会过滤中间件（mysql/redis/rabbitmq），不锁会被部署同步误标为下线。
+        TopologyNode rabbitmq = seedNode("rabbitmq", "middleware", now);
+        rabbitmq.setLocked(true);
+        nodes.add(rabbitmq);
         List<TopologyEdge> edges = new ArrayList<>();
         for (String[] pair : List.of(
                 new String[]{"gateway-service", "user-service"},
@@ -132,7 +140,9 @@ public class ManagedTopologyService {
                 new String[]{"order-service", "product-service"},
                 new String[]{"order-service", "payment-service"},
                 new String[]{"order-service", "notify-service"},
-                new String[]{"payment-service", "product-service"})) {
+                new String[]{"payment-service", "product-service"},
+                new String[]{"order-service", "rabbitmq"},
+                new String[]{"rabbitmq", "notify-service"})) {
             TopologyEdge e = new TopologyEdge();
             e.setFromService(pair[0]);
             e.setToService(pair[1]);
@@ -140,7 +150,20 @@ public class ManagedTopologyService {
             e.setLocked(false);
             edges.add(e);
         }
-        return writeVersion(orgId, SOURCE_SEED, "初始实验床拓扑", now, nodes, edges);
+        return writeVersion(orgId, SOURCE_SEED, "初始实验床拓扑（含 RabbitMQ 中间件与发布/消费依赖）",
+                now, nodes, edges);
+    }
+
+    private static TopologyNode seedNode(String service, String kind, LocalDateTime now) {
+        TopologyNode n = new TopologyNode();
+        n.setServiceName(service);
+        n.setKind(kind);
+        n.setSource(SOURCE_SEED);
+        n.setLocked(false);
+        n.setActive(true);
+        n.setFirstSeenAt(now);
+        n.setLastSeenAt(now);
+        return n;
     }
 
     /** 当前组织最新拓扑（无版本时自动初始化种子）。 */

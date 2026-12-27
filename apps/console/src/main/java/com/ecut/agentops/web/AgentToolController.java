@@ -117,6 +117,12 @@ public class AgentToolController {
         if (result.notObtainedReason() != null) {
             m.put("notObtainedReason", result.notObtainedReason());
         }
+        if (result.middleware() != null) {
+            m.put("middleware", result.middleware());
+        }
+        if (result.host() != null) {
+            m.put("host", result.host());
+        }
         if (result.error() != null) {
             m.put("error", result.error());
         }

@@ -1,8 +1,10 @@
 package com.ecut.agentops.service;
 
+import com.ecut.agentops.mapper.TopologyNodeMapper;
 import com.ecut.agentops.mapper.TopologyVersionMapper;
 import com.ecut.agentops.model.Incident;
 import com.ecut.agentops.model.TopologyNode;
+import com.ecut.agentops.model.TopologyVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,23 +31,82 @@ class ManagedTopologyServiceTest {
     private ManagedTopologyService service;
     @Autowired
     private TopologyVersionMapper versionMapper;
+    @Autowired
+    private TopologyNodeMapper nodeMapper;
 
     @Test
-    void ensureSeedCreatesVersionOneWithSixServicesAndKnownEdges() {
+    void ensureSeedCreatesVersionOneWithRabbitmqAndKnownEdges() {
         ManagedTopologyService.TopologySnapshot snapshot = service.ensureSeed();
 
         assertEquals(1, snapshot.version().getVersionNo());
         assertEquals("seed", snapshot.version().getSource());
-        assertEquals(6, snapshot.nodes().size());
-        assertEquals(7, snapshot.edges().size());
+        assertEquals(7, snapshot.nodes().size());
+        assertEquals(9, snapshot.edges().size());
         assertTrue(snapshot.nodes().stream().allMatch(TopologyNode::isActive));
         assertTrue(snapshot.nodes().stream().anyMatch(n -> "gateway-service".equals(n.getServiceName())));
+        assertTrue(snapshot.nodes().stream().anyMatch(n -> "rabbitmq".equals(n.getServiceName())
+                && "middleware".equals(n.getKind())));
         assertTrue(snapshot.edges().stream().anyMatch(e ->
                 "order-service".equals(e.getFromService()) && "payment-service".equals(e.getToService())));
+        assertTrue(snapshot.edges().stream().anyMatch(e ->
+                "order-service".equals(e.getFromService()) && "rabbitmq".equals(e.getToService())));
+        assertTrue(snapshot.edges().stream().anyMatch(e ->
+                "rabbitmq".equals(e.getFromService()) && "notify-service".equals(e.getToService())));
 
         ManagedTopologyService.TopologySnapshot again = service.ensureSeed();
         assertEquals(1, again.version().getVersionNo());
         assertEquals(1L, versionMapper.count(1L));
+    }
+
+    @Test
+    void upgradesLegacySeedWithoutRabbitmqToNewSeedVersion() {
+        LocalDateTime now = LocalDateTime.now();
+        TopologyVersion legacy = new TopologyVersion();
+        legacy.setOrgId(1L);
+        legacy.setVersionNo(1);
+        legacy.setEffectiveFrom(now);
+        legacy.setSource("seed");
+        legacy.setNote("初始实验床拓扑");
+        legacy.setCreatedAt(now);
+        versionMapper.insert(legacy);
+        TopologyNode gateway = new TopologyNode();
+        gateway.setVersionId(legacy.getId());
+        gateway.setServiceName("gateway-service");
+        gateway.setKind("business");
+        gateway.setSource("seed");
+        gateway.setLocked(false);
+        gateway.setActive(true);
+        nodeMapper.insert(gateway);
+
+        ManagedTopologyService.TopologySnapshot upgraded = service.ensureSeed();
+
+        assertEquals(2, upgraded.version().getVersionNo());
+        assertEquals("seed", upgraded.version().getSource());
+        assertEquals(7, upgraded.nodes().size());
+        assertEquals(9, upgraded.edges().size());
+        assertTrue(upgraded.nodes().stream().anyMatch(n -> "rabbitmq".equals(n.getServiceName())
+                && "middleware".equals(n.getKind())));
+        assertTrue(upgraded.edges().stream().anyMatch(e ->
+                "order-service".equals(e.getFromService()) && "rabbitmq".equals(e.getToService())));
+        assertTrue(upgraded.edges().stream().anyMatch(e ->
+                "rabbitmq".equals(e.getFromService()) && "notify-service".equals(e.getToService())));
+
+        ManagedTopologyService.TopologySnapshot again = service.ensureSeed();
+        assertEquals(2, again.version().getVersionNo(), "已升级后不再重复写种子版本");
+    }
+
+    @Test
+    void doesNotReplaceManualTopologyWithSeedUpgrade() {
+        service.ensureSeed();
+        service.saveManual(new ManagedTopologyService.SaveCommand(
+                List.of(new ManagedTopologyService.NodeInput("gateway-service", null, "business", false, true)),
+                List.of(), "人工精简拓扑", LocalDateTime.now()));
+
+        ManagedTopologyService.TopologySnapshot after = service.ensureSeed();
+
+        assertEquals(2, after.version().getVersionNo());
+        assertEquals("manual", after.version().getSource());
+        assertEquals(1, after.nodes().size());
     }
 
     @Test
@@ -79,8 +140,8 @@ class ManagedTopologyServiceTest {
 
         ManagedTopologyService.VersionView v1 = service.listVersions().stream()
                 .filter(v -> v.versionNo() == 1).findFirst().orElseThrow();
-        assertEquals(6, v1.nodes().size());
-        assertEquals(7, v1.edges().size());
+        assertEquals(7, v1.nodes().size());
+        assertEquals(9, v1.edges().size());
     }
 
     @Test
@@ -156,8 +217,8 @@ class ManagedTopologyServiceTest {
         assertEquals(3, rolled.version().getVersionNo());
         assertEquals("rollback", rolled.version().getSource());
         assertTrue(rolled.version().getNote().contains("回滚到版本 v1"));
-        assertEquals(6, rolled.nodes().size());
-        assertEquals(7, rolled.edges().size());
+        assertEquals(7, rolled.nodes().size());
+        assertEquals(9, rolled.edges().size());
         assertEquals(3, service.listVersions().size());
         assertEquals(3, service.currentView().versionNo());
     }

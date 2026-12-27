@@ -142,10 +142,12 @@ npm run dev
 }
 ```
 
-- Prometheus 有两条可达路径，**都经 SSH 隧道只读服务器 TSDB，服务器侧零改动**：
-  - `http://127.0.0.1:19090` —— SSH 端口转发直连服务器 Prometheus（`ssh -N -L 127.0.0.1:19090:127.0.0.1:9090 root@<服务器IP>`）。本机 `user.project.json` 当前覆盖为这条，不依赖任何本机 Docker 组件。
-  - `http://127.0.0.1:19093` —— 本地控制面 Prometheus（`ops-monitoring/`）经 `remote_read` 读同一份 TSDB，需要 Docker Desktop 在跑。
-- 日志默认由 `loki` 从控制面本地 Loki 按服务标签、关键字与时间窗检索（服务器 Fluent Bit 只读采集经 SSH 反向隧道推送，详见下文 Loki 章节）；`ssh-log` 保留为显式回退源，在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
+- **实验床已迁到本地 VMware 虚拟机**（`lab@192.168.133.130`，6 vCPU / 4GB），Prometheus、Alertmanager 与 Loki 都跑在这台虚拟机上，宿主不再需要 Docker Desktop：
+  - `http://192.168.133.130:9090` —— 虚拟机上的数据面 Prometheus（采集 6 个业务服务指标），`user.project.json` 当前覆盖为这条；
+  - `http://192.168.133.130:19093` —— 虚拟机上的控制面 Prometheus，经 `remote_read` 只读同一份 TSDB 并评估告警规则；
+  - `http://192.168.133.130:3100` —— 虚拟机上的 Loki（日志后端），详见下文 Loki 章节。
+- 数据库里已存在的连接器实例地址不会被配置覆盖，改地址要用迁移脚本 `infra/db/migrate-vm-lab-endpoints.sql`。
+- 日志默认由 `loki` 从虚拟机上的 Loki 按服务标签、关键字与时间窗检索（Fluent Bit 与 Loki 同机直推，无需反向隧道，详见下文 Loki 章节）；`ssh-log` 保留为显式回退源，在诊断请求时**按需只读 SSH** 检索服务器 `/opt/cascade-fault-lab/logs/<service>/`（无关键字时 `tail -n 2000 app.log`，有关键字时 `grep -F -- '*.log' | tail -n 3000`，再由 Java 侧按时间窗过滤、保留最新 `limit` 条）；本地 `logfile` 读 `cascade-fault-lab/logs`，用于离线回放与评测。
 - 配置中的密钥字段（password/secret/token/apiKey 等）读取时返回 `***` 掩码；保存时若仍为 `***` 则保留库中原值。
 - 输入契约相关配置键（`config/project.template.json`，`user.project.json` 可覆盖）：`agent.timeWindow.{preMarginSeconds=60, postMarginSeconds=60, maxWindowSeconds=600}`（事故时间窗前后余量与最大窗口，超出时 `windowClamped=true`、`clampReason=max_window`）；`retention.{metricsHours=168, logsHours=168}`（查询时间窗结束时间早于保留期起点时返回 `notObtained=true`、`notObtainedReason=retention_exceeded`，`alerts.query` 不套用数据源保留期）；`trace.maxLines=20000`（`log-trace` 从 Loki 分页读取的最大行数，触顶标 `truncated=true` 与 `partial=true`）；`capture.sshTarget` 作为 Docker SSH 目标回退链末端。
 
