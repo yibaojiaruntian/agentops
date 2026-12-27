@@ -90,6 +90,10 @@ TH_DB_P95_MS = 200.0        # R4：数据库查询 p95 峰值 (ms)
 TH_DB_RATIO = 3.0           # R4：慢查询服务要比其他服务至少高 3 倍
 TH_NET_SELF_RATIO = 0.70    # R6：自耗时占该服务 span 总耗时的比例下限
 TH_NET_SELF_MS = 100.0      # R6：自耗时的绝对值下限 (ms)
+# R2 容器 CPU 口径（D2 场景卡预注册阈值）：样本有 process_container_cpu_* 时优先使用
+TH_CPU_SATURATION_PCT = 80.0   # 容器用量速率峰值 / 窗口最小配额 的饱和率下限 (%)
+TH_CPU_THROTTLE_PCT = 50.0     # CFS 节流周期占比下限 (%)
+TH_CPU_PEER_RATIO = 2.0        # 容器用量峰值相对同窗其他服务中位数的倍数下限
 
 # 客户端连接失败类错误：出网链路问题的直接指纹
 # （服务端自己抛的异常是 500/业务异常，不在这个集合里）
@@ -278,6 +282,9 @@ def extract_features(exp_dir: str) -> dict:
         "traces": trace_agg,
         "docker": docker,
         "cpu": cpu,
+        "container_cpu": {r["service"]: r for r in metrics.get("container_cpu", [])},
+        "mq_publish_failures": {r["service"]: r.get("growth", 0.0)
+                                for r in metrics.get("mq_publish_failures", [])},
         "mem_growth": mem_growth,
         "jvm_heap": jvm_heap,
         "db": db,
@@ -340,10 +347,14 @@ def decide(f: dict) -> dict:
     consume_total = sum(f["mq_consume"].values())
     if publish_total > 0 and consume_total == 0:
         fault_type = "mq"
-        if f.get("publish_err_spans", 0) > 0:
-            # 消息发不出去 -> 中间件不可用
+        mq_fail_growth = sum(max(0.0, float(v or 0.0))
+                             for v in (f.get("mq_publish_failures") or {}).values())
+        if f.get("publish_err_spans", 0) > 0 or mq_fail_growth > 0:
+            # 消息发不出去 -> 中间件不可用（发布 span 报错，或 mq_publish_failures_total 在窗口内增长）
             root = "rabbitmq"
-            why = "发布 span 报错 %d 次 -> 判定中间件 RabbitMQ 不可用" % f["publish_err_spans"]
+            why = ("发布 span 报错 %d 次 / mq_publish_failures_total 增长 %.2f"
+                   " -> 判定中间件 RabbitMQ 不可用"
+                   % (f.get("publish_err_spans", 0), mq_fail_growth))
         else:
             # 发得出但没人消费 -> 消费侧被冻结/阻塞
             root = "notify-service"
@@ -374,27 +385,67 @@ def decide(f: dict) -> dict:
         confidence, verdict = "strong", "confirmed"
 
     # ---- R2 cpu ---------------------------------------------------------
-    # 判据：某个服务的进程级 CPU 明显高于其他服务（相对倍数），
-    # 或直接打满（峰值 >= 0.9）。只用绝对阈值会漏掉"限核 70% 但 JVM 只跑到 0.25"的样本。
+    # 两套口径：
+    # 1) 容器级（优先，新采集批次有 process_container_cpu_*）：
+    #    饱和率（用量速率峰值 / 最小配额）>= 80% + CFS 节流占比 >= 50% + 相对同窗其他服务中位数 >= 2.0。
+    #    有容器指标但不满足则不命中，不拿 process_cpu_usage 硬凑（2 核争抢下 JVM 口径会骗人）。
+    # 2) 回退：样本完全无容器指标（旧批次）才沿用进程级口径（avg >= 0.10 且 >= 中位 2.5 倍），并标注回退。
     if fault_type == "unknown":
-        avgs = {svc: r["avg"] for svc, r in f["cpu"].items()}
-        cpu_candidates = []
-        for svc, r in f["cpu"].items():
-            others = sorted(v for s2, v in avgs.items() if s2 != svc)
-            med = statistics.median(others) if others else 0.0
-            if r["avg"] >= TH_CPU_AVG and med > 0 and r["avg"] >= med * TH_CPU_RATIO:
-                cpu_candidates.append((svc, r, med))
-        if cpu_candidates:
-            cpu_candidates.sort(key=lambda t: -t[1]["avg"])
-            svc, r, med = cpu_candidates[0]
-            root = svc
-            fault_type = "cpu"
-            rules_fired.append("R2_cpu")
-            reasoning.append(
-                "%s 进程级 CPU avg=%.2f（其余服务中位数 %.2f，倍数阈值 %.1f，均值下限 %.2f）-> 判为 cpu"
-                % (root, r["avg"], med, TH_CPU_RATIO, TH_CPU_AVG)
-            )
-            confidence, verdict = "strong", "confirmed"
+        cc = f.get("container_cpu") or {}
+        if cc:
+            peaks = {svc: r.get("usage_peak_cores") for svc, r in cc.items()
+                     if r.get("usage_peak_cores") is not None}
+            cpu_candidates = []
+            for svc, r in cc.items():
+                sat = r.get("saturation_peak_percent")
+                thr = r.get("throttled_ratio_percent")
+                peak = r.get("usage_peak_cores")
+                if sat is None or peak is None or sat < TH_CPU_SATURATION_PCT:
+                    continue
+                if thr is not None and thr < TH_CPU_THROTTLE_PCT:
+                    continue
+                others = [v for s2, v in peaks.items() if s2 != svc]
+                med = statistics.median(others) if others else 0.0
+                ratio = (peak / med) if med > 0 else (float("inf") if peak > 0 else 0.0)
+                if med > 0 and ratio < TH_CPU_PEER_RATIO:
+                    continue
+                cpu_candidates.append((svc, r, sat, thr, ratio))
+            if cpu_candidates:
+                cpu_candidates.sort(key=lambda t: -t[2])
+                svc, r, sat, thr, ratio = cpu_candidates[0]
+                root = svc
+                fault_type = "cpu"
+                rules_fired.append("R2_cpu")
+                throttle_note = ("CFS 节流 %.1f%%" % thr if thr is not None
+                                 else "CFS 节流指标未获取（未参与判定）")
+                reasoning.append(
+                    "%s 容器 CPU 饱和率 %.1f%%（用量峰值 %.3f 核 / 配额 %s 核，阈值 %.0f%%），%s（阈值 %.0f%%），"
+                    "相对同窗其他服务中位 %.2f 倍（阈值 %.1f）-> 判为 cpu"
+                    % (root, sat, r["usage_peak_cores"], r.get("quota_cores"),
+                       TH_CPU_SATURATION_PCT, throttle_note, TH_CPU_THROTTLE_PCT,
+                       ratio, TH_CPU_PEER_RATIO)
+                )
+                confidence, verdict = "strong", "confirmed"
+        else:
+            avgs = {svc: r["avg"] for svc, r in f["cpu"].items()}
+            cpu_candidates = []
+            for svc, r in f["cpu"].items():
+                others = sorted(v for s2, v in avgs.items() if s2 != svc)
+                med = statistics.median(others) if others else 0.0
+                if r["avg"] >= TH_CPU_AVG and med > 0 and r["avg"] >= med * TH_CPU_RATIO:
+                    cpu_candidates.append((svc, r, med))
+            if cpu_candidates:
+                cpu_candidates.sort(key=lambda t: -t[1]["avg"])
+                svc, r, med = cpu_candidates[0]
+                root = svc
+                fault_type = "cpu"
+                rules_fired.append("R2_cpu")
+                reasoning.append(
+                    "%s 进程级 CPU avg=%.2f（其余服务中位数 %.2f，倍数阈值 %.1f，均值下限 %.2f）"
+                    "-> 判为 cpu（回退 process_cpu_usage：样本无容器 CPU 指标）"
+                    % (root, r["avg"], med, TH_CPU_RATIO, TH_CPU_AVG)
+                )
+                confidence, verdict = "strong", "confirmed"
 
     # ---- R3 memory ------------------------------------------------------
     if fault_type == "unknown":
@@ -567,6 +618,14 @@ def diagnose(exp_dir: str) -> dict:
                 s: {"max": round(r["max"], 4), "avg": round(r["avg"], 4)}
                 for s, r in f["cpu"].items()
             },
+            "container_cpu": {
+                s: {"usage_peak_cores": r.get("usage_peak_cores"),
+                    "quota_cores": r.get("quota_cores"),
+                    "saturation_peak_percent": r.get("saturation_peak_percent"),
+                    "throttled_ratio_percent": r.get("throttled_ratio_percent")}
+                for s, r in (f.get("container_cpu") or {}).items()
+            },
+            "mq_publish_failures_growth": f.get("mq_publish_failures") or {},
             "container_mem_growth_mb": {
                 c: round(v["growth"], 1) for c, v in f["mem_growth"].items()
             },

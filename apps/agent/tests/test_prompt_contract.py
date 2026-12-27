@@ -39,6 +39,25 @@ def test_system_prompt_uses_container_cpu_as_primary_signal():
     assert '不得作为' in SYSTEM_PROMPT
 
 
+def test_system_prompt_covers_propagation_and_empty_vs_not_obtained():
+    # 传播链方向（原因→症状）与“查询为空≠未获取”必须写进系统提示词
+    assert 'propagation_path' in SYSTEM_PROMPT
+    assert '原因→症状' in SYSTEM_PROMPT
+    assert '查不到' in SYSTEM_PROMPT or '查询为空' in SYSTEM_PROMPT
+    assert 'get_service_state(service="rabbitmq")' in SYSTEM_PROMPT
+    assert 'appRunning' in SYSTEM_PROMPT
+    assert 'not_obtained' in SYSTEM_PROMPT
+
+
+def test_system_prompt_covers_host_state_and_trace_spans():
+    assert 'get_service_state(service="host")' in SYSTEM_PROMPT
+    assert 'load1' in SYSTEM_PROMPT and 'swapUsedMb' in SYSTEM_PROMPT
+    assert '宿主' in SYSTEM_PROMPT
+    assert 'selfTimeMs' in SYSTEM_PROMPT
+    assert 'byService' in SYSTEM_PROMPT
+    assert '自耗时' in SYSTEM_PROMPT
+
+
 def test_user_message_says_output_json_when_ready():
     msgs = build_messages({'title': 't', 'service_name': 's'}, [])
     user = msgs[1]['content']

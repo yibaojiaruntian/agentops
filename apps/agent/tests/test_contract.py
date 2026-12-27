@@ -122,3 +122,46 @@ def test_raw_fault_type_none_when_missing():
     parsed, errors = validate_and_normalize(minimal)
     assert errors == []
     assert parsed['raw_fault_type'] is None
+
+
+def test_propagation_path_normalized_and_defaults_empty():
+    good = _good()
+    good['propagation_path'] = [
+        {'from': 'rabbitmq', 'to': 'order-service', 'extra': 'x'},
+        {'from': 'order-service', 'to': 'gateway-service'},
+    ]
+    parsed, errors = validate_and_normalize(good)
+    assert errors == []
+    assert parsed['propagation_path'] == [
+        {'from': 'rabbitmq', 'to': 'order-service'},
+        {'from': 'order-service', 'to': 'gateway-service'},
+    ]
+    minimal = {'verdict': 'likely', 'confidence': 'strong', 'explanation': 'x'}
+    parsed_min, errors_min = validate_and_normalize(minimal)
+    assert errors_min == []
+    assert parsed_min['propagation_path'] == []
+
+
+def test_propagation_path_rejects_self_loop_and_malformed_hops():
+    bad = _good()
+    bad['propagation_path'] = [{'from': 'product-service', 'to': 'product-service'}]
+    parsed, errors = validate_and_normalize(bad)
+    assert any('propagation_path' in e for e in errors)
+    assert parsed['verdict'] == 'abstain'
+
+    bad = _good()
+    bad['propagation_path'] = 'rabbitmq->order-service'
+    parsed, errors = validate_and_normalize(bad)
+    assert any('propagation_path' in e for e in errors)
+
+    bad = _good()
+    bad['propagation_path'] = [{'from': 'rabbitmq'}]
+    parsed, errors = validate_and_normalize(bad)
+    assert any('propagation_path' in e for e in errors)
+
+
+def test_abstain_includes_empty_propagation_path():
+    parsed, errors = validate_and_normalize(
+        {'verdict': 'abstain', 'confidence': 'weak', 'explanation': 'no evidence'})
+    assert errors == []
+    assert parsed['propagation_path'] == []

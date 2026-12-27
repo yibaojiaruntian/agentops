@@ -96,6 +96,89 @@ def _is_actuator(labels) -> bool:
     return labels.get("uri", "").startswith("/actuator")
 
 
+def _counter_rate_peak(seq):
+    """Counter 序列 (ts, value) -> 相邻差分/Δt 的最大速率；负增量视为计数器重置跳过。"""
+    pts = sorted(seq)
+    peak = None
+    for (t1, v1), (t2, v2) in zip(pts, pts[1:]):
+        dt = t2 - t1
+        if dt <= 0 or v2 < v1:
+            continue
+        rate = (v2 - v1) / dt
+        if peak is None or rate > peak:
+            peak = rate
+    return peak
+
+
+def _counter_growth(seq):
+    pts = sorted(seq)
+    if len(pts) < 2:
+        return 0.0
+    return max(0.0, pts[-1][1] - pts[0][1])
+
+
+def _container_cpu_summary(rows):
+    """容器级 CPU（cgroup 指标）：用量速率峰值 cores、窗口最小配额、饱和率% 与 CFS 节流占比%。
+    旧样本没有 process_container_cpu_* 指标时返回空列表，不补 0。"""
+    usage = defaultdict(list)
+    quota = defaultdict(list)
+    periods = defaultdict(list)
+    throttled = defaultdict(list)
+    for r in rows:
+        svc = r["labels"].get("service", "")
+        if not svc:
+            continue
+        name = r["name"]
+        if name == "process_container_cpu_usage_seconds":
+            usage[svc].append((r["ts"], r["value"]))
+        elif name == "process_container_cpu_quota_cores":
+            quota[svc].append((r["ts"], r["value"]))
+        elif name == "process_container_cpu_periods":
+            periods[svc].append((r["ts"], r["value"]))
+        elif name == "process_container_cpu_throttled_periods":
+            throttled[svc].append((r["ts"], r["value"]))
+    out = []
+    for svc in sorted(set(usage) | set(quota) | set(periods) | set(throttled)):
+        peak_cores = _counter_rate_peak(usage.get(svc, []))
+        quota_vals = [v for _, v in sorted(quota.get(svc, [])) if v > 0]
+        quota_cores = min(quota_vals) if quota_vals else None
+        sat = (peak_cores / quota_cores * 100.0) if (peak_cores is not None and quota_cores) else None
+        thr_ratio = None
+        if periods.get(svc) and throttled.get(svc):
+            p_delta = _counter_growth(periods[svc])
+            t_delta = _counter_growth(throttled[svc])
+            if p_delta > 0:
+                thr_ratio = t_delta / p_delta * 100.0
+        if peak_cores is None and quota_cores is None and thr_ratio is None:
+            continue
+        out.append({
+            "service": svc,
+            "usage_peak_cores": round(peak_cores, 4) if peak_cores is not None else None,
+            "quota_cores": round(quota_cores, 4) if quota_cores is not None else None,
+            "saturation_peak_percent": round(sat, 2) if sat is not None else None,
+            "throttled_ratio_percent": round(thr_ratio, 2) if thr_ratio is not None else None,
+            "usage_samples": len(usage.get(svc, [])),
+        })
+    out.sort(key=lambda r: -(r.get("usage_peak_cores") or 0.0))
+    return out
+
+
+def _mq_publish_failures(rows):
+    """mq_publish_failures_total（Counter）按服务求窗口增长；无该指标返回空列表。"""
+    series = defaultdict(list)
+    for r in rows:
+        if r["name"] != "mq_publish_failures_total":
+            continue
+        svc = r["labels"].get("service", "")
+        if svc:
+            key = (svc, tuple(sorted((k, v) for k, v in r["labels"].items() if k != "service")))
+            series[key].append((r["ts"], r["value"]))
+    growth = defaultdict(float)
+    for (svc, _key), seq in series.items():
+        growth[svc] += _counter_growth(seq)
+    return [{"service": svc, "growth": round(g, 4)} for svc, g in sorted(growth.items())]
+
+
 def aggregate_metrics(rows):
     """把 metrics.csv 聚合成几组业务视角的摘要。"""
     # -- 进程级 CPU（JVM 上报，0~1）--------------------------------------------
@@ -262,8 +345,14 @@ def aggregate_metrics(rows):
             lb = r["labels"]
             http_label_sets.add((lb.get("status"), lb.get("outcome"), lb.get("error"), lb.get("exception")))
 
+    # 容器级 CPU（cgroup）与 MQ 发布失败计数：新采集批次才有，旧样本为空
+    container_cpu_rows = _container_cpu_summary(rows)
+    mq_failures = _mq_publish_failures(rows)
+
     return {
         "process_cpu": cpu_rows,
+        "container_cpu": container_cpu_rows,
+        "mq_publish_failures": mq_failures,
         "http": http_rows,
         "db": db_rows,
         "hikari": hikari_rows,
@@ -521,6 +610,52 @@ def parse_docker_stats(path: str):
 
 
 # ---------------------------------------------------------------------------
+# 3b. host_stats.csv（宿主只读快照，可选增强文件，缺文件不算错误）
+# ---------------------------------------------------------------------------
+
+def _to_float(value):
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_host_stats(path: str):
+    """解析宿主快照 CSV：timestamp,load1,load5,load15,cpu_percent,cpu_cores,
+    mem_total_mb,mem_available_mb,swap_total_mb,swap_used_mb。
+
+    文件不存在或为空返回空列表；缺关键列或非法数值的行跳过，不补 0。
+    """
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            rows = []
+            for row in reader:
+                if not row or not row.get("timestamp"):
+                    continue
+                ts = _to_float(row.get("timestamp"))
+                if ts is None:
+                    continue
+                cores = _to_float(row.get("cpu_cores"))
+                rows.append({
+                    "timestamp": int(ts),
+                    "load1": _to_float(row.get("load1")),
+                    "load5": _to_float(row.get("load5")),
+                    "load15": _to_float(row.get("load15")),
+                    "cpu_percent": _to_float(row.get("cpu_percent")),
+                    "cpu_cores": int(cores) if cores is not None else None,
+                    "mem_total_mb": _to_float(row.get("mem_total_mb")),
+                    "mem_available_mb": _to_float(row.get("mem_available_mb")),
+                    "swap_total_mb": _to_float(row.get("swap_total_mb")),
+                    "swap_used_mb": _to_float(row.get("swap_used_mb")),
+                })
+            rows.sort(key=lambda r: r["timestamp"])
+            return rows
+    except (OSError, ValueError):
+        return []
+
+
+# ---------------------------------------------------------------------------
 # 4. experiment.log（含脱敏）
 # ---------------------------------------------------------------------------
 
@@ -533,6 +668,10 @@ _LOG_DROP_PATTERNS = [
     r"恢复故障", r"恢复校验", r"已解除", r"回填恢复时间",
     r"cpu_inject", r"recover\.sh", r"watchdog",
     r"NanoCpus",
+    # 运维动作与其输出块（2026-12-26 阶段 A 泄漏修复）：
+    # "执行: docker exec rabbitmq rabbitmqctl status" 及其输出块会把根因中间件名
+    # 直接带进观测上下文，必须整块丢弃。
+    r"docker exec", r"rabbitmqctl",
     # 实验目录名本身就是 exp_<日期>_<时间>_<链路>_<故障类型>_<目标服务>，
     # 日志里"实验目录: ..."/"归档产物到 ..."这两行会直接把答案带进上下文，必须整行丢掉。
     r"exp_\d{8}_\d{6}",
@@ -549,6 +688,10 @@ _LOG_DROP_KEYWORDS = [
 # 这几行没有信息量（可由 traces.json 自行生成），丢弃以省 token。
 _LOG_DROP_SECTIONS = ["最长的 10 条调用链"]
 
+# 运维动作行：带时间戳前缀的 "执行: <命令>"，其后跟着若干无时间戳前缀的命令输出。
+_OPS_ACTION_RE = re.compile(r"^\[\d{2}:\d{2}:\d{2}\]\s*执行:")
+_TIMESTAMP_PREFIX_RE = re.compile(r"^\[\d{2}:\d{2}:\d{2}\]")
+
 
 def redact_experiment_log(text: str):
     """脱敏 experiment.log：去掉注入/恢复信息，只保留中性内容。
@@ -557,9 +700,20 @@ def redact_experiment_log(text: str):
     """
     kept, dropped = [], 0
     in_top_chain = False
+    in_ops_block = False
     for line in text.splitlines():
         s = line.rstrip()
         if not s:
+            continue
+        # 运维动作块：动作行本身 + 其后所有无时间戳前缀的输出行整块丢弃。
+        if _TIMESTAMP_PREFIX_RE.match(s):
+            in_ops_block = False
+        if _OPS_ACTION_RE.match(s):
+            in_ops_block = True
+            dropped += 1
+            continue
+        if in_ops_block:
+            dropped += 1
             continue
         # "最长的 10 条调用链" 整段去掉（我们自己会从 traces 重新生成）
         if any(k in s for k in _LOG_DROP_SECTIONS):

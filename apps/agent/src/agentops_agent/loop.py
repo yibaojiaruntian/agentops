@@ -65,6 +65,7 @@ def _abstain_report(reason: str, ledger: Ledger) -> dict[str, Any]:
         "evidence": salvaged["evidence"],
         "ruled_out": salvaged["ruled_out"],
         "not_obtained": salvaged["not_obtained"],
+        "propagation_path": [],
         "explanation": reason,
         "next_steps": [],
         "contract_errors": [],

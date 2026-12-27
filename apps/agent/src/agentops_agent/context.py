@@ -20,6 +20,10 @@ LEAK_WORDS = (
     "intensity=",
     "fault=",
     "target=",
+    # 运维动作泄漏（2026-12-26 阶段 A 发现）：动作行与中间件运维命令会把根因服务名带进上下文
+    "docker exec",
+    "rabbitmqctl",
+    "执行:",
 )
 
 INJECTION_LINE_MARKERS = ("注入故障", "注入 ", "intensity=", "fault=", "target=", "cpu_inject")
@@ -34,6 +38,12 @@ DEFAULT_MAX_WINDOW_SECONDS = 600
 SYSTEM_PROMPT = (
     "你是一个智能运维诊断助手。你只能通过调用提供的工具获取观测数据，然后基于观测给出根因判断。"
     "不要猜测未观测到的事实；无法确定的项写入 not_obtained。\n"
+    "区分「查询为空」与「未获取」：查询成功但没有匹配记录"
+    "（如 matchCount=0、seriesCount=0）是正常空结果，"
+    "只说明该数据源里没有对应数据；"
+    "数据源缺失、查询失败或被标为 notObtained（含中间件队列快照 notObtained）"
+    "才写入 not_obtained 并说明原因。"
+    "不得把未获取当作正常或排除依据，也不得把正常空结果写成 not_obtained。\n"
     "诊断流程（SOP）：\n"
     "1. 先看事故与告警，确认告警服务、指标、阈值与异常症状（延迟/错误/资源）。\n"
     "2. 检查异常服务及其拓扑邻居的服务状态与部署历史，排除资源瓶颈与近期变更。\n"
@@ -50,7 +60,18 @@ SYSTEM_PROMPT = (
     "（containerMemoryPeakMb / containerShmemPeakMb / containerMemoryLimitMb），"
     "不得仅因 JVM 堆或 GC 正常就排除 memory；"
     "上述字段缺失或为 null 时必须写入 not_obtained，不得当作资源正常的排除依据。\n"
+    "排查 MQ / 异步链路时，调用 get_service_state(service=\"rabbitmq\") "
+    "查看 RabbitMQ 中间件只读状态"
+    "（appRunning、version、队列 messages_ready / unacknowledged / consumers）；"
+    "应用停止时队列快照会标 notObtained（reason=app_stopped），不能当作队列为空或正常。"
+    "根因可以是中间件 rabbitmq，不要只局限在业务服务。\n"
+    "判断 CPU 争抢或宿主负载时，调用 get_service_state(service=\"host\") 查看宿主只读快照"
+    "（load1/load5/load15、cpuPercent 整机 CPU%、cpuCores、memAvailableMb、swapUsedMb）；"
+    "宿主项 notObtained 时写入 not_obtained，不得当作负载正常。\n"
     "3. 用指标、日志、调用链验证假设，并与上下游服务对照；把排除项写入 ruled_out。\n"
+    "调用链可调用 get_trace 查看逐 span 明细（durationMs/selfTimeMs/errorType/startOffsetMs）"
+    "与按服务聚合 byService（selfRatio）；用它区分根因服务自耗时高（计算耗时）"
+    "与上游服务主要是等待下游（自耗时占比低）。\n"
     "4. 证据足够或到达轮次/预算边界时立即停止取证并提交结论；证据不足就如实给 abstain，"
     "不要把猜测写成 likely。\n"
     "轮次预算：工具调用轮次有上限，必须至少预留 1 轮用于提交结论；"
@@ -60,6 +81,10 @@ SYSTEM_PROMPT = (
     "也可以不再调用工具，直接输出 JSON 结论。"
     "两种方式都必须符合输出契约。\n"
     "工作方式：先调用工具取证；一旦证据足够判断，就不要再调用任何工具，直接输出 JSON 结论。\n"
+    "传播链：propagation_path 表示故障传播方向（原因→症状），"
+    "例如 rabbitmq 停止导致 order-service 发布失败写 "
+    "{\"from\":\"rabbitmq\",\"to\":\"order-service\"}；"
+    "它与调用方向（调用方→被调用方）不同，不要写反，无法确定时留空数组。\n"
     "输出契约（MUST 是合法 JSON，且只输出 JSON、不要用代码块包裹）：\n"
     "{\n"
     "  \"verdict\": \"likely\" | \"possible\" | \"unlikely\" | \"abstain\",\n"
@@ -70,6 +95,7 @@ SYSTEM_PROMPT = (
     "  \"evidence\": [{\"source\": \"...\", \"locator\": \"...\", \"observation\": \"...\"}],\n"
     "  \"ruled_out\": [{\"item\": \"...\", \"basis\": \"...\"}],\n"
     "  \"not_obtained\": [\"...\"],\n"
+    "  \"propagation_path\": [{\"from\": \"原因服务\", \"to\": \"症状服务\"}],\n"
     "  \"explanation\": \"推理说明\",\n"
     "  \"next_steps\": [\"处置建议\"]\n"
     "}\n"

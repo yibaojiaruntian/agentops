@@ -38,6 +38,7 @@ def _abstain(explanation: str) -> dict[str, Any]:
         "evidence": [],
         "ruled_out": [],
         "not_obtained": [],
+        "propagation_path": [],
         "explanation": explanation,
         "next_steps": [],
     }
@@ -138,6 +139,30 @@ def validate_and_normalize(raw: Any) -> tuple[dict[str, Any], list[str]]:
         not_obtained = []
     out["not_obtained"] = [str(x) for x in not_obtained]
 
+    # 故障传播链（原因→症状方向），如 [{"from": "rabbitmq", "to": "order-service"}]；
+    # 缺省为空数组，允许模型在证据不足时不填。
+    propagation_path = out.get("propagation_path")
+    if propagation_path is None:
+        propagation_path = []
+    if not isinstance(propagation_path, list):
+        errors.append("propagation_path 必须是数组")
+        propagation_path = []
+    normalized_path: list[dict[str, str]] = []
+    for idx, hop in enumerate(propagation_path):
+        if not isinstance(hop, dict):
+            errors.append(f"propagation_path[{idx}] 不是对象")
+            continue
+        hop_from = str(hop.get("from") or "").strip()
+        hop_to = str(hop.get("to") or "").strip()
+        if not hop_from or not hop_to:
+            errors.append(f"propagation_path[{idx}] 缺少 from 或 to")
+            continue
+        if hop_from == hop_to:
+            errors.append(f"propagation_path[{idx}] 不能指向自身: {hop_from}")
+            continue
+        normalized_path.append({"from": hop_from, "to": hop_to})
+    out["propagation_path"] = normalized_path
+
     next_steps = out.get("next_steps")
     if next_steps is None:
         next_steps = []
@@ -154,6 +179,7 @@ def validate_and_normalize(raw: Any) -> tuple[dict[str, Any], list[str]]:
         base["raw_fault_type"] = out.get("raw_fault_type")
         base["next_steps"] = out.get("next_steps", [])
         base["not_obtained"] = out.get("not_obtained", [])
+        base["propagation_path"] = out.get("propagation_path", [])
         base["contract_errors"] = errors
         return base, errors
 

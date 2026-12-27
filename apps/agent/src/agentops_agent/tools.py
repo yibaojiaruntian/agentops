@@ -128,6 +128,11 @@ def _summarize_logs(data: dict[str, Any]) -> dict[str, Any]:
     }
     if data.get("error"):
         out["error"] = data["error"]
+    # 未获取标注必须原样保留：离线样本没有业务日志时，模型要看到"未获取及原因"，
+    # 而不是只看到空列表（2026-12-26 阶段 A 泄漏修复）。
+    for key in ("notObtained", "notObtainedReason", "reason", "note"):
+        if key in data and data.get(key) is not None:
+            out[key] = data[key]
     return out
 
 def _provenance_of(data: dict[str, Any]) -> dict[str, Any] | None:
@@ -238,6 +243,34 @@ def _summarize_service_states(data: dict[str, Any]) -> dict[str, Any]:
         "stateCount": len(states),
         "serviceStates": items,
     }
+    mw = data.get("middleware")
+    if isinstance(mw, dict):
+        out["middleware"] = {
+            "service": mw.get("service"),
+            "status": mw.get("status"),
+            "appRunning": mw.get("appRunning"),
+            "version": mw.get("version"),
+            "queues": mw.get("queues") or [],
+            "notObtained": bool(mw.get("notObtained")),
+            "reason": mw.get("reason"),
+            "error": mw.get("error"),
+        }
+    host = data.get("host")
+    if isinstance(host, dict):
+        out["host"] = {
+            "load1": host.get("load1"),
+            "load5": host.get("load5"),
+            "load15": host.get("load15"),
+            "cpuCores": host.get("cpuCores"),
+            "cpuPercent": host.get("cpuPercent"),
+            "memTotalMb": host.get("memTotalMb"),
+            "memAvailableMb": host.get("memAvailableMb"),
+            "swapTotalMb": host.get("swapTotalMb"),
+            "swapUsedMb": host.get("swapUsedMb"),
+            "notObtained": bool(host.get("notObtained")),
+            "reason": host.get("reason"),
+            "error": host.get("error"),
+        }
     if data.get("error"):
         out["error"] = data["error"]
     return out
@@ -246,22 +279,65 @@ def _summarize_service_states(data: dict[str, Any]) -> dict[str, Any]:
 def _summarize_traces(data: dict[str, Any]) -> dict[str, Any]:
     traces = data.get("traces") or []
     items = []
-    for t in traces[:10]:
+    by_service: dict[str, dict[str, Any]] = {}
+    for idx, t in enumerate(traces):
         if not isinstance(t, dict):
             continue
-        items.append({
-            "traceId": t.get("traceId"),
-            "service": t.get("service"),
-            "spanCount": t.get("spanCount"),
-            "durationMs": t.get("durationMs"),
-            "hasError": t.get("hasError"),
-        })
+        spans = [s for s in (t.get("spans") or []) if isinstance(s, dict)]
+        if idx < 10:
+            items.append({
+                "traceId": t.get("traceId"),
+                "service": t.get("service"),
+                "spanCount": t.get("spanCount"),
+                "durationMs": t.get("durationMs"),
+                "hasError": t.get("hasError"),
+                "spans": [
+                    {
+                        "spanId": s.get("spanId"),
+                        "parentSpanId": s.get("parentSpanId"),
+                        "service": s.get("service"),
+                        "spanName": s.get("spanName"),
+                        "durationMs": s.get("durationMs"),
+                        "selfTimeMs": s.get("selfTimeMs"),
+                        "errorType": s.get("errorType"),
+                        "startOffsetMs": s.get("startOffsetMs"),
+                    }
+                    for s in spans[:20]
+                ],
+            })
+        for s in spans:
+            svc = s.get("service")
+            if not svc:
+                continue
+            acc = by_service.setdefault(svc, {
+                "service": svc, "spanCount": 0,
+                "totalDurationMs": 0.0, "totalSelfTimeMs": 0.0,
+                "selfRatio": None, "errorTypes": {},
+            })
+            acc["spanCount"] += 1
+            dur = s.get("durationMs")
+            if isinstance(dur, (int, float)):
+                acc["totalDurationMs"] += dur
+            self_ms = s.get("selfTimeMs")
+            if isinstance(self_ms, (int, float)):
+                acc["totalSelfTimeMs"] += self_ms
+            et = s.get("errorType")
+            if isinstance(et, str) and et.strip():
+                acc["errorTypes"][et.strip()] = acc["errorTypes"].get(et.strip(), 0) + 1
+    for acc in by_service.values():
+        total = acc["totalDurationMs"]
+        if total > 0:
+            acc["selfRatio"] = round(acc["totalSelfTimeMs"] / total, 4)
+        acc["totalDurationMs"] = round(acc["totalDurationMs"], 1)
+        acc["totalSelfTimeMs"] = round(acc["totalSelfTimeMs"], 1)
     out: dict[str, Any] = {
         "tool": data.get("tool"),
         "source": data.get("source"),
         "mock": data.get("mock"),
         "traceCount": len(traces),
         "traces": items,
+        "byService": sorted(by_service.values(),
+                            key=lambda x: -(x.get("totalSelfTimeMs") or 0)),
     }
     if data.get("error"):
         out["error"] = data["error"]
@@ -295,7 +371,11 @@ def _summarize_deployments(data: dict[str, Any]) -> dict[str, Any]:
 @tool(
     "get_service_state",
     "查询服务状态（健康、重启次数、CPU/内存，以及事故窗口 CPU 峰值、跨服务相对基线、"
-    "容器内存与 tmpfs/shmem 峰值）。经 Java 工具网关获取；"
+    "容器内存与 tmpfs/shmem 峰值）；service=rabbitmq 时返回中间件只读状态"
+    "（容器状态、应用是否运行、版本、队列 messages_ready/unacknowledged/consumers；"
+    "应用停止时队列标 notObtained 与原因，不伪造数值）；service=host 时返回宿主只读快照"
+    "（load1/load5/load15、整机 cpuPercent、cpuCores、memTotalMb/memAvailableMb、"
+    "swapTotalMb/swapUsedMb；SSH/解析失败标 notObtained 与原因）。经 Java 工具网关获取；"
     "数据源未接入时返回 mock=true 的占位结构。",
     _optional_params(service="服务名"),
 )
@@ -306,8 +386,11 @@ def get_service_state(service: str = "") -> str:
 
 @tool(
     "get_trace",
-    "按 traceId 或服务查询调用链条目（span 数、耗时、是否含错误）。"
-    "经 Java 工具网关获取；优先按当前事故样本查询真实调用链。",
+    "按 traceId 或服务查询调用链条目（span 数、耗时、是否含错误），"
+    "并返回逐 span 明细（spanId/parentSpanId/service/spanName/durationMs/selfTimeMs/"
+    "errorType/startOffsetMs）与按服务聚合 byService（spanCount、totalDurationMs、"
+    "totalSelfTimeMs、selfRatio、errorTypes）。经 Java 工具网关获取；"
+    "优先按当前事故样本查询真实调用链。",
     _optional_params(traceId="trace 标识，可留空", service="服务名，可留空",
                      start="开始时间 ISO；建议留空，由后端按事故时间窗注入",
                      end="结束时间 ISO；建议留空，由后端按事故时间窗注入"),
@@ -342,11 +425,13 @@ def _summarize_alerts(data: dict[str, Any]) -> dict[str, Any]:
             "status": a.get("status"),
             "startsAt": a.get("startsAt"),
             "endsAt": a.get("endsAt"),
+            "rule": a.get("rule"),
             "metric": a.get("metric"),
             "value": a.get("value"),
             "threshold": a.get("threshold"),
             "scale": a.get("scale"),
             "summary": str(a.get("summary") or "")[:300],
+            "labels": a.get("labels") or {},
         })
     out: dict[str, Any] = {
         "tool": data.get("tool"),
@@ -428,6 +513,19 @@ _SUBMIT_CONCLUSION_SCHEMA = {
             },
         },
         "not_obtained": {"type": "array", "items": {"type": "string"}},
+        "propagation_path": {
+            "type": "array",
+            "description": "故障传播链（原因→症状方向），"
+                           "如 [{\"from\":\"rabbitmq\",\"to\":\"order-service\"}]；不确定可留空",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "from": {"type": "string", "description": "传播源（原因）"},
+                    "to": {"type": "string", "description": "被影响方（症状）"},
+                },
+                "required": ["from", "to"],
+            },
+        },
         "explanation": {"type": "string", "description": "推理说明"},
         "next_steps": {"type": "array", "items": {"type": "string"}},
     },

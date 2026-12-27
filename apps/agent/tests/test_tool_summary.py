@@ -124,6 +124,57 @@ def test_service_state_summary_includes_fault_evidence_fields(monkeypatch):
         assert key in second and second[key] is None, key
 
 
+def test_service_state_summary_includes_rabbitmq_middleware(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    _use_gateway(monkeypatch, {
+        'tool': 'get_service_state', 'mock': False, 'source': 'docker-state',
+        'serviceStates': [],
+        'middleware': {
+            'service': 'rabbitmq', 'status': 'running', 'appRunning': False,
+            'version': None, 'queues': [], 'notObtained': True,
+            'reason': 'app_stopped', 'error': 'rabbitmq 应用未运行',
+        },
+    }, recorded)
+    data = json.loads(tools_mod.get_service_state('rabbitmq'))
+    mw = data['middleware']
+    assert mw['service'] == 'rabbitmq'
+    assert mw['status'] == 'running'
+    assert mw['appRunning'] is False
+    assert mw['queues'] == []
+    assert mw['notObtained'] is True
+    assert mw['reason'] == 'app_stopped'
+
+
+def test_service_state_summary_includes_host_block(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    _use_gateway(monkeypatch, {
+        'tool': 'get_service_state', 'mock': False, 'source': 'docker-state',
+        'serviceStates': [],
+        'host': {
+            'load1': 1.83, 'load5': 1.52, 'load15': 1.2, 'cpuCores': 2,
+            'cpuPercent': 91.5, 'memTotalMb': 3623, 'memAvailableMb': 1010,
+            'swapTotalMb': 2048, 'swapUsedMb': 0, 'notObtained': False,
+            'reason': None, 'error': None,
+        },
+    }, recorded)
+    data = json.loads(tools_mod.get_service_state('host'))
+    host = data['host']
+    assert host['load1'] == 1.83
+    assert host['cpuCores'] == 2
+    assert host['cpuPercent'] == 91.5
+    assert host['swapUsedMb'] == 0
+    assert host['notObtained'] is False
+    assert 'serviceStates' in data and data['serviceStates'] == []
+
+
 def test_trace_observation_is_compact(monkeypatch):
     import json
 
@@ -140,6 +191,57 @@ def test_trace_observation_is_compact(monkeypatch):
     assert data['traceCount'] == 25
     assert len(data['traces']) == 10
     assert data['traces'][0]['traceId'] == 't-0'
+
+
+def test_trace_summary_includes_span_details_and_by_service(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    trace = {
+        'traceId': 't-1', 'service': 'gateway-service', 'spanCount': 3,
+        'durationMs': 300, 'hasError': True,
+        'spans': [
+            {'spanId': 's1', 'parentSpanId': '', 'service': 'gateway-service',
+             'spanName': 'POST /api/order', 'durationMs': 300, 'selfTimeMs': 220,
+             'errorType': '', 'startOffsetMs': 0},
+            {'spanId': 's2', 'parentSpanId': 's1', 'service': 'order-service',
+             'spanName': 'POST /order', 'durationMs': 80, 'selfTimeMs': 10,
+             'errorType': '', 'startOffsetMs': 4},
+            {'spanId': 's3', 'parentSpanId': 's2', 'service': 'product-service',
+             'spanName': 'POST /product/stock/deduct', 'durationMs': 70,
+             'selfTimeMs': 70, 'errorType': 'DataAccessException', 'startOffsetMs': 8},
+        ],
+    }
+    _use_gateway(monkeypatch, {'tool': 'get_trace', 'mock': False,
+                               'source': 'log-trace', 'traces': [trace]}, recorded)
+    data = json.loads(tools_mod.get_trace(service='gateway-service'))
+    assert len(data['traces'][0]['spans']) == 3
+    assert data['traces'][0]['spans'][2]['selfTimeMs'] == 70
+    by = {x['service']: x for x in data['byService']}
+    assert by['gateway-service']['totalSelfTimeMs'] == 220.0
+    assert by['product-service']['totalSelfTimeMs'] == 70.0
+    assert by['product-service']['errorTypes'] == {'DataAccessException': 1}
+    assert data['byService'][0]['service'] == 'gateway-service'
+
+
+def test_trace_summary_caps_spans_per_trace(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    spans = [{'spanId': 's' + str(i), 'parentSpanId': '', 'service': 'gateway-service',
+              'spanName': 'GET /x', 'durationMs': 10, 'selfTimeMs': 10,
+              'errorType': '', 'startOffsetMs': 0} for i in range(25)]
+    trace = {'traceId': 't-1', 'service': 'gateway-service', 'spanCount': 25,
+             'durationMs': 10, 'hasError': False, 'spans': spans}
+    _use_gateway(monkeypatch, {'tool': 'get_trace', 'mock': False,
+                               'source': 'log-trace', 'traces': [trace]}, recorded)
+    data = json.loads(tools_mod.get_trace())
+    assert len(data['traces'][0]['spans']) == 20
+    assert data['byService'][0]['spanCount'] == 25
 
 
 def test_deploy_observation_is_compact(monkeypatch):
@@ -208,6 +310,33 @@ def test_metrics_summary_all_zero_series_keep_order_and_limit(monkeypatch):
     assert len(data['series']) == 5
     assert data['omittedSeriesCount'] == 3
     assert [s['labels']['slot'] for s in data['series']] == [0, 1, 2, 3, 4]
+
+
+def test_alert_observation_includes_structured_alert_fields(monkeypatch):
+    import json
+
+    import agentops_agent.tools as tools_mod
+
+    recorded = []
+    _use_gateway(monkeypatch, {
+        'tool': 'query_alerts', 'mock': False, 'source': 'alert-history',
+        'alerts': [{'fingerprint': 'alert-11', 'alertName': 'ServiceP95LatencyHigh',
+                    'service': 'product-service', 'severity': 'high', 'status': 'firing',
+                    'startsAt': '2026-12-16T21:20:02', 'endsAt': None,
+                    'rule': 'http_latency', 'metric': 'p95_ms', 'value': 350.0,
+                    'threshold': 200.0, 'scale': 1000.0, 'summary': 'product p95',
+                    'labels': {'service': 'product-service', 'rule': 'http_latency',
+                               'incidentId': '9002'}}],
+    }, recorded)
+    data = json.loads(tools_mod.query_alerts('product-service'))
+    assert data['alertCount'] == 1
+    item = data['alerts'][0]
+    assert item['rule'] == 'http_latency'
+    assert item['metric'] == 'p95_ms'
+    assert item['value'] == 350.0
+    assert item['threshold'] == 200.0
+    assert item['scale'] == 1000.0
+    assert item['labels']['incidentId'] == '9002'
 
 
 def test_gateway_error_is_preserved_in_summary(monkeypatch):

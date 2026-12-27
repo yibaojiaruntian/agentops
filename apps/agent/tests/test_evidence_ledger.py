@@ -144,3 +144,64 @@ def test_ledger_serializes():
     d = ledger.to_dict()
     assert 'steps' in d and 'evidence' in d
     assert json.dumps(d)
+
+
+def test_normal_empty_query_is_not_marked_not_obtained():
+    ledger = Ledger()
+    ledger.record(1, 'query_logs', {'service': 'product-service'},
+                  json.dumps({'tool': 'query_logs', 'source': 'loki', 'matchCount': 0,
+                              'samples': [], 'error': None}))
+    ev = ledger.evidence[0]
+    assert ev['supports'] == 'support'
+    assert ev['result_kind'] == 'normal_empty'
+    assert 'not_obtained_reason' not in ev
+
+
+def test_observed_query_has_observed_kind():
+    ledger = Ledger()
+    ledger.record(1, 'query_metrics', {'service': 'product-service'},
+                  json.dumps({'tool': 'query_metrics', 'source': 'prometheus',
+                              'seriesCount': 2, 'series': [{'metric': 'up'}]}))
+    assert ledger.evidence[0]['result_kind'] == 'observed'
+
+
+def test_rabbitmq_middleware_not_obtained_marks_not_obtained():
+    ledger = Ledger()
+    ledger.record(1, 'get_service_state', {'service': 'rabbitmq'}, json.dumps({
+        'tool': 'get_service_state', 'source': 'docker-state', 'serviceStates': [],
+        'middleware': {'service': 'rabbitmq', 'status': 'running', 'appRunning': False,
+                       'queues': [], 'notObtained': True, 'reason': 'app_stopped'},
+    }))
+    ev = ledger.evidence[0]
+    assert ev['supports'] == 'not_obtained'
+    assert ev['result_kind'] == 'not_obtained'
+    assert ev['not_obtained_reason'] == 'app_stopped'
+
+
+def test_model_evidence_grounded_only_when_it_references_tool_observation():
+    ledger = Ledger()
+    ledger.record(1, 'query_metrics', {'service': 'product-service'},
+                  json.dumps({'tool': 'query_metrics', 'source': 'prometheus',
+                              'series': [{'metric': 'process_container_cpu_usage_seconds'}]}))
+    locator = ledger.evidence[0]['locator']
+    ledger.merge_model_evidence([
+        {'source': 'query_metrics', 'locator': locator,
+         'observation': 'process_container_cpu_usage_seconds 峰值 0.7'},
+        {'source': 'invented-source', 'locator': 'round=9',
+         'observation': '编造的依赖关系'},
+    ])
+    grounded, unknown = ledger.evidence[1], ledger.evidence[2]
+    assert grounded['supports'] == 'support'
+    assert grounded['grounding'] == 'grounded'
+    assert grounded['grounded_ref'] == 'E01'
+    assert unknown['supports'] == 'unknown'
+    assert unknown['grounding'] == 'unknown'
+    assert unknown['id'].startswith('U')
+
+
+def test_salvage_keeps_grounding_marks():
+    ledger = Ledger()
+    ledger.record(1, 'query_metrics', {'service': 'x'}, json.dumps({'series': [{'metric': 'up'}]}))
+    ledger.merge_model_evidence([{'source': 'fake', 'locator': 'x', 'observation': 'y'}])
+    salvaged = ledger.salvage()
+    assert any(e.get('grounding') == 'unknown' for e in salvaged['evidence'])

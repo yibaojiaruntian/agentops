@@ -44,8 +44,11 @@ GRANULARITY = {
              "lab 子类型命中要求模型原始输出携带 net_delay/net_loss。"),
 }
 
-# 保守的单样本单次预估费用（元）：用于运行前估算上限，实际按 usage 计费
-ESTIMATED_COST_PER_SAMPLE = {"llm": 0.03, "agent": 0.08}
+# 单样本单次预估费用（元）：用于运行前估算上限，实际按 usage 计费。
+# 2026-12-27 按同项目实测校准（阶段 A 有效轮，4 样本 × R=3）：
+#   LLM 单次实测 0.0052~0.0136 元（均值约 0.0085）；Agent 单次实测 0.0159~0.0245 元（均值约 0.019）。
+# 这里取约 3 倍实测均值作保守值，既不过度拒绝合理批量，也留足超支余量。
+ESTIMATED_COST_PER_SAMPLE = {"llm": 0.025, "agent": 0.05}
 
 
 class BudgetExceededError(RuntimeError):

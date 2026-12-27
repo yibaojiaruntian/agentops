@@ -126,10 +126,14 @@ def test_offline_gateway_reads_sample_files_and_marks_mock(tmp_path):
     # 样本目录名（含故障类型/目标服务）不得出现在返回内容中
     assert "exp_20261214" not in json.dumps(metrics, ensure_ascii=False)
 
+    # 离线五件套不含服务业务日志：如实记未获取，不用实验流水账顶替
+    # （2026-12-26 阶段 A 泄漏修复，见 openspec/changes/fix-eval-log-leak）
     logs = json.loads(gw.call("query_logs", {"keywords": []}))
     text = json.dumps(logs, ensure_ascii=False)
     assert "注入故障" not in text and "exp_2026" not in text
-    assert logs["matchCount"] >= 1
+    assert logs["notObtained"] is True
+    assert logs["reason"] == "sample_has_no_service_logs"
+    assert logs["matchCount"] == 0 and logs["logs"] == []
 
     state = json.loads(gw.call("get_service_state", {"service": "product-service"}))
     assert state["serviceStates"][0]["service"] == "product-service"
@@ -140,6 +144,107 @@ def test_offline_gateway_reads_sample_files_and_marks_mock(tmp_path):
     deploy = json.loads(gw.call("get_deploy_history", {}))
     assert deploy["mock"] is True and deploy["deployments"] == []
     assert gw.call("unknown_tool", {}).startswith("Error:")
+
+
+HOST_STATS = (
+    "timestamp,load1,load5,load15,cpu_percent,cpu_cores,"
+    "mem_total_mb,mem_available_mb,swap_total_mb,swap_used_mb\n"
+    "1797260425,0.42,0.35,0.30,18.50,2,3623,2100,2048,0\n"
+    "1797260431,1.83,1.52,1.20,91.50,2,3623,1010,2048,12\n"
+    "1797260437,0.55,0.90,1.05,22.00,2,3623,1990,2048,0\n"
+)
+
+
+def test_offline_gateway_host_state_reads_host_stats_and_marks_missing(tmp_path):
+    d = make_sample(tmp_path / "with_host")
+    (d / "host_stats.csv").write_text(HOST_STATS, encoding="utf-8")
+    gw = OfflineSampleGateway(d)
+    host = json.loads(gw.call("get_service_state", {"service": "host"}))["host"]
+    assert host["notObtained"] is False
+    assert host["load1"] == 1.83
+    assert host["cpuPercent"] == 91.5
+    assert host["cpuCores"] == 2
+    assert host["swapUsedMb"] == 12.0
+    assert host["memAvailableMb"] == 1010.0
+    assert host["sampleCount"] == 3
+
+    d2 = make_sample(tmp_path / "no_host")
+    gw2 = OfflineSampleGateway(d2)
+    data = json.loads(gw2.call("get_service_state", {"service": "host"}))
+    host2 = data["host"]
+    assert host2["notObtained"] is True
+    assert host2["reason"] == "host_stats_missing"
+    assert host2["load1"] is None and host2["cpuPercent"] is None
+
+
+CONTAINER_METRICS = """timestamp,metric,value
+1797260425,"process_container_cpu_usage_seconds{service=""product-service""}",0.0
+1797260426,"process_container_cpu_usage_seconds{service=""product-service""}",0.70
+1797260425,"process_container_cpu_usage_seconds{service=""order-service""}",0.0
+1797260426,"process_container_cpu_usage_seconds{service=""order-service""}",0.20
+1797260425,"process_container_cpu_usage_seconds{service=""payment-service""}",0.0
+1797260426,"process_container_cpu_usage_seconds{service=""payment-service""}",0.18
+1797260425,"process_container_cpu_quota_cores{service=""product-service""}",0.70
+1797260426,"process_container_cpu_quota_cores{service=""product-service""}",2.0
+1797260425,"process_container_cpu_quota_cores{service=""order-service""}",2.0
+1797260426,"process_container_cpu_quota_cores{service=""order-service""}",2.0
+1797260425,"process_container_cpu_quota_cores{service=""payment-service""}",2.0
+1797260426,"process_container_cpu_quota_cores{service=""payment-service""}",2.0
+1797260425,"process_container_cpu_periods{service=""product-service""}",100
+1797260426,"process_container_cpu_periods{service=""product-service""}",200
+1797260425,"process_container_cpu_throttled_periods{service=""product-service""}",0
+1797260426,"process_container_cpu_throttled_periods{service=""product-service""}",70
+"""
+
+
+def test_offline_gateway_service_state_exposes_container_cpu_evidence(tmp_path):
+    d = make_sample(tmp_path / "container")
+    (d / "metrics.csv").write_text(CONTAINER_METRICS, encoding="utf-8")
+    gw = OfflineSampleGateway(d)
+    state = json.loads(gw.call("get_service_state", {"service": "product-service"}))
+    s = state["serviceStates"][0]
+    assert s["containerCpuUsagePeakCores"] == 0.7
+    assert s["containerCpuQuotaCores"] == 0.7
+    assert s["containerCpuSaturationPeakPercent"] == 100.0
+    assert s["containerCpuThrottledRatioPercent"] == 70.0
+    assert s["containerCpuPeerMedianPeakCores"] == 0.19
+    assert s["containerCpuRelativeRatio"] == 3.68
+
+
+def test_offline_gateway_trace_returns_span_details_with_self_time(tmp_path):
+    d = make_sample(tmp_path / "with_spans")
+    traces = {
+        "traceCount": 1, "spanCount": 3,
+        "traces": {"t1": {
+            "traceId": "t1", "durationMs": 300, "spanCount": 3, "hasError": False,
+            "spans": [{
+                "service": "gateway-service", "spanId": "s1", "parentSpanId": "",
+                "spanName": "POST /api/order", "durationMs": 300, "errorType": "",
+                "timestamp": "2026-12-14T23:00:25.000+08:00",
+                "children": [{
+                    "service": "order-service", "spanId": "s2", "parentSpanId": "s1",
+                    "spanName": "POST /order", "durationMs": 80, "errorType": "",
+                    "timestamp": "2026-12-14T23:00:25.050+08:00",
+                    "children": [{
+                        "service": "product-service", "spanId": "s3", "parentSpanId": "s2",
+                        "spanName": "POST /product/stock/deduct", "durationMs": 60,
+                        "errorType": "", "timestamp": "2026-12-14T23:00:25.060+08:00",
+                        "children": [],
+                    }],
+                }],
+            }],
+        }},
+    }
+    (d / "traces.json").write_text(json.dumps(traces), encoding="utf-8")
+    gw = OfflineSampleGateway(d)
+    data = json.loads(gw.call("get_trace", {"traceId": "t1"}))
+    spans = {s["spanId"]: s for s in data["traces"][0]["spans"]}
+    assert spans["s1"]["selfTimeMs"] == 220
+    assert spans["s2"]["selfTimeMs"] == 20
+    assert spans["s3"]["selfTimeMs"] == 60
+    assert spans["s2"]["startOffsetMs"] == 50
+    assert spans["s3"]["startOffsetMs"] == 60
+    assert spans["s1"]["parentSpanId"] == ""
 
 
 def test_offline_gateway_supports_alerts_and_topology(tmp_path):
@@ -223,7 +328,7 @@ def test_evaluate_three_methods_writes_outputs(tmp_path):
     assert set(summary["methods"].keys()) == {"rule", "llm", "agent"}
     assert summary["methods"]["llm"]["both_hit_rate"] == 1.0
     assert summary["methods"]["agent"]["both_hit_rate"] == 1.0
-    assert summary["budget"]["estimateYuan"] == round(0.03 + 0.08, 4)
+    assert summary["budget"]["estimateYuan"] == round(0.025 + 0.05, 4)
     for name in ("summary.json", "summary.md", "per_sample.json", "per_sample.csv"):
         assert (out / name).is_file(), name
     md = (out / "summary.md").read_text(encoding="utf-8")
