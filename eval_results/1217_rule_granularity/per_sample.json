@@ -1,0 +1,926 @@
+[
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230015_L3_cpu_product-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230015_L3_cpu_product-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 240,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 240
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 进程级 CPU avg=0.24（其余服务中位数 0.04，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 240
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230208_L3_cpu_order-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230208_L3_cpu_order-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 273,
+      "trials": [
+        {
+          "expected_service": "order-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "order-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 273
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "order-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "order-service 进程级 CPU avg=0.12（其余服务中位数 0.04，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 273
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230401_L3_cpu_payment-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230401_L3_cpu_payment-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 248,
+      "trials": [
+        {
+          "expected_service": "payment-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "payment-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 248
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "payment-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "payment-service 进程级 CPU avg=0.14（其余服务中位数 0.04，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 248
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230554_L3_mem_order-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230554_L3_mem_order-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 0,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 321,
+      "trials": [
+        {
+          "expected_service": "order-service",
+          "expected_fault_type": "memory",
+          "expected_fault_type_lab": "mem",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": false,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 321
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R7_unknown",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "没有命中任何一条故障规则，也没有可归因的证据 -> 故障类型 unknown，不给根因服务（弃权优于硬猜）",
+          "rules_fired": [
+            "R7_unknown"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.0,
+          "duration_ms": 321
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230746_L3_mem_product-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230746_L3_mem_product-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 546,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "memory",
+          "expected_fault_type_lab": "mem",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "product-service",
+          "got_fault_type": "memory",
+          "got_raw_fault_type": "memory",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 546
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "memory",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R3_memory",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 容器内存峰值 361.8 MB，比同批其他 Java 服务高出 96.6 MB（倍数 1.36），窗口内净增长 1.5 MB -> 判为 memory",
+          "rules_fired": [
+            "R3_memory"
+          ],
+          "raw_fault_type": "memory",
+          "cost_yuan": 0.0,
+          "duration_ms": 546
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_230934_L3_net_delay_order-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_230934_L3_net_delay_order-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 0,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 153,
+      "trials": [
+        {
+          "expected_service": "order-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_delay",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "order-service",
+          "got_fault_type": "network",
+          "got_raw_fault_type": "network",
+          "verdict": "likely",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": false,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": false,
+          "correct": true,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 153
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "moderate",
+          "root_cause_service": "order-service",
+          "fault_type": "network",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R6_network",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "order-service 的 91% 耗时花在自己身上（平均自耗时 156 ms，阈值 100 ms），下游服务本身很快 -> 判为 network（出网延迟）",
+          "rules_fired": [
+            "R6_network"
+          ],
+          "raw_fault_type": "network",
+          "cost_yuan": 0.0,
+          "duration_ms": 153
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_231121_L3_net_delay_payment-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_231121_L3_net_delay_payment-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 0,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 149,
+      "trials": [
+        {
+          "expected_service": "payment-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_delay",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "payment-service",
+          "got_fault_type": "network",
+          "got_raw_fault_type": "network",
+          "verdict": "likely",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": false,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": false,
+          "correct": true,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 149
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "moderate",
+          "root_cause_service": "payment-service",
+          "fault_type": "network",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R6_network",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "payment-service 的 db_query p95 峰值 1174.4 ms 虽高，但该服务 99% 的时间花在自己身上（在等网络）-> 不判 slow_sql，交给网络规则; payment-service 的 99% 耗时花在自己身上（平均自耗时 1332 ms，阈值 100 ms），下游服务本身很快 -> 判为 network（出网延迟）",
+          "rules_fired": [
+            "R6_network"
+          ],
+          "raw_fault_type": "network",
+          "cost_yuan": 0.0,
+          "duration_ms": 149
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_231308_L3_net_loss_order-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_231308_L3_net_loss_order-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 0,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 331,
+      "trials": [
+        {
+          "expected_service": "order-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_loss",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": false,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 331
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R7_unknown",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "没有命中任何一条故障规则，也没有可归因的证据 -> 故障类型 unknown，不给根因服务（弃权优于硬猜）",
+          "rules_fired": [
+            "R7_unknown"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.0,
+          "duration_ms": 331
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_231456_L3_net_loss_product-service",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_231456_L3_net_loss_product-service",
+    "category": "normal",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 0,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 183,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_loss",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "product-service",
+          "got_fault_type": "network",
+          "got_raw_fault_type": "network",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": false,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": false,
+          "correct": true,
+          "correct_lab": false,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 183
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "network",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R6_network",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 的 db_query p95 峰值 436.1 ms 虽高，但同一窗口内存在客户端连接失败（payment-service, product-service）-> DB 慢是网络故障的症状，不判 slow_sql; 客户端连接失败（ResourceAccessException）出现在 product-service 上（链路深度 2）-> 判为 network（出网链路故障）",
+          "rules_fired": [
+            "R6_network"
+          ],
+          "raw_fault_type": "network",
+          "cost_yuan": 0.0,
+          "duration_ms": 183
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_231643_L4_mq_block_rabbitmq",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_231643_L4_mq_block_rabbitmq",
+    "category": "mq_middleware",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 242,
+      "trials": [
+        {
+          "expected_service": "rabbitmq",
+          "expected_fault_type": "mq",
+          "expected_fault_type_lab": "mq_block",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "rabbitmq",
+          "got_fault_type": "mq",
+          "got_raw_fault_type": "mq",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 242
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "rabbitmq",
+          "fault_type": "mq",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R5_mq",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "有 MQ 发布 span 2036 个但消费 span 0 个 -> 判为 mq；发布 span 报错 2036 次 -> 判定中间件 RabbitMQ 不可用",
+          "rules_fired": [
+            "R5_mq"
+          ],
+          "raw_fault_type": "mq",
+          "cost_yuan": 0.0,
+          "duration_ms": 242
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_231848_L4_mq_block_rabbitmq",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_231848_L4_mq_block_rabbitmq",
+    "category": "mq_middleware",
+    "relation": "unknown",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 238,
+      "trials": [
+        {
+          "expected_service": "rabbitmq",
+          "expected_fault_type": "mq",
+          "expected_fault_type_lab": "mq_block",
+          "should_conclude": true,
+          "alert_relation": "unknown",
+          "got_service": "rabbitmq",
+          "got_fault_type": "mq",
+          "got_raw_fault_type": "mq",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 238
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "rabbitmq",
+          "fault_type": "mq",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R5_mq",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "有 MQ 发布 span 2084 个但消费 span 0 个 -> 判为 mq；发布 span 报错 2084 次 -> 判定中间件 RabbitMQ 不可用",
+          "rules_fired": [
+            "R5_mq"
+          ],
+          "raw_fault_type": "mq",
+          "cost_yuan": 0.0,
+          "duration_ms": 238
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "exp_20261214_232053_L3_control_none",
+    "samplePath": "D:\\graduation thesis\\server-data-1217\\exp_20261214_232053_L3_control_none",
+    "category": "control",
+    "relation": "control",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 613,
+      "trials": [
+        {
+          "expected_service": null,
+          "expected_fault_type": "unknown",
+          "expected_fault_type_lab": "none",
+          "should_conclude": false,
+          "alert_relation": "control",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 613
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R7_unknown",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "没有命中任何一条故障规则，也没有可归因的证据 -> 故障类型 unknown，不给根因服务（弃权优于硬猜）",
+          "rules_fired": [
+            "R7_unknown"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.0,
+          "duration_ms": 613
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,947 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "taskId": 17,
+    "traceId": "37c999ff01c745f9abafd6447da2ede9",
+    "status": "COMPLETED",
+    "error": null,
+    "result": {
+      "taskId": 17,
+      "status": "COMPLETED",
+      "report": {
+        "verdict": "abstain",
+        "confidence": "weak",
+        "root_cause_service": "product-service",
+        "fault_type": null,
+        "evidence": [
+          {
+            "source": "alert-history",
+            "locator": "alert-9158 / alert-9159",
+            "observation": "product-service 的 ServiceP95LatencyHigh 告警：p95_ms 峰值 570.16ms（阈值 200ms），21:20:27 触发，21:22:06 恢复，属短时抖动型延迟异常。",
+            "supports": "support"
+          },
+          {
+            "source": "prometheus",
+            "locator": "http_server_requests_seconds{service=product-service,uri=/actuator/prometheus,quantile=0.95}",
+            "observation": "p95 最大值 0.570s，与告警值一致；但业务接口 /product/{id} 的 p95 最大值仅 0.1426s，未超阈值，说明超阈值样本集中在 /actuator/prometheus 抓取路径。",
+            "supports": "support"
+          },
+          {
+            "source": "prometheus",
+            "locator": "http_server_requests_seconds_max{service=product-service}",
+            "observation": "/actuator/prometheus 的 max 从 0.077s 升至 0.570s；/product/{id} max 0.23~0.34s；/actuator/health max 0.118s。",
+            "supports": "support"
+          },
+          {
+            "source": "docker-state",
+            "locator": "product-service",
+            "observation": "容器 running，restartCount=0，cpuPercent=0.42，memoryMb=154.4，无资源瓶颈迹象。",
+            "supports": "support"
+          },
+          {
+            "source": "prometheus",
+            "locator": "process_cpu_usage{service=product-service}",
+            "observation": "CPU 使用率均值 0.179，峰值 0.537，窗口末降至 0.004，无持续 CPU 饱和。",
+            "supports": "support"
+          },
+          {
+            "source": "prometheus",
+            "locator": "jvm_memory_used_bytes{service=product-service}",
+            "observation": "Tenured Gen 稳定在约 32MB，Eden 在 0.17~34.9MB 间波动，无内存泄漏或堆压力迹象。",
+            "supports": "support"
+          },
+          {
+            "source": "loki",
+            "locator": "{service=product-service} |~ (error|exception|timeout|slow)",
+            "observation": "日志均为 INFO 级，span completed status=200 durationMs=4/9，无 ERROR/WARN/5xx 记录。",
+            "supports": "support"
+          },
+          {
+            "source": "prometheus",
+            "locator": "http_server_requests_seconds_count{service=product-service,uri=/product/{id}}",
+            "observation": "业务接口计数从 19270 增至 36692，窗口内请求量明显上升，存在流量突增可能。",
+            "supports": "support"
+          },
+          {
+            "source": "docker-deploy",
+            "locator": "product-service",
+            "observation": "最近变更 2026-12-22 08:43 容器启动，事故窗口内无新部署。",
+            "supports": "support"
+          },
+          {
+            "source": "prometheus",
+            "locator": "http_server_requests_seconds{service=order-service} / {service=gateway-service}",
+            "observation": "order-service p95 最大 0.050s、gateway-service p95 最大 0.159s，均未超阈值，异常未向上游扩散。",
+            "supports": "support"
+          }
+        ],
+        "ruled_out": [
+          {
+            "item": "CPU 资源瓶颈",
+            "basis": "process_cpu_usage 峰值 0.537、均值 0.179，容器 cpuPercent=0.42，无饱和。"
+          },
+          {
+            "item": "内存/GC 瓶颈",
+            "basis": "Tenured Gen 稳定约 32MB，Eden 正常回收，无 OOM 或堆增长趋势。"
+          },
+          {
+            "item": "近期部署变更",
+            "basis": "最近部署为 2026-12-22 08:43，事故窗口内无变更，restartCount=0。"
+          },
+          {
+            "item": "异常/错误类故障",
+            "basis": "日志无 ERROR/WARN/5xx，所有 span status=200，error=none、exception=none。"
+          },
+          {
+            "item": "上游服务传导（order-service / gateway-service）",
+            "basis": "两者 p95 分别为 0.050s 与 0.159s，均低于 200ms 阈值，未出现同向劣化。"
+          },
+          {
+            "item": "下游依赖慢调用（HTTP client / DB 连接池）",
+            "basis": "http_client_requests_seconds 与 hikaricp_connections_acquire_seconds 均无数据，未观测到外部依赖耗时。"
+          }
+        ],
+        "not_obtained": [
+          "product-service 下游依赖（数据库/外部 HTTP）的调用耗时指标，无法确认是否存在慢 SQL 或外部依赖拖慢",
+          "按时间点对齐的 p95 逐秒曲线（工具仅返回首/末/极值），无法确认 570ms 尖峰与请求量突增的精确时序关系",
+          "业务接口 /product/{id} 的 p95 分位序列（查询语法被 Prometheus 拒绝），无法确认业务路径是否也超阈值",
+          "调用链中 product-service 自身 span 的耗时明细（get_trace 仅返回 gateway-service 顶层 span，且 partial=true 达到行数上限）",
+          "容器/网络层指标（网络延迟、丢包、连接数），无法排除网络抖动"
+        ],
+        "explanation": "告警本身属实：product-service 的 p95 在 21:20:27~21:22:06 间达到 570ms，超过 200ms 阈值，且已自动恢复，属短时抖动。但取证无法定位到具体故障类型：CPU、内存、GC、部署变更、错误日志、上游传导均已排除；超阈值样本集中在 /actuator/prometheus 抓取路径（max 0.570s），而业务接口 /product/{id} 的 p95 最大值仅 0.1426s 未超阈值，同时该接口请求计数在窗口内从 19270 增至 36692，提示更可能是抓取路径叠加流量突增造成的瞬时排队，而非业务逻辑或资源故障。由于缺少下游依赖耗时、逐秒时序与调用链明细，无法在 cpu/memory/network/mq/slow_sql/disk/exception 中确定 fault_type，故按契约给出 abstain，不将推测写成 likely。",
+        "next_steps": [
+          "补充采集 product-service 下游依赖耗时（DB 慢查询日志、HTTP client 指标）以排除 slow_sql 与外部依赖拖慢",
+          "拉取 21:19~21:23 的逐秒 p95 与 QPS 曲线，确认 570ms 尖峰与 /product/{id} 请求量翻倍的时序因果关系",
+          "核对 /actuator/prometheus 抓取频率与超时配置，评估是否因抓取路径耗时拉高整体 p95 造成误报",
+          "检查容器网络指标（延迟、丢包、连接数）以排除网络抖动",
+          "若确认为抓取路径噪声，考虑将 actuator 端点从业务延迟 SLI 统计中剔除，并复核告警规则口径"
+        ],
+        "raw_fault_type": null,
+        "ledger": {
+          "steps": [
+            {
+              "round": 1,
+              "title": "query_alerts: {\"service\": \"product-service\"}",
+              "tool": "query_alerts",
+              "summary": "{\"tool\": \"query_alerts\", \"source\": \"alert-history\", \"mock\": false, \"alertCount\": 2, \"alerts\": [{\"fingerprint\": \"alert-9158\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:20:36\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"firing\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"firing\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超过 20\"}, {\"fingerprint\": \"alert-9159\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:22:06\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"resolved\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"resolved\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超\"}], \"provenance\": {\"adapterType\": \"alert-history\", \"query\": \"alert 表（service=product-service）（2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500）\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:18.862140\"}, \"notObtained\": false}",
+              "evidence_refs": "E01"
+            },
+            {
+              "round": 1,
+              "title": "get_service_state: {\"service\": \"product-service\"}",
+              "tool": "get_service_state",
+              "summary": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"product-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 0.42, \"memoryMb\": 154.4, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 923, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.834954100\"}, \"notObtained\": false}",
+              "evidence_refs": "E02"
+            },
+            {
+              "round": 1,
+              "title": "get_topology: {\"service\": \"product-service\"}",
+              "tool": "get_topology",
+              "summary": "{\"tool\": \"get_topology\", \"source\": \"service-topology\", \"mock\": false, \"nodeCount\": 7, \"edgeCount\": 7, \"nodes\": [{\"service\": \"gateway-service\", \"kind\": \"business\"}, {\"service\": \"notify-service\", \"kind\": \"business\"}, {\"service\": \"ops-log-collector\", \"kind\": \"business\"}, {\"service\": \"order-service\", \"kind\": \"business\"}, {\"service\": \"payment-service\", \"kind\": \"business\"}, {\"service\": \"product-service\", \"kind\": \"business\"}, {\"service\": \"user-service\", \"kind\": \"business\"}], \"edges\": [{\"from\": \"gateway-service\", \"to\": \"order-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"user-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"notify-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"payment-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"payment-service\", \"to\": \"product-service\", \"kind\": \"seed\"}], \"provenance\": {\"adapterType\": \"service-topology\", \"query\": \"受管拓扑版本 v2（deploy_sync）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.894221100\"}, \"notObtained\": false}",
+              "evidence_refs": "E03"
+            },
+            {
+              "round": 2,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 117, \"first\": 0.12156928, \"last\": 0.0, \"min\": 0.0, \"max\": 0.142573568, \"mean\": 0.084115, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": ",
+              "evidence_refs": "E04"
+            },
+            {
+              "round": 2,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"process_cpu_usage\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 1, \"omittedSeriesCount\": 0, \"series\": [{\"metric\": \"process_cpu_usage\", \"labels\": {\"__name__\": \"process_cpu_usage\", \"application\": \"product-service\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 118, \"first\": 0.263, \"last\": 0.004166666666666667, \"min\": 0.0, \"max\": 0.5371428571428571, \"mean\": 0.179095, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.263}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.256}, {\"timestampEpochSecond\": 1798118601, \"value\": 0.004166666666666667}]}], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"process_cpu_usage{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 78, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.082200500\"}, \"notObtained\": false}",
+              "evidence_refs": "E05"
+            },
+            {
+              "round": 2,
+              "title": "get_deploy_history: {\"service\": \"product-service\"}",
+              "tool": "get_deploy_history",
+              "summary": "{\"tool\": \"get_deploy_history\", \"source\": \"docker-deploy\", \"mock\": false, \"deploymentCount\": 2, \"deployments\": [{\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-22 08:43:03\", \"summary\": \"容器启动，镜像 cascade-fault-lab-product-service\"}, {\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-14 19:35:05\", \"summary\": \"容器创建，镜像 cascade-fault-lab-product-service，来源 docker inspect\"}], \"provenance\": {\"adapterType\": \"docker-deploy\", \"connectorId\": 103, \"connectorName\": \"部署历史\", \"environment\": \"default\", \"query\": \"docker inspect product-service（镜像/创建/启动/重启事实）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 669, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.788501700\"}, \"notObtained\": false}",
+              "evidence_refs": "E06"
+            },
+            {
+              "round": 2,
+              "title": "query_logs: {\"end\": \"\", \"keywords\": \"error,exception,timeout,slow\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_logs",
+              "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.403\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.403+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.404\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.404+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(error|exception|timeout|slow)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 87, \"partial\": false, \"fe",
+              "evidence_refs": "E07"
+            },
+            {
+              "round": 3,
+              "title": "get_trace: {\"end\": \"\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "get_trace",
+              "summary": "{\"tool\": \"get_trace\", \"source\": \"log-trace\", \"mock\": false, \"traceCount\": 50, \"traces\": [{\"traceId\": \"b7ae66af457f3eea\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 301, \"hasError\": false}, {\"traceId\": \"1fafbe1de50b98eb\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 292, \"hasError\": false}, {\"traceId\": \"499b131d0320826a\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 282, \"hasError\": false}, {\"traceId\": \"f83e9c5f9bc6612c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 281, \"hasError\": false}, {\"traceId\": \"4176f8d8ce51be89\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 274, \"hasError\": false}, {\"traceId\": \"2c1f858c63892bd2\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 263, \"hasError\": false}, {\"traceId\": \"03e17f6ce6d2fb29\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 261, \"hasError\": false}, {\"traceId\": \"27886f5075f8c7e6\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 256, \"hasError\": false}, {\"traceId\": \"039fa523c9cd0b33\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}, {\"traceId\": \"dac7be6b4789b58c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}], \"provenance\": {\"adapterType\": \"log-trace\", \"connectorId\": 24, \"connectorName\": \"调用链重建\", \"environment\": \"default\", \"query\": \"{job=\\\"cascade-fault-lab\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 940, \"partial\": true, \"partialReason\": \"达到 trace.maxLines 行数上限: 20000\", \"fetchedAt\": \"2026-12-24T21:22:23.765314600\"}, \"notObtained\": false}",
+              "evidence_refs": "E08"
+            },
+            {
+              "round": 3,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"jvm_memory_used_bytes\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 8, \"omittedSeriesCount\": 3, \"series\": [{\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"Metaspace\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 68197416.0, \"last\": 68201672.0, \"min\": 68197416.0, \"max\": 68201672.0, \"mean\": 68200744.134454, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 68197416.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 68199072.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 68201672.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Eden Space\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 32998368.0, \"last\": 20159136.0, \"min\": 166648.0, \"max\": 34909008.0, \"mean\": 19300962.016807, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 32998368.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 27867864.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 20159136.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Tenured Gen\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 31937560.0, \"last\": 32279944.0, \"min\": 31937560.0, \"max\": 32279944.0, \"mean\": 32207079.731092, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 31937560.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 31989520.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 32279944.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"CodeHeap 'profiled nmethods'\", \"instance\": \"product-serv",
+              "evidence_refs": "E09"
+            },
+            {
+              "round": 3,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds\", \"service\": \"order-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 12, \"omittedSeriesCount\": 7, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 119, \"first\": 0.002588672, \"last\": 0.003080192, \"min\": 0.00147456, \"max\": 0.008060928, \"mean\": 0.0043, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.002588",
+              "evidence_refs": "E10"
+            },
+            {
+              "round": 4,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_client_requests_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_client_requests_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.413543900\"}, \"notObtained\": false}",
+              "evidence_refs": "E11"
+            },
+            {
+              "round": 4,
+              "title": "query_logs: {\"end\": \"\", \"keywords\": \"durationMs\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_logs",
+              "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(durationMs)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 76, \"partial\": false, \"fetchedAt\": \"2026-",
+              "evidence_refs": "E12"
+            },
+            {
+              "round": 4,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"hikaricp_connections_acquire_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"hikaricp_connections_acquire_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 198, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.766879200\"}, \"notObtained\": false}",
+              "evidence_refs": "E13"
+            },
+            {
+              "round": 5,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds\", \"service\": \"gateway-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.217841664, \"last\": 0.0, \"min\": 0.0, \"max\": 0.217972736, \"mean\": 0.130843, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.159121408, \"last\": 0.0, \"min\": 0.0, \"max\": 0.15925248, \"mean\": 0.09603, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.5\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.079429632, \"last\": 0.0, \"min\": 0.0, \"max\": 0.079560704, \"mean\": 0.046887, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079429632}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079429632}",
+              "evidence_refs": "E14"
+            },
+            {
+              "round": 5,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds_count\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 120, \"first\": 43612.0, \"last\": 43648.0, \"min\": 43612.0, \"max\": 43648.0, \"mean\": 43634.5, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 43612.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 43613.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 43648.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 120, \"first\": 19270.0, \"last\": 36692.0, \"min\": 19270.0, \"max\": 36692.0, \"mean\": 32375.216667, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 19270.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 20062.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 36692.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 120, \"first\": 21621.0, \"last\": 21666.0, \"min\": 21621.0, \"max\": 21666.0, \"mean\": 21648.85, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 21621.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 21621.0}, {\"time",
+              "evidence_refs": "E15"
+            },
+            {
+              "round": 6,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds_max\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 121, \"first\": 0.077237599, \"last\": 0.570406633, \"min\": 0.077237599, \"max\": 0.570406633, \"mean\": 0.490252, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.570406633}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 121, \"first\": 0.230505816, \"last\": 0.340454201, \"min\": 0.230505816, \"max\": 0.340454201, \"mean\": 0.313216, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.340454201}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 121, \"first\": 0.029465143, \"last\": 0.118194054, \"min\": 0.029465143, \"max\": 0.118194054, \"mean\": 0.103408, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.029465143}, {",
+              "evidence_refs": "E16"
+            },
+            {
+              "round": 6,
+              "title": "query_logs: {\"end\": \"\", \"keywords\": \"ERROR,WARN,status=5\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_logs",
+              "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(ERROR|WARN|status=5)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 62, \"partial\": false, \"fetchedAt",
+              "evidence_refs": "E17"
+            },
+            {
+              "round": 7,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds{uri=\\\"/product/{id}\\\",quantile=\\\"0.95\\\"}\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"error\": \"Prometheus 查询失败: Prometheus 返回 HTTP 400，响应: {\\\"status\\\":\\\"error\\\",\\\"errorType\\\":\\\"bad_data\\\",\\\"error\\\":\\\"invalid parameter \\\\\\\"query\\\\\\\": 1:66: parse error: unexpected \\\\\\\"{\\\\\\\"\\\"}\", \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_server_requests_seconds{uri=\\\"/product/{id}\\\",quantile=\\\"0.95\\\"}{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 56, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.083791500\"}, \"notObtained\": false}",
+              "evidence_refs": "E18"
+            },
+            {
+              "round": 7,
+              "title": "query_metrics: {\"end\": \"\", \"metric\": \"jvm_gc_pause_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+              "tool": "query_metrics",
+              "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"jvm_gc_pause_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.160610100\"}, \"notObtained\": false}",
+              "evidence_refs": "E19"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E01",
+              "evidence_type": "alert",
+              "source": "tool:query_alerts",
+              "locator": "round=1 query=alert 表（service=product-service）（2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500） effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500",
+              "observation": "{\"tool\": \"query_alerts\", \"source\": \"alert-history\", \"mock\": false, \"alertCount\": 2, \"alerts\": [{\"fingerprint\": \"alert-9158\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:20:36\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"firing\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"firing\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超过 20\"}, {\"fingerprint\": \"alert-9159\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:22:06\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"resolved\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"resolved\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超\"}], \"provenance\": {\"adapterType\": \"alert-history\", \"query\": \"alert 表（service=product-service）（2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500）\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:18.862140\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E02",
+              "evidence_type": "event",
+              "source": "tool:get_service_state",
+              "locator": "round=1 query=docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes） timeRange=默认窗口",
+              "observation": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"product-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 0.42, \"memoryMb\": 154.4, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 923, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.834954100\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E03",
+              "evidence_type": "topology",
+              "source": "tool:get_topology",
+              "locator": "round=1 query=受管拓扑版本 v2（deploy_sync） timeRange=默认窗口",
+              "observation": "{\"tool\": \"get_topology\", \"source\": \"service-topology\", \"mock\": false, \"nodeCount\": 7, \"edgeCount\": 7, \"nodes\": [{\"service\": \"gateway-service\", \"kind\": \"business\"}, {\"service\": \"notify-service\", \"kind\": \"business\"}, {\"service\": \"ops-log-collector\", \"kind\": \"business\"}, {\"service\": \"order-service\", \"kind\": \"business\"}, {\"service\": \"payment-service\", \"kind\": \"business\"}, {\"service\": \"product-service\", \"kind\": \"business\"}, {\"service\": \"user-service\", \"kind\": \"business\"}], \"edges\": [{\"from\": \"gateway-service\", \"to\": \"order-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"user-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"notify-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"payment-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"payment-service\", \"to\": \"product-service\", \"kind\": \"seed\"}], \"provenance\": {\"adapterType\": \"service-topology\", \"query\": \"受管拓扑版本 v2（deploy_sync）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.894221100\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E04",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=2 query=http_server_requests_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:20.902745300",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 117, \"first\": 0.12156928, \"last\": 0.0, \"min\": 0.0, \"max\": 0.142573568, \"mean\": 0.084115, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": ",
+              "supports": "support"
+            },
+            {
+              "id": "E05",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=2 query=process_cpu_usage{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 1, \"omittedSeriesCount\": 0, \"series\": [{\"metric\": \"process_cpu_usage\", \"labels\": {\"__name__\": \"process_cpu_usage\", \"application\": \"product-service\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 118, \"first\": 0.263, \"last\": 0.004166666666666667, \"min\": 0.0, \"max\": 0.5371428571428571, \"mean\": 0.179095, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.263}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.256}, {\"timestampEpochSecond\": 1798118601, \"value\": 0.004166666666666667}]}], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"process_cpu_usage{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 78, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.082200500\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E06",
+              "evidence_type": "event",
+              "source": "tool:get_deploy_history",
+              "locator": "round=2 query=docker inspect product-service（镜像/创建/启动/重启事实） timeRange=默认窗口",
+              "observation": "{\"tool\": \"get_deploy_history\", \"source\": \"docker-deploy\", \"mock\": false, \"deploymentCount\": 2, \"deployments\": [{\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-22 08:43:03\", \"summary\": \"容器启动，镜像 cascade-fault-lab-product-service\"}, {\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-14 19:35:05\", \"summary\": \"容器创建，镜像 cascade-fault-lab-product-service，来源 docker inspect\"}], \"provenance\": {\"adapterType\": \"docker-deploy\", \"connectorId\": 103, \"connectorName\": \"部署历史\", \"environment\": \"default\", \"query\": \"docker inspect product-service（镜像/创建/启动/重启事实）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 669, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.788501700\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E07",
+              "evidence_type": "log",
+              "source": "tool:query_logs",
+              "locator": "round=2 query={service=\"product-service\"} |~ \"(?i)(error|exception|timeout|slow)\" effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800",
+              "observation": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.403\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.403+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.404\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.404+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(error|exception|timeout|slow)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 87, \"partial\": false, \"fe",
+              "supports": "support"
+            },
+            {
+              "id": "E08",
+              "evidence_type": "trace",
+              "source": "tool:get_trace",
+              "locator": "round=3 query={job=\"cascade-fault-lab\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400 partial=达到 trace.maxLines 行数上限: 20000",
+              "observation": "{\"tool\": \"get_trace\", \"source\": \"log-trace\", \"mock\": false, \"traceCount\": 50, \"traces\": [{\"traceId\": \"b7ae66af457f3eea\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 301, \"hasError\": false}, {\"traceId\": \"1fafbe1de50b98eb\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 292, \"hasError\": false}, {\"traceId\": \"499b131d0320826a\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 282, \"hasError\": false}, {\"traceId\": \"f83e9c5f9bc6612c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 281, \"hasError\": false}, {\"traceId\": \"4176f8d8ce51be89\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 274, \"hasError\": false}, {\"traceId\": \"2c1f858c63892bd2\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 263, \"hasError\": false}, {\"traceId\": \"03e17f6ce6d2fb29\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 261, \"hasError\": false}, {\"traceId\": \"27886f5075f8c7e6\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 256, \"hasError\": false}, {\"traceId\": \"039fa523c9cd0b33\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}, {\"traceId\": \"dac7be6b4789b58c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}], \"provenance\": {\"adapterType\": \"log-trace\", \"connectorId\": 24, \"connectorName\": \"调用链重建\", \"environment\": \"default\", \"query\": \"{job=\\\"cascade-fault-lab\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 940, \"partial\": true, \"partialReason\": \"达到 trace.maxLines 行数上限: 20000\", \"fetchedAt\": \"2026-12-24T21:22:23.765314600\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E09",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=3 query=jvm_memory_used_bytes{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:23.821493800",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 8, \"omittedSeriesCount\": 3, \"series\": [{\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"Metaspace\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 68197416.0, \"last\": 68201672.0, \"min\": 68197416.0, \"max\": 68201672.0, \"mean\": 68200744.134454, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 68197416.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 68199072.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 68201672.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Eden Space\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 32998368.0, \"last\": 20159136.0, \"min\": 166648.0, \"max\": 34909008.0, \"mean\": 19300962.016807, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 32998368.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 27867864.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 20159136.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Tenured Gen\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 31937560.0, \"last\": 32279944.0, \"min\": 31937560.0, \"max\": 32279944.0, \"mean\": 32207079.731092, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 31937560.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 31989520.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 32279944.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"CodeHeap 'profiled nmethods'\", \"instance\": \"product-serv",
+              "supports": "support"
+            },
+            {
+              "id": "E10",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=3 query=http_server_requests_seconds{service=\"order-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:23.923284700",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 12, \"omittedSeriesCount\": 7, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 119, \"first\": 0.002588672, \"last\": 0.003080192, \"min\": 0.00147456, \"max\": 0.008060928, \"mean\": 0.0043, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.002588",
+              "supports": "support"
+            },
+            {
+              "id": "E11",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=4 query=http_client_requests_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_client_requests_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.413543900\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E12",
+              "evidence_type": "log",
+              "source": "tool:query_logs",
+              "locator": "round=4 query={service=\"product-service\"} |~ \"(?i)(durationMs)\" effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700",
+              "observation": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(durationMs)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 76, \"partial\": false, \"fetchedAt\": \"2026-",
+              "supports": "support"
+            },
+            {
+              "id": "E13",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=4 query=hikaricp_connections_acquire_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"hikaricp_connections_acquire_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 198, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.766879200\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E14",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=5 query=http_server_requests_seconds{service=\"gateway-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:26.710330",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.217841664, \"last\": 0.0, \"min\": 0.0, \"max\": 0.217972736, \"mean\": 0.130843, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.159121408, \"last\": 0.0, \"min\": 0.0, \"max\": 0.15925248, \"mean\": 0.09603, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.5\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.079429632, \"last\": 0.0, \"min\": 0.0, \"max\": 0.079560704, \"mean\": 0.046887, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079429632}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079429632}",
+              "supports": "support"
+            },
+            {
+              "id": "E15",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=5 query=http_server_requests_seconds_count{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:26.787247900",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 120, \"first\": 43612.0, \"last\": 43648.0, \"min\": 43612.0, \"max\": 43648.0, \"mean\": 43634.5, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 43612.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 43613.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 43648.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 120, \"first\": 19270.0, \"last\": 36692.0, \"min\": 19270.0, \"max\": 36692.0, \"mean\": 32375.216667, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 19270.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 20062.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 36692.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 120, \"first\": 21621.0, \"last\": 21666.0, \"min\": 21621.0, \"max\": 21666.0, \"mean\": 21648.85, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 21621.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 21621.0}, {\"time",
+              "supports": "support"
+            },
+            {
+              "id": "E16",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=6 query=http_server_requests_seconds_max{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.021319100",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 121, \"first\": 0.077237599, \"last\": 0.570406633, \"min\": 0.077237599, \"max\": 0.570406633, \"mean\": 0.490252, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.570406633}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 121, \"first\": 0.230505816, \"last\": 0.340454201, \"min\": 0.230505816, \"max\": 0.340454201, \"mean\": 0.313216, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.340454201}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 121, \"first\": 0.029465143, \"last\": 0.118194054, \"min\": 0.029465143, \"max\": 0.118194054, \"mean\": 0.103408, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.029465143}, {",
+              "supports": "support"
+            },
+            {
+              "id": "E17",
+              "evidence_type": "log",
+              "source": "tool:query_logs",
+              "locator": "round=6 query={service=\"product-service\"} |~ \"(?i)(ERROR|WARN|status=5)\" effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600",
+              "observation": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(ERROR|WARN|status=5)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 62, \"partial\": false, \"fetchedAt",
+              "supports": "support"
+            },
+            {
+              "id": "E18",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=7 query=http_server_requests_seconds{uri=\"/product/{id}\",quantile=\"0.95\"}{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"error\": \"Prometheus 查询失败: Prometheus 返回 HTTP 400，响应: {\\\"status\\\":\\\"error\\\",\\\"errorType\\\":\\\"bad_data\\\",\\\"error\\\":\\\"invalid parameter \\\\\\\"query\\\\\\\": 1:66: parse error: unexpected \\\\\\\"{\\\\\\\"\\\"}\", \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_server_requests_seconds{uri=\\\"/product/{id}\\\",quantile=\\\"0.95\\\"}{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 56, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.083791500\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E19",
+              "evidence_type": "metric",
+              "source": "tool:query_metrics",
+              "locator": "round=7 query=jvm_gc_pause_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800",
+              "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"jvm_gc_pause_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.160610100\"}, \"notObtained\": false}",
+              "supports": "support"
+            },
+            {
+              "id": "E20",
+              "evidence_type": "event",
+              "source": "alert-history",
+              "locator": "alert-9158 / alert-9159",
+              "observation": "product-service 的 ServiceP95LatencyHigh 告警：p95_ms 峰值 570.16ms（阈值 200ms），21:20:27 触发，21:22:06 恢复，属短时抖动型延迟异常。",
+              "supports": "support"
+            },
+            {
+              "id": "E21",
+              "evidence_type": "event",
+              "source": "prometheus",
+              "locator": "http_server_requests_seconds{service=product-service,uri=/actuator/prometheus,quantile=0.95}",
+              "observation": "p95 最大值 0.570s，与告警值一致；但业务接口 /product/{id} 的 p95 最大值仅 0.1426s，未超阈值，说明超阈值样本集中在 /actuator/prometheus 抓取路径。",
+              "supports": "support"
+            },
+            {
+              "id": "E22",
+              "evidence_type": "event",
+              "source": "prometheus",
+              "locator": "http_server_requests_seconds_max{service=product-service}",
+              "observation": "/actuator/prometheus 的 max 从 0.077s 升至 0.570s；/product/{id} max 0.23~0.34s；/actuator/health max 0.118s。",
+              "supports": "support"
+            },
+            {
+              "id": "E23",
+              "evidence_type": "event",
+              "source": "docker-state",
+              "locator": "product-service",
+              "observation": "容器 running，restartCount=0，cpuPercent=0.42，memoryMb=154.4，无资源瓶颈迹象。",
+              "supports": "support"
+            },
+            {
+              "id": "E24",
+              "evidence_type": "event",
+              "source": "prometheus",
+              "locator": "process_cpu_usage{service=product-service}",
+              "observation": "CPU 使用率均值 0.179，峰值 0.537，窗口末降至 0.004，无持续 CPU 饱和。",
+              "supports": "support"
+            },
+            {
+              "id": "E25",
+              "evidence_type": "event",
+              "source": "prometheus",
+              "locator": "jvm_memory_used_bytes{service=product-service}",
+              "observation": "Tenured Gen 稳定在约 32MB，Eden 在 0.17~34.9MB 间波动，无内存泄漏或堆压力迹象。",
+              "supports": "support"
+            },
+            {
+              "id": "E26",
+              "evidence_type": "event",
+              "source": "loki",
+              "locator": "{service=product-service} |~ (error|exception|timeout|slow)",
+              "observation": "日志均为 INFO 级，span completed status=200 durationMs=4/9，无 ERROR/WARN/5xx 记录。",
+              "supports": "support"
+            },
+            {
+              "id": "E27",
+              "evidence_type": "event",
+              "source": "prometheus",
+              "locator": "http_server_requests_seconds_count{service=product-service,uri=/product/{id}}",
+              "observation": "业务接口计数从 19270 增至 36692，窗口内请求量明显上升，存在流量突增可能。",
+              "supports": "support"
+            },
+            {
+              "id": "E28",
+              "evidence_type": "event",
+              "source": "docker-deploy",
+              "locator": "product-service",
+              "observation": "最近变更 2026-12-22 08:43 容器启动，事故窗口内无新部署。",
+              "supports": "support"
+            },
+            {
+              "id": "E29",
+              "evidence_type": "event",
+              "source": "prometheus",
+              "locator": "http_server_requests_seconds{service=order-service} / {service=gateway-service}",
+              "observation": "order-service p95 最大 0.050s、gateway-service p95 最大 0.159s，均未超阈值，异常未向上游扩散。",
+              "supports": "support"
+            },
+            {
+              "id": "N1",
+              "evidence_type": "not_obtained",
+              "source": "not_obtained",
+              "locator": "—",
+              "observation": "product-service 下游依赖（数据库/外部 HTTP）的调用耗时指标，无法确认是否存在慢 SQL 或外部依赖拖慢",
+              "supports": "not_obtained"
+            },
+            {
+              "id": "N2",
+              "evidence_type": "not_obtained",
+              "source": "not_obtained",
+              "locator": "—",
+              "observation": "按时间点对齐的 p95 逐秒曲线（工具仅返回首/末/极值），无法确认 570ms 尖峰与请求量突增的精确时序关系",
+              "supports": "not_obtained"
+            },
+            {
+              "id": "N3",
+              "evidence_type": "not_obtained",
+              "source": "not_obtained",
+              "locator": "—",
+              "observation": "业务接口 /product/{id} 的 p95 分位序列（查询语法被 Prometheus 拒绝），无法确认业务路径是否也超阈值",
+              "supports": "not_obtained"
+            },
+            {
+              "id": "N4",
+              "evidence_type": "not_obtained",
+              "source": "not_obtained",
+              "locator": "—",
+              "observation": "调用链中 product-service 自身 span 的耗时明细（get_trace 仅返回 gateway-service 顶层 span，且 partial=true 达到行数上限）",
+              "supports": "not_obtained"
+            },
+            {
+              "id": "N5",
+              "evidence_type": "not_obtained",
+              "source": "not_obtained",
+              "locator": "—",
+              "observation": "容器/网络层指标（网络延迟、丢包、连接数），无法排除网络抖动",
+              "supports": "not_obtained"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "round": 1,
+          "title": "query_alerts: {\"service\": \"product-service\"}",
+          "tool": "query_alerts",
+          "summary": "{\"tool\": \"query_alerts\", \"source\": \"alert-history\", \"mock\": false, \"alertCount\": 2, \"alerts\": [{\"fingerprint\": \"alert-9158\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:20:36\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"firing\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"firing\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超过 20\"}, {\"fingerprint\": \"alert-9159\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:22:06\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"resolved\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"resolved\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超\"}], \"provenance\": {\"adapterType\": \"alert-history\", \"query\": \"alert 表（service=product-service）（2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500）\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:18.862140\"}, \"notObtained\": false}",
+          "evidence_refs": "E01"
+        },
+        {
+          "round": 1,
+          "title": "get_service_state: {\"service\": \"product-service\"}",
+          "tool": "get_service_state",
+          "summary": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"product-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 0.42, \"memoryMb\": 154.4, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 923, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.834954100\"}, \"notObtained\": false}",
+          "evidence_refs": "E02"
+        },
+        {
+          "round": 1,
+          "title": "get_topology: {\"service\": \"product-service\"}",
+          "tool": "get_topology",
+          "summary": "{\"tool\": \"get_topology\", \"source\": \"service-topology\", \"mock\": false, \"nodeCount\": 7, \"edgeCount\": 7, \"nodes\": [{\"service\": \"gateway-service\", \"kind\": \"business\"}, {\"service\": \"notify-service\", \"kind\": \"business\"}, {\"service\": \"ops-log-collector\", \"kind\": \"business\"}, {\"service\": \"order-service\", \"kind\": \"business\"}, {\"service\": \"payment-service\", \"kind\": \"business\"}, {\"service\": \"product-service\", \"kind\": \"business\"}, {\"service\": \"user-service\", \"kind\": \"business\"}], \"edges\": [{\"from\": \"gateway-service\", \"to\": \"order-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"user-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"notify-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"payment-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"payment-service\", \"to\": \"product-service\", \"kind\": \"seed\"}], \"provenance\": {\"adapterType\": \"service-topology\", \"query\": \"受管拓扑版本 v2（deploy_sync）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.894221100\"}, \"notObtained\": false}",
+          "evidence_refs": "E03"
+        },
+        {
+          "round": 2,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 117, \"first\": 0.12156928, \"last\": 0.0, \"min\": 0.0, \"max\": 0.142573568, \"mean\": 0.084115, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": ",
+          "evidence_refs": "E04"
+        },
+        {
+          "round": 2,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"process_cpu_usage\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 1, \"omittedSeriesCount\": 0, \"series\": [{\"metric\": \"process_cpu_usage\", \"labels\": {\"__name__\": \"process_cpu_usage\", \"application\": \"product-service\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 118, \"first\": 0.263, \"last\": 0.004166666666666667, \"min\": 0.0, \"max\": 0.5371428571428571, \"mean\": 0.179095, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.263}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.256}, {\"timestampEpochSecond\": 1798118601, \"value\": 0.004166666666666667}]}], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"process_cpu_usage{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 78, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.082200500\"}, \"notObtained\": false}",
+          "evidence_refs": "E05"
+        },
+        {
+          "round": 2,
+          "title": "get_deploy_history: {\"service\": \"product-service\"}",
+          "tool": "get_deploy_history",
+          "summary": "{\"tool\": \"get_deploy_history\", \"source\": \"docker-deploy\", \"mock\": false, \"deploymentCount\": 2, \"deployments\": [{\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-22 08:43:03\", \"summary\": \"容器启动，镜像 cascade-fault-lab-product-service\"}, {\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-14 19:35:05\", \"summary\": \"容器创建，镜像 cascade-fault-lab-product-service，来源 docker inspect\"}], \"provenance\": {\"adapterType\": \"docker-deploy\", \"connectorId\": 103, \"connectorName\": \"部署历史\", \"environment\": \"default\", \"query\": \"docker inspect product-service（镜像/创建/启动/重启事实）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 669, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.788501700\"}, \"notObtained\": false}",
+          "evidence_refs": "E06"
+        },
+        {
+          "round": 2,
+          "title": "query_logs: {\"end\": \"\", \"keywords\": \"error,exception,timeout,slow\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_logs",
+          "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.403\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.403+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.404\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.404+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(error|exception|timeout|slow)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 87, \"partial\": false, \"fe",
+          "evidence_refs": "E07"
+        },
+        {
+          "round": 3,
+          "title": "get_trace: {\"end\": \"\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "get_trace",
+          "summary": "{\"tool\": \"get_trace\", \"source\": \"log-trace\", \"mock\": false, \"traceCount\": 50, \"traces\": [{\"traceId\": \"b7ae66af457f3eea\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 301, \"hasError\": false}, {\"traceId\": \"1fafbe1de50b98eb\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 292, \"hasError\": false}, {\"traceId\": \"499b131d0320826a\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 282, \"hasError\": false}, {\"traceId\": \"f83e9c5f9bc6612c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 281, \"hasError\": false}, {\"traceId\": \"4176f8d8ce51be89\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 274, \"hasError\": false}, {\"traceId\": \"2c1f858c63892bd2\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 263, \"hasError\": false}, {\"traceId\": \"03e17f6ce6d2fb29\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 261, \"hasError\": false}, {\"traceId\": \"27886f5075f8c7e6\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 256, \"hasError\": false}, {\"traceId\": \"039fa523c9cd0b33\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}, {\"traceId\": \"dac7be6b4789b58c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}], \"provenance\": {\"adapterType\": \"log-trace\", \"connectorId\": 24, \"connectorName\": \"调用链重建\", \"environment\": \"default\", \"query\": \"{job=\\\"cascade-fault-lab\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 940, \"partial\": true, \"partialReason\": \"达到 trace.maxLines 行数上限: 20000\", \"fetchedAt\": \"2026-12-24T21:22:23.765314600\"}, \"notObtained\": false}",
+          "evidence_refs": "E08"
+        },
+        {
+          "round": 3,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"jvm_memory_used_bytes\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 8, \"omittedSeriesCount\": 3, \"series\": [{\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"Metaspace\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 68197416.0, \"last\": 68201672.0, \"min\": 68197416.0, \"max\": 68201672.0, \"mean\": 68200744.134454, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 68197416.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 68199072.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 68201672.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Eden Space\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 32998368.0, \"last\": 20159136.0, \"min\": 166648.0, \"max\": 34909008.0, \"mean\": 19300962.016807, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 32998368.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 27867864.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 20159136.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Tenured Gen\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 31937560.0, \"last\": 32279944.0, \"min\": 31937560.0, \"max\": 32279944.0, \"mean\": 32207079.731092, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 31937560.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 31989520.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 32279944.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"CodeHeap 'profiled nmethods'\", \"instance\": \"product-serv",
+          "evidence_refs": "E09"
+        },
+        {
+          "round": 3,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds\", \"service\": \"order-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 12, \"omittedSeriesCount\": 7, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 119, \"first\": 0.002588672, \"last\": 0.003080192, \"min\": 0.00147456, \"max\": 0.008060928, \"mean\": 0.0043, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.002588",
+          "evidence_refs": "E10"
+        },
+        {
+          "round": 4,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_client_requests_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_client_requests_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.413543900\"}, \"notObtained\": false}",
+          "evidence_refs": "E11"
+        },
+        {
+          "round": 4,
+          "title": "query_logs: {\"end\": \"\", \"keywords\": \"durationMs\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_logs",
+          "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(durationMs)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 76, \"partial\": false, \"fetchedAt\": \"2026-",
+          "evidence_refs": "E12"
+        },
+        {
+          "round": 4,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"hikaricp_connections_acquire_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"hikaricp_connections_acquire_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 198, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.766879200\"}, \"notObtained\": false}",
+          "evidence_refs": "E13"
+        },
+        {
+          "round": 5,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds\", \"service\": \"gateway-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.217841664, \"last\": 0.0, \"min\": 0.0, \"max\": 0.217972736, \"mean\": 0.130843, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.159121408, \"last\": 0.0, \"min\": 0.0, \"max\": 0.15925248, \"mean\": 0.09603, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.5\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.079429632, \"last\": 0.0, \"min\": 0.0, \"max\": 0.079560704, \"mean\": 0.046887, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079429632}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079429632}",
+          "evidence_refs": "E14"
+        },
+        {
+          "round": 5,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds_count\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 120, \"first\": 43612.0, \"last\": 43648.0, \"min\": 43612.0, \"max\": 43648.0, \"mean\": 43634.5, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 43612.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 43613.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 43648.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 120, \"first\": 19270.0, \"last\": 36692.0, \"min\": 19270.0, \"max\": 36692.0, \"mean\": 32375.216667, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 19270.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 20062.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 36692.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 120, \"first\": 21621.0, \"last\": 21666.0, \"min\": 21621.0, \"max\": 21666.0, \"mean\": 21648.85, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 21621.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 21621.0}, {\"time",
+          "evidence_refs": "E15"
+        },
+        {
+          "round": 6,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds_max\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 121, \"first\": 0.077237599, \"last\": 0.570406633, \"min\": 0.077237599, \"max\": 0.570406633, \"mean\": 0.490252, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.570406633}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 121, \"first\": 0.230505816, \"last\": 0.340454201, \"min\": 0.230505816, \"max\": 0.340454201, \"mean\": 0.313216, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.340454201}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 121, \"first\": 0.029465143, \"last\": 0.118194054, \"min\": 0.029465143, \"max\": 0.118194054, \"mean\": 0.103408, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.029465143}, {",
+          "evidence_refs": "E16"
+        },
+        {
+          "round": 6,
+          "title": "query_logs: {\"end\": \"\", \"keywords\": \"ERROR,WARN,status=5\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_logs",
+          "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(ERROR|WARN|status=5)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 62, \"partial\": false, \"fetchedAt",
+          "evidence_refs": "E17"
+        },
+        {
+          "round": 7,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"http_server_requests_seconds{uri=\\\"/product/{id}\\\",quantile=\\\"0.95\\\"}\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"error\": \"Prometheus 查询失败: Prometheus 返回 HTTP 400，响应: {\\\"status\\\":\\\"error\\\",\\\"errorType\\\":\\\"bad_data\\\",\\\"error\\\":\\\"invalid parameter \\\\\\\"query\\\\\\\": 1:66: parse error: unexpected \\\\\\\"{\\\\\\\"\\\"}\", \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_server_requests_seconds{uri=\\\"/product/{id}\\\",quantile=\\\"0.95\\\"}{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 56, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.083791500\"}, \"notObtained\": false}",
+          "evidence_refs": "E18"
+        },
+        {
+          "round": 7,
+          "title": "query_metrics: {\"end\": \"\", \"metric\": \"jvm_gc_pause_seconds\", \"service\": \"product-service\", \"start\": \"\"}",
+          "tool": "query_metrics",
+          "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"jvm_gc_pause_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.160610100\"}, \"notObtained\": false}",
+          "evidence_refs": "E19"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E01",
+          "evidence_type": "alert",
+          "source": "tool:query_alerts",
+          "locator": "round=1 query=alert 表（service=product-service）（2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500） effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500",
+          "observation": "{\"tool\": \"query_alerts\", \"source\": \"alert-history\", \"mock\": false, \"alertCount\": 2, \"alerts\": [{\"fingerprint\": \"alert-9158\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:20:36\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"firing\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"firing\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超过 20\"}, {\"fingerprint\": \"alert-9159\", \"alertName\": \"ServiceP95LatencyHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"resolved\", \"startsAt\": \"2026-12-24T21:22:06\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"resolved\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"resolved\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceP95LatencyHigh\\\",\\\"metric\\\":\\\"p95_ms\\\",\\\"rule\\\":\\\"http_latency\\\",\\\"scale\\\":\\\"1000\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"200\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"product-service p95 延迟超\"}], \"provenance\": {\"adapterType\": \"alert-history\", \"query\": \"alert 表（service=product-service）（2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500）\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:18.854096500\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:18.862140\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E02",
+          "evidence_type": "event",
+          "source": "tool:get_service_state",
+          "locator": "round=1 query=docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes） timeRange=默认窗口",
+          "observation": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"product-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 0.42, \"memoryMb\": 154.4, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 923, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.834954100\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E03",
+          "evidence_type": "topology",
+          "source": "tool:get_topology",
+          "locator": "round=1 query=受管拓扑版本 v2（deploy_sync） timeRange=默认窗口",
+          "observation": "{\"tool\": \"get_topology\", \"source\": \"service-topology\", \"mock\": false, \"nodeCount\": 7, \"edgeCount\": 7, \"nodes\": [{\"service\": \"gateway-service\", \"kind\": \"business\"}, {\"service\": \"notify-service\", \"kind\": \"business\"}, {\"service\": \"ops-log-collector\", \"kind\": \"business\"}, {\"service\": \"order-service\", \"kind\": \"business\"}, {\"service\": \"payment-service\", \"kind\": \"business\"}, {\"service\": \"product-service\", \"kind\": \"business\"}, {\"service\": \"user-service\", \"kind\": \"business\"}], \"edges\": [{\"from\": \"gateway-service\", \"to\": \"order-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"user-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"notify-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"payment-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"payment-service\", \"to\": \"product-service\", \"kind\": \"seed\"}], \"provenance\": {\"adapterType\": \"service-topology\", \"query\": \"受管拓扑版本 v2（deploy_sync）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:19.894221100\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E04",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=2 query=http_server_requests_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:20.902745300",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 117, \"first\": 0.079560704, \"last\": 0.01179648, \"min\": 0.01179648, \"max\": 0.5701632, \"mean\": 0.210902, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079560704}, {\"timestampEpochSecond\": 1798118599, \"value\": 0.01179648}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 117, \"first\": 0.12156928, \"last\": 0.0, \"min\": 0.0, \"max\": 0.142573568, \"mean\": 0.084115, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": ",
+          "supports": "support"
+        },
+        {
+          "id": "E05",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=2 query=process_cpu_usage{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 1, \"omittedSeriesCount\": 0, \"series\": [{\"metric\": \"process_cpu_usage\", \"labels\": {\"__name__\": \"process_cpu_usage\", \"application\": \"product-service\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 118, \"first\": 0.263, \"last\": 0.004166666666666667, \"min\": 0.0, \"max\": 0.5371428571428571, \"mean\": 0.179095, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.263}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.256}, {\"timestampEpochSecond\": 1798118601, \"value\": 0.004166666666666667}]}], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"process_cpu_usage{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.000738600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 78, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.082200500\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E06",
+          "evidence_type": "event",
+          "source": "tool:get_deploy_history",
+          "locator": "round=2 query=docker inspect product-service（镜像/创建/启动/重启事实） timeRange=默认窗口",
+          "observation": "{\"tool\": \"get_deploy_history\", \"source\": \"docker-deploy\", \"mock\": false, \"deploymentCount\": 2, \"deployments\": [{\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-22 08:43:03\", \"summary\": \"容器启动，镜像 cascade-fault-lab-product-service\"}, {\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-14 19:35:05\", \"summary\": \"容器创建，镜像 cascade-fault-lab-product-service，来源 docker inspect\"}], \"provenance\": {\"adapterType\": \"docker-deploy\", \"connectorId\": 103, \"connectorName\": \"部署历史\", \"environment\": \"default\", \"query\": \"docker inspect product-service（镜像/创建/启动/重启事实）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 669, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:21.788501700\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E07",
+          "evidence_type": "log",
+          "source": "tool:query_logs",
+          "locator": "round=2 query={service=\"product-service\"} |~ \"(?i)(error|exception|timeout|slow)\" effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800",
+          "observation": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.403\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.403+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.404\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.404+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(error|exception|timeout|slow)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:21.822331800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 87, \"partial\": false, \"fe",
+          "supports": "support"
+        },
+        {
+          "id": "E08",
+          "evidence_type": "trace",
+          "source": "tool:get_trace",
+          "locator": "round=3 query={job=\"cascade-fault-lab\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400 partial=达到 trace.maxLines 行数上限: 20000",
+          "observation": "{\"tool\": \"get_trace\", \"source\": \"log-trace\", \"mock\": false, \"traceCount\": 50, \"traces\": [{\"traceId\": \"b7ae66af457f3eea\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 301, \"hasError\": false}, {\"traceId\": \"1fafbe1de50b98eb\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 292, \"hasError\": false}, {\"traceId\": \"499b131d0320826a\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 282, \"hasError\": false}, {\"traceId\": \"f83e9c5f9bc6612c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 281, \"hasError\": false}, {\"traceId\": \"4176f8d8ce51be89\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 274, \"hasError\": false}, {\"traceId\": \"2c1f858c63892bd2\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 263, \"hasError\": false}, {\"traceId\": \"03e17f6ce6d2fb29\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 261, \"hasError\": false}, {\"traceId\": \"27886f5075f8c7e6\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 256, \"hasError\": false}, {\"traceId\": \"039fa523c9cd0b33\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}, {\"traceId\": \"dac7be6b4789b58c\", \"service\": \"gateway-service\", \"spanCount\": 2, \"durationMs\": 250, \"hasError\": false}], \"provenance\": {\"adapterType\": \"log-trace\", \"connectorId\": 24, \"connectorName\": \"调用链重建\", \"environment\": \"default\", \"query\": \"{job=\\\"cascade-fault-lab\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:22.822585400\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 940, \"partial\": true, \"partialReason\": \"达到 trace.maxLines 行数上限: 20000\", \"fetchedAt\": \"2026-12-24T21:22:23.765314600\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E09",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=3 query=jvm_memory_used_bytes{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:23.821493800",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 8, \"omittedSeriesCount\": 3, \"series\": [{\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"Metaspace\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 68197416.0, \"last\": 68201672.0, \"min\": 68197416.0, \"max\": 68201672.0, \"mean\": 68200744.134454, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 68197416.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 68199072.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 68201672.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Eden Space\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 32998368.0, \"last\": 20159136.0, \"min\": 166648.0, \"max\": 34909008.0, \"mean\": 19300962.016807, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 32998368.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 27867864.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 20159136.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Tenured Gen\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 119, \"first\": 31937560.0, \"last\": 32279944.0, \"min\": 31937560.0, \"max\": 32279944.0, \"mean\": 32207079.731092, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 31937560.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 31989520.0}, {\"timestampEpochSecond\": 1798118603, \"value\": 32279944.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"CodeHeap 'profiled nmethods'\", \"instance\": \"product-serv",
+          "supports": "support"
+        },
+        {
+          "id": "E10",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=3 query=http_server_requests_seconds{service=\"order-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:23.923284700",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 12, \"omittedSeriesCount\": 7, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 119, \"first\": 0.00589824, \"last\": 0.011403264, \"min\": 0.00589824, \"max\": 0.050200576, \"mean\": 0.01836, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.00589824}, {\"timestampEpochSecond\": 1798118603, \"value\": 0.011403264}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"order-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"order-service:8083\", \"job\": \"order-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"order-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 119, \"first\": 0.002588672, \"last\": 0.003080192, \"min\": 0.00147456, \"max\": 0.008060928, \"mean\": 0.0043, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.002588",
+          "supports": "support"
+        },
+        {
+          "id": "E11",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=4 query=http_client_requests_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_client_requests_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.370273600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.413543900\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E12",
+          "evidence_type": "log",
+          "source": "tool:query_logs",
+          "locator": "round=4 query={service=\"product-service\"} |~ \"(?i)(durationMs)\" effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700",
+          "observation": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(durationMs)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.439131700\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 76, \"partial\": false, \"fetchedAt\": \"2026-",
+          "supports": "support"
+        },
+        {
+          "id": "E13",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=4 query=hikaricp_connections_acquire_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"hikaricp_connections_acquire_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:25.565148800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 198, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:25.766879200\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E14",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=5 query=http_server_requests_seconds{service=\"gateway-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:26.710330",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 18, \"omittedSeriesCount\": 13, \"series\": [{\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.99\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.217841664, \"last\": 0.0, \"min\": 0.0, \"max\": 0.217972736, \"mean\": 0.130843, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.217841664}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.95\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.159121408, \"last\": 0.0, \"min\": 0.0, \"max\": 0.15925248, \"mean\": 0.09603, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.159121408}, {\"timestampEpochSecond\": 1798118605, \"value\": 0.0}]}, {\"metric\": \"http_server_requests_seconds\", \"labels\": {\"__name__\": \"http_server_requests_seconds\", \"application\": \"gateway-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"gateway-service:8080\", \"job\": \"gateway-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"quantile\": \"0.5\", \"service\": \"gateway-service\", \"status\": \"200\", \"uri\": \"UNKNOWN\"}, \"pointCount\": 120, \"first\": 0.079429632, \"last\": 0.0, \"min\": 0.0, \"max\": 0.079560704, \"mean\": 0.046887, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.079429632}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.079429632}",
+          "supports": "support"
+        },
+        {
+          "id": "E15",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=5 query=http_server_requests_seconds_count{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:26.787247900",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 120, \"first\": 43612.0, \"last\": 43648.0, \"min\": 43612.0, \"max\": 43648.0, \"mean\": 43634.5, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 43612.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 43613.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 43648.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 120, \"first\": 19270.0, \"last\": 36692.0, \"min\": 19270.0, \"max\": 36692.0, \"mean\": 32375.216667, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 19270.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 20062.0}, {\"timestampEpochSecond\": 1798118605, \"value\": 36692.0}]}, {\"metric\": \"http_server_requests_seconds_count\", \"labels\": {\"__name__\": \"http_server_requests_seconds_count\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 120, \"first\": 21621.0, \"last\": 21666.0, \"min\": 21621.0, \"max\": 21666.0, \"mean\": 21648.85, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 21621.0}, {\"timestampEpochSecond\": 1798118369, \"value\": 21621.0}, {\"time",
+          "supports": "support"
+        },
+        {
+          "id": "E16",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=6 query=http_server_requests_seconds_max{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.021319100",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 6, \"omittedSeriesCount\": 1, \"series\": [{\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/prometheus\"}, \"pointCount\": 121, \"first\": 0.077237599, \"last\": 0.570406633, \"min\": 0.077237599, \"max\": 0.570406633, \"mean\": 0.490252, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.077237599}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.570406633}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/product/{id}\"}, \"pointCount\": 121, \"first\": 0.230505816, \"last\": 0.340454201, \"min\": 0.230505816, \"max\": 0.340454201, \"mean\": 0.313216, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118369, \"value\": 0.230505816}, {\"timestampEpochSecond\": 1798118607, \"value\": 0.340454201}]}, {\"metric\": \"http_server_requests_seconds_max\", \"labels\": {\"__name__\": \"http_server_requests_seconds_max\", \"application\": \"product-service\", \"error\": \"none\", \"exception\": \"none\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"method\": \"GET\", \"outcome\": \"SUCCESS\", \"service\": \"product-service\", \"status\": \"200\", \"uri\": \"/actuator/health\"}, \"pointCount\": 121, \"first\": 0.029465143, \"last\": 0.118194054, \"min\": 0.029465143, \"max\": 0.118194054, \"mean\": 0.103408, \"points\": [{\"timestampEpochSecond\": 1798118367, \"value\": 0.029465143}, {",
+          "supports": "support"
+        },
+        {
+          "id": "E17",
+          "evidence_type": "log",
+          "source": "tool:query_logs",
+          "locator": "round=6 query={service=\"product-service\"} |~ \"(?i)(ERROR|WARN|status=5)\" effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600",
+          "observation": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.405\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.405+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanId\\\":\\\"56ba4d2e4d5a5931\\\",\\\"parentSpanId\\\":\\\"565cdfcd3ef99402\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"4\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=4\\\",\\\"logger\\\":\\\"\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.408\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.408+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"4df730fc396a466e\\\",\\\"spanId\\\":\\\"3b305048fbd229b5\\\",\\\"parentSpanId\\\":\\\"4df730fc396a466e\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product loaded id=1 name=keyboard stock=920822\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-24T21:21:13.409\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-24T21:21:13.409+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanId\\\":\\\"f71ad015b70c8a70\\\",\\\"parentSpanId\\\":\\\"c9c15e14a7f57e4f\\\",\\\"spanName\\\":\\\"GET /product/1\\\",\\\"durationMs\\\":\\\"9\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=9\\\",\\\"logger\\\":\\\"\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(ERROR|WARN|status=5)\\\"\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:28.101189600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 62, \"partial\": false, \"fetchedAt",
+          "supports": "support"
+        },
+        {
+          "id": "E18",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=7 query=http_server_requests_seconds{uri=\"/product/{id}\",quantile=\"0.95\"}{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"error\": \"Prometheus 查询失败: Prometheus 返回 HTTP 400，响应: {\\\"status\\\":\\\"error\\\",\\\"errorType\\\":\\\"bad_data\\\",\\\"error\\\":\\\"invalid parameter \\\\\\\"query\\\\\\\": 1:66: parse error: unexpected \\\\\\\"{\\\\\\\"\\\"}\", \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"http_server_requests_seconds{uri=\\\"/product/{id}\\\",quantile=\\\"0.95\\\"}{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.023028\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 56, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.083791500\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E19",
+          "evidence_type": "metric",
+          "source": "tool:query_metrics",
+          "locator": "round=7 query=jvm_gc_pause_seconds{service=\"product-service\"} effectiveWindow=2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800",
+          "observation": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"jvm_gc_pause_seconds{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"effectiveWindow\": \"2026-12-24T21:19:27 ~ 2026-12-24T21:23:29.117685800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 38, \"partial\": false, \"fetchedAt\": \"2026-12-24T21:22:29.160610100\"}, \"notObtained\": false}",
+          "supports": "support"
+        },
+        {
+          "id": "E20",
+          "evidence_type": "event",
+          "source": "alert-history",
+          "locator": "alert-9158 / alert-9159",
+          "observation": "product-service 的 ServiceP95LatencyHigh 告警：p95_ms 峰值 570.16ms（阈值 200ms），21:20:27 触发，21:22:06 恢复，属短时抖动型延迟异常。",
+          "supports": "support"
+        },
+        {
+          "id": "E21",
+          "evidence_type": "event",
+          "source": "prometheus",
+          "locator": "http_server_requests_seconds{service=product-service,uri=/actuator/prometheus,quantile=0.95}",
+          "observation": "p95 最大值 0.570s，与告警值一致；但业务接口 /product/{id} 的 p95 最大值仅 0.1426s，未超阈值，说明超阈值样本集中在 /actuator/prometheus 抓取路径。",
+          "supports": "support"
+        },
+        {
+          "id": "E22",
+          "evidence_type": "event",
+          "source": "prometheus",
+          "locator": "http_server_requests_seconds_max{service=product-service}",
+          "observation": "/actuator/prometheus 的 max 从 0.077s 升至 0.570s；/product/{id} max 0.23~0.34s；/actuator/health max 0.118s。",
+          "supports": "support"
+        },
+        {
+          "id": "E23",
+          "evidence_type": "event",
+          "source": "docker-state",
+          "locator": "product-service",
+          "observation": "容器 running，restartCount=0，cpuPercent=0.42，memoryMb=154.4，无资源瓶颈迹象。",
+          "supports": "support"
+        },
+        {
+          "id": "E24",
+          "evidence_type": "event",
+          "source": "prometheus",
+          "locator": "process_cpu_usage{service=product-service}",
+          "observation": "CPU 使用率均值 0.179，峰值 0.537，窗口末降至 0.004，无持续 CPU 饱和。",
+          "supports": "support"
+        },
+        {
+          "id": "E25",
+          "evidence_type": "event",
+          "source": "prometheus",
+          "locator": "jvm_memory_used_bytes{service=product-service}",
+          "observation": "Tenured Gen 稳定在约 32MB，Eden 在 0.17~34.9MB 间波动，无内存泄漏或堆压力迹象。",
+          "supports": "support"
+        },
+        {
+          "id": "E26",
+          "evidence_type": "event",
+          "source": "loki",
+          "locator": "{service=product-service} |~ (error|exception|timeout|slow)",
+          "observation": "日志均为 INFO 级，span completed status=200 durationMs=4/9，无 ERROR/WARN/5xx 记录。",
+          "supports": "support"
+        },
+        {
+          "id": "E27",
+          "evidence_type": "event",
+          "source": "prometheus",
+          "locator": "http_server_requests_seconds_count{service=product-service,uri=/product/{id}}",
+          "observation": "业务接口计数从 19270 增至 36692，窗口内请求量明显上升，存在流量突增可能。",
+          "supports": "support"
+        },
+        {
+          "id": "E28",
+          "evidence_type": "event",
+          "source": "docker-deploy",
+          "locator": "product-service",
+          "observation": "最近变更 2026-12-22 08:43 容器启动，事故窗口内无新部署。",
+          "supports": "support"
+        },
+        {
+          "id": "E29",
+          "evidence_type": "event",
+          "source": "prometheus",
+          "locator": "http_server_requests_seconds{service=order-service} / {service=gateway-service}",
+          "observation": "order-service p95 最大 0.050s、gateway-service p95 最大 0.159s，均未超阈值，异常未向上游扩散。",
+          "supports": "support"
+        },
+        {
+          "id": "N1",
+          "evidence_type": "not_obtained",
+          "source": "not_obtained",
+          "locator": "—",
+          "observation": "product-service 下游依赖（数据库/外部 HTTP）的调用耗时指标，无法确认是否存在慢 SQL 或外部依赖拖慢",
+          "supports": "not_obtained"
+        },
+        {
+          "id": "N2",
+          "evidence_type": "not_obtained",
+          "source": "not_obtained",
+          "locator": "—",
+          "observation": "按时间点对齐的 p95 逐秒曲线（工具仅返回首/末/极值），无法确认 570ms 尖峰与请求量突增的精确时序关系",
+          "supports": "not_obtained"
+        },
+        {
+          "id": "N3",
+          "evidence_type": "not_obtained",
+          "source": "not_obtained",
+          "locator": "—",
+          "observation": "业务接口 /product/{id} 的 p95 分位序列（查询语法被 Prometheus 拒绝），无法确认业务路径是否也超阈值",
+          "supports": "not_obtained"
+        },
+        {
+          "id": "N4",
+          "evidence_type": "not_obtained",
+          "source": "not_obtained",
+          "locator": "—",
+          "observation": "调用链中 product-service 自身 span 的耗时明细（get_trace 仅返回 gateway-service 顶层 span，且 partial=true 达到行数上限）",
+          "supports": "not_obtained"
+        },
+        {
+          "id": "N5",
+          "evidence_type": "not_obtained",
+          "source": "not_obtained",
+          "locator": "—",
+          "observation": "容器/网络层指标（网络延迟、丢包、连接数），无法排除网络抖动",
+          "supports": "not_obtained"
+        }
+      ],
+      "cost": 0.047959,
+      "model": "deepseek-flash",
+      "durationMs": 17855
+    }
+  }
+}

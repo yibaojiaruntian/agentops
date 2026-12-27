@@ -1,0 +1,140 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 9216,
+    "incidentId": 9034,
+    "method": "agent",
+    "verdict": "likely",
+    "confidence": "moderate",
+    "rootCauseService": "product-service",
+    "faultType": "network",
+    "explanation": "告警显示 gateway-service 的 p95 和平均延迟均超过 200ms。gateway 自身 CPU、内存和重启次数均正常，且 /actuator/prometheus 端点耗时仅毫秒级，说明慢在业务转发路径。下游 user-service、order-service 延迟正常，而 product-service 的 /product/{id} 与 /actuator/health 延迟同步抬升（p99 达 2.0s、health p95 达 1.2s）。关键对照是：gateway 侧 GET /api/product/1 的 span 耗时 802ms，而 product-service 侧同一请求自身处理仅 1~4ms，且无任何错误日志。这说明约 800ms 的耗时发生在 gateway 与 product-service 之间的网络或连接环节，而不是任一服务的 CPU、内存或业务逻辑。因此根因指向 product-service 侧的网络链路异常（延迟型），gateway 的延迟是转发被拖慢后的表现。由于缺少网络层指标与出站客户端耗时数据，置信度为 moderate。",
+    "nextSteps": "[\"检查 gateway-service 到 product-service 的网络链路：丢包、重传、连接建立耗时、DNS 解析与连接池复用情况\",\"补充采集 gateway 出站 HTTP 客户端耗时指标与 product-service 数据库连接池指标，确认是否存在连接获取等待\",\"检查 product-service 所在主机或容器的网络限流、iptables/TC 规则与 sidecar 代理状态\",\"若确认网络链路异常，考虑重启或迁移 product-service 实例、调整连接池与超时配置以缓解 gateway 侧延迟\"]",
+    "model": "deepseek-flash",
+    "cost": 0.051572,
+    "durationMs": 66762,
+    "sourceNote": "实时诊断（deepseek-flash）",
+    "createdAt": "2026-12-24 21:53:05",
+    "evidence": [
+      {
+        "id": "E01",
+        "evidenceType": "",
+        "source": "alert-history",
+        "locator": "alert-9196/alert-9199",
+        "observation": "gateway-service 的 p95_ms=805.3、avg_latency_ms=747.3，均超过 200ms 阈值，告警状态为 firing，开始时间为 21:49:27",
+        "supports": "support"
+      },
+      {
+        "id": "E02",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=\"gateway-service\"}",
+        "observation": "gateway 自身处理耗时很高：uri=UNKNOWN 的 p95 最大为 1.174s、p99 最大为 2.382s、p50 最大为 0.805s；而 /actuator/prometheus 仅约 0.003~0.015s，说明慢在业务转发路径，不在自身框架",
+        "supports": "support"
+      },
+      {
+        "id": "E03",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "process_cpu_usage / jvm_memory_used_bytes{service=\"gateway-service\"}",
+        "observation": "gateway 的 CPU 均值约 0.005（最大 0.035），内存为 125MB，restartCount=0，因此可以排除资源瓶颈",
+        "supports": "support"
+      },
+      {
+        "id": "E04",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=\"product-service\"}",
+        "observation": "product-service 的 /product/{id} p99 最大为 1.996s、p95 最大为 0.403s；/actuator/health 的 p95 从 0.0046s 升至 1.208s，说明该服务侧也出现延迟抬升",
+        "supports": "support"
+      },
+      {
+        "id": "E05",
+        "evidenceType": "",
+        "source": "loki",
+        "locator": "product-service span completed",
+        "observation": "product-service 自身业务 span 的 durationMs 仅为 1~4ms（status=200），说明其内部处理很快，延迟发生在请求到达或返回的链路上",
+        "supports": "support"
+      },
+      {
+        "id": "E06",
+        "evidenceType": "",
+        "source": "loki",
+        "locator": "gateway-service GET /api/product/1",
+        "observation": "gateway 的 span durationMs=802，而 product-service 侧同一请求仅 1~4ms，两者相差约 800ms，说明耗时发生在 gateway 与 product-service 之间的网络或连接环节",
+        "supports": "support"
+      },
+      {
+        "id": "E07",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "process_cpu_usage / jvm_memory_used_bytes{service=\"product-service\"}",
+        "observation": "product-service 的 CPU 均值约 0.0087（最大 0.08），堆内存稳定（Tenured 约 34MB，无增长），因此可以排除 CPU 和内存瓶颈",
+        "supports": "support"
+      },
+      {
+        "id": "E08",
+        "evidenceType": "",
+        "source": "docker-deploy",
+        "locator": "deploy_history gateway-service / product-service",
+        "observation": "两个服务最近一次变更均为 2026-12-22 08:43 的容器启动，早于事故时间 21:49，因此可以排除近期变更",
+        "supports": "support"
+      },
+      {
+        "id": "E09",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "hikaricp_connections_acquire_seconds / jdbc_connections_active{service=\"product-service\"}",
+        "observation": "没有返回任何序列，因此无法取得数据库连接池证据",
+        "supports": "support"
+      },
+      {
+        "id": "E10",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_client_requests_seconds{service=\"gateway-service\"}",
+        "observation": "没有返回任何序列，因此无法直接取得 gateway 出站调用的耗时指标",
+        "supports": "support"
+      }
+    ],
+    "ruledOut": [
+      {
+        "id": "X1",
+        "item": "gateway-service CPU/内存资源瓶颈",
+        "basis": "process_cpu_usage 均值 0.005、内存 125MB、restartCount=0，均处于低位"
+      },
+      {
+        "id": "X2",
+        "item": "product-service CPU/内存资源瓶颈",
+        "basis": "process_cpu_usage 均值 0.0087、堆内存稳定无增长"
+      },
+      {
+        "id": "X3",
+        "item": "近期部署变更",
+        "basis": "两服务最近变更均为 12-22 08:43 容器启动，早于事故 21:49"
+      },
+      {
+        "id": "X4",
+        "item": "product-service 内部业务逻辑慢",
+        "basis": "其自身 span durationMs 仅 1~4ms，status=200"
+      },
+      {
+        "id": "X5",
+        "item": "user-service / order-service 侧延迟",
+        "basis": "user-service p95 约 0.007s、order-service p95 约 0.009s，均正常"
+      },
+      {
+        "id": "X6",
+        "item": "错误或异常导致的延迟",
+        "basis": "gateway 与 product-service 日志均为 INFO、status=200，无 error/exception/timeout 记录"
+      }
+    ],
+    "notObtained": [
+      "gateway-service 出站 HTTP 客户端耗时指标（http_client_requests_seconds 无数据）",
+      "product-service 数据库连接池指标（hikaricp/jdbc 无数据）",
+      "网络层指标（丢包、重传、连接建立耗时）未取得",
+      "调用链 span 级父子耗时明细（get_trace 仅返回 traceId 与总时长，未返回 span 明细）"
+    ]
+  }
+}

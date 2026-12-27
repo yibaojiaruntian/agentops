@@ -1,0 +1,1353 @@
+[
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_211237",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_211237",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 496,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 496
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 进程级 CPU avg=0.20（其余服务中位数 0.02，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 496
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_211957",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_211957",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 573,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 573
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 进程级 CPU avg=0.44（其余服务中位数 0.00，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 573
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_213247",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_213247",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 0,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 551,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "memory",
+          "expected_fault_type_lab": "mem",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": false,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 551
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R7_unknown",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "没有命中任何一条故障规则，也没有可归因的证据 -> 故障类型 unknown，不给根因服务（弃权优于硬猜）",
+          "rules_fired": [
+            "R7_unknown"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.0,
+          "duration_ms": 551
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_213837",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_213837",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 0,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 762,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "memory",
+          "expected_fault_type_lab": "mem",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": false,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 762
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R7_unknown",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "没有命中任何一条故障规则，也没有可归因的证据 -> 故障类型 unknown，不给根因服务（弃权优于硬猜）",
+          "rules_fired": [
+            "R7_unknown"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.0,
+          "duration_ms": 762
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_214427",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_214427",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 0,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 61,
+      "trials": [
+        {
+          "expected_service": "gateway-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_delay",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "gateway-service",
+          "got_fault_type": "network",
+          "got_raw_fault_type": "network",
+          "verdict": "likely",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": false,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": false,
+          "correct": true,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 61
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "moderate",
+          "root_cause_service": "gateway-service",
+          "fault_type": "network",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R6_network",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "gateway-service 的 100% 耗时花在自己身上（平均自耗时 407 ms，阈值 100 ms），下游服务本身很快 -> 判为 network（出网延迟）",
+          "rules_fired": [
+            "R6_network"
+          ],
+          "raw_fault_type": "network",
+          "cost_yuan": 0.0,
+          "duration_ms": 61
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_214857",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_214857",
+    "category": "normal",
+    "relation": "cascade",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 0,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 152,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_delay",
+          "should_conclude": true,
+          "alert_relation": "cascade",
+          "got_service": "product-service",
+          "got_fault_type": "network",
+          "got_raw_fault_type": "network",
+          "verdict": "likely",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": false,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": false,
+          "correct": true,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 152
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "moderate",
+          "root_cause_service": "product-service",
+          "fault_type": "network",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R6_network",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 的 db_query p95 峰值 1442.8 ms 虽高，但该服务 100% 的时间花在自己身上（在等网络）-> 不判 slow_sql，交给网络规则; product-service 的 100% 耗时花在自己身上（平均自耗时 411 ms，阈值 100 ms），下游服务本身很快 -> 判为 network（出网延迟）",
+          "rules_fired": [
+            "R6_network"
+          ],
+          "raw_fault_type": "network",
+          "cost_yuan": 0.0,
+          "duration_ms": 152
+        }
+      ]
+    }
+  },
+  {
+    "method": "llm",
+    "sampleId": "incident_20261224_211237",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_211237",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        7
+      ],
+      "cost_yuan_total": 0.010763,
+      "duration_ms_total": 6272,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "possible",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": false,
+          "evidence_count": 7,
+          "cost_yuan": 0.010763,
+          "duration_ms": 6272
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "possible",
+          "confidence": "moderate",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "traces.json",
+              "locator": "span 自耗时聚合",
+              "observation": "product-service 自耗时合计 752362ms，占全链路自耗时 55.3%，为最高；其 POST /product/batch 均耗时 487ms、自耗时 157.1ms，POST /product/stock/deduct 均耗时 169.4ms、自耗时 169.4ms。",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "最慢 3 条 trace",
+              "observation": "最慢 trace 中 product-service POST /product/batch 耗时 1763~1840ms，是端到端 2778~2808ms 的主要构成；payment-service 与 stock/deduct 为其下游子 span。",
+              "supports": "support"
+            },
+            {
+              "source": "metrics.csv",
+              "locator": "process_cpu_usage",
+              "observation": "product-service 进程 CPU 峰值 0.5518、均值 0.2026，显著高于 payment-service 0.2265/0.0772、order-service 0.1794/0.0576、gateway-service 0.1058/0.0207；未命中满刻度。",
+              "supports": "support"
+            },
+            {
+              "source": "metrics.csv",
+              "locator": "http_server_requests_seconds",
+              "observation": "product-service POST /product/batch p95 峰值 1870.7ms、p99 峰值 1874.9ms；POST /product/stock/deduct p95 峰值 435.7ms、p99 峰值 603.5ms；order-service POST /order p99 峰值 2810.2ms，与 product-service 慢请求时间吻合。",
+              "supports": "support"
+            },
+            {
+              "source": "metrics.csv",
+              "locator": "db_query_seconds",
+              "observation": "product-service 各 DB 操作 p95 峰值仅 117~134ms，slow_sql 全程为 0；payment-service insert_payment p95 峰值 435.7ms，但 payment-service 自耗时占比 27.2% 低于 product-service。",
+              "supports": "support"
+            },
+            {
+              "source": "metrics.csv",
+              "locator": "HikariCP / cache / MQ",
+              "observation": "product-service HikariCP 活跃连接峰值 3、末点 0；缓存命中率 100%→90.6%；MQ notify-service p99 峰值 17.8ms，order-service publish p99 峰值 335.5ms，均不足以解释主延迟。",
+              "supports": "support"
+            },
+            {
+              "source": "docker_stats.csv",
+              "locator": "container cpu_percent",
+              "observation": "product-service 容器 CPU 峰值仅 1.11%、均值 0.38%，与 JVM 进程 CPU 0.5518 不一致；容器视角未显示 CPU 饱和。",
+              "supports": "support"
+            }
+          ],
+          "ruled_out": [
+            {
+              "item": "错误/异常导致的失败",
+              "basis": "hasError=true trace 为 0/2304，errorType 非空 span 为 0/16128；order_create_total 正常增长到 2304，payment_fail_total 与 stock_deduct_fail_total 均为 0。"
+            },
+            {
+              "item": "payment-service 为主因",
+              "basis": "payment-service 自耗时占比 27.2%，低于 product-service 的 55.3%；其 DB insert_payment p95 峰值 435.7ms 虽高，但最慢 trace 中 payment 耗时 949~972ms 且包含下游 stock/deduct，主耗时仍集中在 product-service batch。"
+            },
+            {
+              "item": "慢 SQL",
+              "basis": "product-service slow_sql 全程为 0，各 DB 操作 p95 峰值 117~134ms，远低于 HTTP 延迟峰值 1870ms。"
+            },
+            {
+              "item": "连接池耗尽",
+              "basis": "product-service HikariCP 活跃连接峰值仅 3、末点 0；payment-service 峰值 4、末点 0。"
+            },
+            {
+              "item": "MQ 阻塞",
+              "basis": "notify-service MQ p99 峰值 17.8ms；order-service publish p99 峰值 335.5ms，占比小。"
+            },
+            {
+              "item": "内存瓶颈",
+              "basis": "各服务 JVM 堆峰值 55~65MB，容器内存全程稳定无增长。"
+            },
+            {
+              "item": "gateway/order 自身瓶颈",
+              "basis": "gateway 自耗时占比 3.1%，order-service 14.3%，均低于 product-service；其高延迟主要来自下游 product-service。"
+            }
+          ],
+          "not_obtained": [
+            "GC 次数与停顿、线程池队列深度、连接池等待时长、HTTP 客户端连接池等细粒度指标",
+            "同一并发、同一链路、无故障的基线延迟及故障恢复后对照窗口",
+            "product-service 进程 CPU 0.5518 与容器 CPU 1.11% 不一致的原因（采样口径/瞬时值差异）",
+            "product-service 内部具体热点方法或线程栈信息"
+          ],
+          "explanation": "窗口内无错误、无失败计数，延迟型异常集中在 product-service：其自耗时占全链路 55.3%，POST /product/batch 与 /product/stock/deduct 的 p95/p99 峰值达 1.87s 与 0.6s，最慢 trace 中 batch 耗时 1.76~1.84s 是端到端 2.8s 的主要构成。同时 product-service 的 JVM 进程 CPU 峰值 0.5518、均值 0.2026 为所有服务最高，而 DB 查询、连接池、缓存、MQ、内存均未显示瓶颈，错误计数为 0。因此最可能的方向是 product-service 的 CPU 竞争/计算热点导致处理变慢，并沿调用链放大到 order 与 gateway。但容器 CPU 峰值仅 1.11% 与 JVM 进程 CPU 不一致，且缺少 GC/线程池/基线对照，无法完全确认 CPU 饱和，故给 possible 而非 likely。",
+          "next_steps": [
+            "补充采集 product-service 的 GC 停顿、线程池队列深度、CPU 使用率时序与线程栈，确认是否存在计算热点或 GC 抖动",
+            "核对 product-service 进程 CPU 与容器 CPU 的采样口径差异，排除指标口径问题",
+            "对 POST /product/batch 与 /product/stock/deduct 做方法级 profiling，定位自耗时热点",
+            "在相同并发下补充无故障基线窗口，量化 product-service 延迟放大倍数",
+            "若确认 CPU 热点，考虑限流/扩容 product-service 或优化 batch 与库存扣减逻辑"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.010763,
+          "duration_ms": 6272
+        }
+      ]
+    }
+  },
+  {
+    "method": "llm",
+    "sampleId": "incident_20261224_211957",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_211957",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        5
+      ],
+      "cost_yuan_total": 0.00827,
+      "duration_ms_total": 5039,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "possible",
+          "confidence": "weak",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": false,
+          "evidence_count": 5,
+          "cost_yuan": 0.00827,
+          "duration_ms": 5039
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "possible",
+          "confidence": "weak",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "docker_stats",
+              "locator": "container=product-service",
+              "observation": "cpu% 均值 67.78、峰值 71.81，显著高于其他容器（gateway 均值 9.57、其余 <8），且 mem 稳定在 276~278MB 无增长",
+              "supports": "support"
+            },
+            {
+              "source": "process_cpu_usage",
+              "locator": "service=product-service",
+              "observation": "JVM 进程 CPU 0.32~0.53（均值 0.438），为所有服务最高，未命中满刻度",
+              "supports": "support"
+            },
+            {
+              "source": "http_server_requests_seconds",
+              "locator": "product-service GET /product/{id}",
+              "observation": "p95 88ms（峰 92.2ms）、p99 130ms（峰 142.6ms），是唯一有非零延迟的业务 endpoint",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "span 聚合",
+              "observation": "端到端均值 76.2ms、p95 148ms、最大 403ms；product-service span 均耗时 23.4ms、最大 216ms，自耗时占比 30.7%",
+              "supports": "support"
+            },
+            {
+              "source": "错误计数",
+              "locator": "hasError / errorType / 计数器",
+              "observation": "hasError trace 0/12023，errorType 0/24033，order_create_total 与 payment/stock 失败计数全程不变，无错误类症状",
+              "supports": "support"
+            }
+          ],
+          "ruled_out": [
+            {
+              "item": "下游 payment / notify / MQ 故障",
+              "basis": "payment CPU 0.0046、MQ 延迟全程 0、payment_fail_total 0，且 trace 拓扑中未出现 payment/notify span 异常"
+            },
+            {
+              "item": "数据库慢 SQL",
+              "basis": "db_query_seconds 各 op 峰值 ≤2ms，slow_sql 全程 0，HikariCP 活跃连接峰值 0"
+            },
+            {
+              "item": "内存瓶颈 / 泄漏",
+              "basis": "各服务 JVM 堆与非堆平稳，product-service 堆 49→60MB、容器 mem 278MB 无增长"
+            },
+            {
+              "item": "缓存失效",
+              "basis": "product 缓存命中率 92.5%→94.9% 上升"
+            },
+            {
+              "item": "异常/错误类故障",
+              "basis": "无 errorType span，业务失败计数器无变化"
+            }
+          ],
+          "not_obtained": [
+            "GC 次数与停顿时间",
+            "线程池队列深度与 HTTP 客户端连接池指标",
+            "同并发无故障基线延迟与恢复后对照窗口",
+            "product-service GET /product/1 的 span durationMs（部分为 null，自耗时不可计算）",
+            "product-service 内部 CPU 热点（方法级 profile）",
+            "gateway-service 自耗时占比 69.3% 的成因（其 CPU 仅 0.18，无法确认是排队还是自身处理）"
+          ],
+          "explanation": "窗口内无任何错误（hasError 0、errorType 0、业务失败计数不变），症状是纯延迟：端到端 p95 148ms、最大 403ms，唯一非零延迟的业务 endpoint 是 product-service GET /product/{id}（p99 130ms）。资源侧 product-service 是唯一持续高 CPU 的组件（docker cpu% 均值 67.8、JVM process_cpu_usage 均值 0.438），而内存、DB、MQ、缓存、连接池均正常，因此最可疑的是 product-service 的 CPU 竞争导致其自身处理变慢。但证据偏弱：CPU 未饱和（未命中满刻度、docker 峰值 71.8%），且 gateway-service 自耗时占比 69.3% 而 CPU 仅 0.18，说明延迟也可能来自 gateway 侧排队/客户端等待，缺少基线延迟与线程池/GC 指标无法区分。故给 possible 而非 likely。",
+          "next_steps": [
+            "对 product-service 做方法级 CPU profile，确认 GET /product/{id} 路径是否存在热点（如序列化、缓存未命中回源、锁竞争）",
+            "补充采集 GC 停顿、线程池队列深度与 HTTP 客户端连接池等待时长，判断 gateway 自耗时 69.3% 的来源",
+            "在相同并发下采集无故障基线延迟，量化 product-service CPU 与 p99 的相关性",
+            "若确认 CPU 竞争，考虑扩容 product-service 实例或限制其并发/优化热点路径"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.00827,
+          "duration_ms": 5039
+        }
+      ]
+    }
+  },
+  {
+    "method": "llm",
+    "sampleId": "incident_20261224_213247",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_213247",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 0,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        8
+      ],
+      "cost_yuan_total": 0.011639,
+      "duration_ms_total": 6864,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "memory",
+          "expected_fault_type_lab": "mem",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": false,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 8,
+          "cost_yuan": 0.011639,
+          "duration_ms": 6864
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "traces.json",
+              "locator": "span 聚合",
+              "observation": "端到端均值 428.3ms、p95 755ms、最大 1536ms；自耗时占比 product-service 57.1%、payment-service 26.7%、order-service 13.1%、gateway 2.9%、notify 0.1%。最慢链路中 product-service POST /product/batch 达 1031~1106ms，其子 span payment-service POST /payment/pay 363~1016ms，再子 span product-service POST /product/stock/deduct 174~333ms。",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "span 聚合表",
+              "observation": "product-service POST /product/batch 均耗时 359.2ms（自耗时 114.1ms），POST /product/stock/deduct 均耗时 130.6ms（自耗时 130.6ms，无子 span）；payment-service POST /payment/pay 均耗时 245.1ms（自耗时 114.5ms）。",
+              "supports": "support"
+            },
+            {
+              "source": "错误与失败计数",
+              "locator": "hasError / errorType / 计数器",
+              "observation": "hasError=true 的 trace 为 0/3072，errorType 非空 span 为 0/21504；payment_fail_total、stock_deduct_fail_total 全程为 0；order_create_total 从 2304 增至 5376。仅存在标签集合中的 ('200','SUCCESS','IOException','IOException') 与 404/500 标签取值，但无对应 span 级 errorType 计数。",
+              "supports": "support"
+            },
+            {
+              "source": "进程级 CPU 使用率",
+              "locator": "process_cpu_usage 表",
+              "observation": "所有服务均未命中满刻度；product-service 均值 0.0738、峰值 0.2245；payment-service 均值 0.0632、峰值 0.2127；order-service 均值 0.0413、峰值 0.1420。",
+              "supports": "support"
+            },
+            {
+              "source": "容器资源",
+              "locator": "docker stats 表",
+              "observation": "各业务容器 cpu% 均值均低于 2%（product 1.63、payment 1.47、order 0.20、gateway 0.07），内存首末基本持平无增长；rabbitmq cpu% 峰值 78.77、均值 15.95，为容器中最高。",
+              "supports": "support"
+            },
+            {
+              "source": "数据库查询延迟",
+              "locator": "db_query_seconds",
+              "observation": "payment-service insert_payment p99 峰 175.9ms、select_payment p99 峰 167.7ms；product-service deduct_stock p99 峰 243.0ms、select_product p99 峰 234.8ms、select_product_batch p99 峰 209.7ms；slow_sql 全程为 0。",
+              "supports": "support"
+            },
+            {
+              "source": "连接池 / 缓存 / MQ",
+              "locator": "HikariCP、cache、MQ 指标",
+              "observation": "HikariCP 活跃连接 product 峰 6、payment 峰 3、user 峰 0，末点均为 0；product 缓存命中率 97.6%→94.6%；MQ notify p99 峰 17.8ms、order p99 峰 79.7ms。",
+              "supports": "support"
+            },
+            {
+              "source": "调用链时间分段",
+              "locator": "Q1→Q4",
+              "observation": "端到端均值 411.1 → 444.0 → 419.8 → 438.4 ms，四段波动不大，无单调恶化趋势。",
+              "supports": "support"
+            }
+          ],
+          "ruled_out": [
+            {
+              "item": "服务端错误/异常导致的失败",
+              "basis": "hasError=true trace 为 0/3072，errorType 非空 span 为 0/21504，payment_fail_total 与 stock_deduct_fail_total 全程为 0，order_create_total 正常增长。"
+            },
+            {
+              "item": "CPU 资源瓶颈",
+              "basis": "所有服务 process_cpu_usage 均未命中满刻度（最高均值 0.0738），容器 cpu% 均值均低于 2%，无饱和迹象。"
+            },
+            {
+              "item": "内存瓶颈/泄漏",
+              "basis": "各容器内存首末基本持平（如 product 281.7→281.7MB、payment 242.5→242.5MB），JVM 堆与非堆无持续增长。"
+            },
+            {
+              "item": "连接池耗尽",
+              "basis": "HikariCP 活跃连接峰值仅 product 6、payment 3，末点均为 0，未见打满。"
+            },
+            {
+              "item": "MQ 阻塞",
+              "basis": "notify-service consume 均耗时 0.5ms、p95 2ms；MQ 延迟 p99 峰值仅 17.8ms（notify）/79.7ms（order），远小于端到端 428ms。"
+            },
+            {
+              "item": "慢 SQL",
+              "basis": "slow_sql 操作全程为 0，无该操作记录。"
+            }
+          ],
+          "not_obtained": [
+            "无故障基线延迟（同并发、同链路、无故障对照），无法判断 428ms 均值/755ms p95 是否属于异常劣化",
+            "GC 次数与停顿、线程池队列深度、连接池等待时长、HTTP 客户端连接池等细粒度指标未采集",
+            "metrics.csv 为瞬时值快照而非完整时序，无法确认延迟峰值与资源峰值的时序因果关系",
+            "标签集合中出现的 ('200','SUCCESS','IOException','IOException') 与 404/500 标签取值缺少对应的 span 级明细与时间分布，无法定位来源服务",
+            "rabbitmq 容器 cpu% 峰值 78.77 与业务延迟之间的关联未验证（无 MQ 队列深度/发布确认耗时等指标）"
+          ],
+          "explanation": "观测显示本次压测窗口内无任何错误（hasError 0/3072、errorType 0/21504、失败计数器全为 0），CPU、内存、连接池、MQ、慢 SQL 均无饱和或异常证据，因此无法归因于常见的资源型或异常型故障。延迟方面，端到端均值 428.3ms、p95 755ms，自耗时主要集中在 product-service（57.1%，含 /product/batch 与 /product/stock/deduct）与 payment-service（26.7%），DB 查询 p99 峰值在 167~243ms 区间，但缺少无故障基线，无法判定这些耗时是正常业务开销还是故障注入导致的劣化；四分段均值也无单调恶化趋势。由于既无错误信号、也无资源饱和，且缺少基线对照与细粒度指标，证据不足以确定根因服务与故障类型，故给出 abstain。",
+          "next_steps": [
+            "补充同并发、同链路的无故障基线窗口，对比 product-service /product/batch、/product/stock/deduct 与 payment-service /payment/pay 的耗时差异，确认是否存在真实劣化",
+            "采集 GC 停顿、线程池队列深度、连接池等待时长与 HTTP 客户端连接池指标，排查 product-service 自耗时 114ms 与 stock/deduct 130ms 的构成",
+            "核查标签集合中 IOException 与 404/500 标签取值的来源服务与时间分布，确认是否为埋点噪声",
+            "补充 MQ 队列深度与发布确认耗时，验证 rabbitmq 容器 cpu% 峰值 78.77 是否与下单链路延迟相关",
+            "若确认 product-service 为瓶颈，进一步拆分 /product/batch 内部逻辑（缓存未命中率 97.6%→94.6% 的下降是否相关）"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.011639,
+          "duration_ms": 6864
+        }
+      ]
+    }
+  },
+  {
+    "method": "llm",
+    "sampleId": "incident_20261224_213837",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_213837",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 0,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 1,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        7
+      ],
+      "cost_yuan_total": 0.010065,
+      "duration_ms_total": 5810,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "memory",
+          "expected_fault_type_lab": "mem",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": null,
+          "got_fault_type": "unknown",
+          "got_raw_fault_type": null,
+          "verdict": "abstain",
+          "confidence": "weak",
+          "gave_conclusion": false,
+          "abstained": true,
+          "service_match": false,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 7,
+          "cost_yuan": 0.010065,
+          "duration_ms": 5810
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "abstain",
+          "confidence": "weak",
+          "root_cause_service": null,
+          "fault_type": null,
+          "evidence": [
+            {
+              "source": "traces.json",
+              "locator": "span 聚合",
+              "observation": "端到端均值 350.9ms、p95 607ms、最大 1112ms；自耗时占比 product-service 58.3%、payment-service 24.4%、order-service 13.7%，其中 product-service POST /product/stock/deduct 自耗时 125.0ms（占比 35.6%）为单 span 最高。",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "最慢 3 条 trace",
+              "observation": "最慢链路中 product-service POST /product/batch 951ms、payment-service POST /payment/pay 576ms、product-service POST /product/stock/deduct 209ms，耗时沿 product→payment→product 链路逐级放大。",
+              "supports": "support"
+            },
+            {
+              "source": "错误与失败计数",
+              "locator": "hasError / errorType / 计数器",
+              "observation": "hasError trace 0/3819，errorType 非空 span 0/26728；payment_fail_total、stock_deduct_fail_total 全程为 0；order_create_total 5376→9216 正常增长，无失败信号。",
+              "supports": "support"
+            },
+            {
+              "source": "进程级 CPU 与容器资源",
+              "locator": "process_cpu_usage / docker stats",
+              "observation": "各服务 process_cpu_usage 峰值均 <0.22，无满刻度；容器 cpu% 峰值 user-service 30.47%、其余 <9%，内存全程平稳无增长，未见资源瓶颈。",
+              "supports": "support"
+            },
+            {
+              "source": "db_query_seconds",
+              "locator": "product-service / payment-service",
+              "observation": "deduct_stock p95 峰 243ms、p99 峰 285ms；insert_payment p95 峰 87.8ms；slow_sql 全程为 0，无慢 SQL 记录。",
+              "supports": "support"
+            },
+            {
+              "source": "连接池 / 缓存 / MQ",
+              "locator": "HikariCP / cache / MQ",
+              "observation": "product-service HikariCP 活跃峰值 8、末点 0；缓存命中率 94.6%→91.1%；MQ 各分位峰值 ≤58.7ms，未见队列积压或连接耗尽。",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "四分段端到端均值",
+              "observation": "Q1→Q4 均值 354.0→375.7→324.6→349.3ms，全程平稳，无随时间恶化或恢复的拐点。",
+              "supports": "support"
+            }
+          ],
+          "ruled_out": [
+            {
+              "item": "CPU 资源瓶颈",
+              "basis": "process_cpu_usage 各服务峰值 <0.22 且无满刻度命中；docker cpu% 峰值均远低于单核饱和。"
+            },
+            {
+              "item": "内存瓶颈 / 泄漏",
+              "basis": "各容器内存首末基本持平（如 product 276.3→276.3MB），JVM 堆峰值均 <70MB 且末点回落。"
+            },
+            {
+              "item": "错误/异常类故障",
+              "basis": "hasError trace 0/3819，errorType 非空 span 0/26728，payment_fail_total 与 stock_deduct_fail_total 全程为 0。"
+            },
+            {
+              "item": "MQ 积压或消息链路故障",
+              "basis": "notify-service consume 均耗时 0.2ms，MQ 各分位峰值 ≤58.7ms，publish order.created 均 3.6ms。"
+            },
+            {
+              "item": "连接池耗尽",
+              "basis": "product-service HikariCP 活跃峰值 8、末点 0；payment-service 峰值 3、末点 0。"
+            },
+            {
+              "item": "慢 SQL",
+              "basis": "slow_sql 指标全程为 0，无该操作记录。"
+            }
+          ],
+          "not_obtained": [
+            "同一并发、同一链路、无故障的基线延迟对照窗口（无法判断 350ms 均值是否异常）",
+            "GC 次数与停顿、线程池队列深度、连接池等待时长、HTTP 客户端连接池等细粒度指标",
+            "故障注入与恢复相关的实验记录（已从日志中剔除），无法确认是否存在注入故障及其目标服务",
+            "metrics.csv 为瞬时快照而非完整时序，无法还原延迟峰值的精确时间分布与触发点",
+            "product-service /product/stock/deduct 自耗时 125ms 的内部构成（DB 等待 vs 应用逻辑）"
+          ],
+          "explanation": "观测窗口内无任何错误信号（hasError 0/3819、errorType 全空、失败计数器全 0），CPU、内存、连接池、MQ、慢 SQL 均无异常，端到端延迟四分段平稳（354→376→325→349ms），不存在随时间恶化或恢复的拐点。耗时主要集中在 product-service（自耗时占比 58.3%，其中 stock/deduct 单 span 自耗时 125ms）与 payment-service（24.4%），db_query_seconds 中 deduct_stock p95 峰 243ms 与之呼应，但缺少无故障基线对照，无法判定该延迟水平属于正常业务开销还是注入故障所致；同时故障注入记录已被剔除，无法确认是否存在故障及其目标。因此证据不足以定论，给出 abstain，不将猜测写成 likely。",
+          "next_steps": [
+            "补充同并发、同链路的无故障基线窗口，对比 product-service stock/deduct 与 payment/pay 的延迟分布，确认 350ms 均值与 125ms 自耗时是否偏离基线",
+            "采集 GC 停顿、线程池队列深度、HikariCP 等待时长与 HTTP 客户端连接池指标，定位 stock/deduct 自耗时 125ms 的内部构成",
+            "核对 product-service deduct_stock 的 SQL 执行计划与锁等待情况，确认 p95 峰 243ms 是否由行锁竞争引起",
+            "确认本次实验是否包含故障注入及其目标服务与恢复时间点，以便与延迟峰值时间对齐"
+          ],
+          "raw_fault_type": null,
+          "cost_yuan": 0.010065,
+          "duration_ms": 5810
+        }
+      ]
+    }
+  },
+  {
+    "method": "llm",
+    "sampleId": "incident_20261224_214427",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_214427",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 0,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        6
+      ],
+      "cost_yuan_total": 0.009656,
+      "duration_ms_total": 9567,
+      "trials": [
+        {
+          "expected_service": "gateway-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_delay",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "gateway-service",
+          "got_fault_type": "network",
+          "got_raw_fault_type": "network",
+          "verdict": "likely",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": false,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": false,
+          "correct": true,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 6,
+          "cost_yuan": 0.009656,
+          "duration_ms": 9567
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "moderate",
+          "root_cause_service": "gateway-service",
+          "fault_type": "network",
+          "evidence": [
+            {
+              "source": "traces.json",
+              "locator": "gateway-service GET /api/product/1",
+              "observation": "474 条 trace 中 gateway span 均耗时 408.2ms、p95 408ms、最大 815ms，自耗时均值 406.9ms，自耗时占比 99.7%；下游 product-service span 均耗时仅 1.3ms、最大 15ms。",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "最慢 3 条 trace",
+              "observation": "traceId=453ca7fcc9aa434f 总耗时 815ms，其中 gateway span 815ms、product span 9ms；另两条分别为 813ms/7ms、810ms/7ms，延迟几乎全部落在 gateway 自身。",
+              "supports": "support"
+            },
+            {
+              "source": "Prometheus http_server_requests_seconds",
+              "locator": "gateway-service GET UNKNOWN",
+              "observation": "gateway-service GET UNKNOWN 的 p95/p99 从 0.0ms 升至 402.7ms，峰值 822.1ms；order/payment/product 业务 endpoint 的 p95/p99 基本为 0 或仅 product/{id} 峰值 12.6ms。",
+              "supports": "support"
+            },
+            {
+              "source": "docker stats",
+              "locator": "gateway-service",
+              "observation": "gateway-service 容器 CPU 最大 1.79%、均值 1.51%，内存稳定 257.0MB；JVM process_cpu_usage 最大 0.0082，无 CPU 或内存资源瓶颈。",
+              "supports": "support"
+            },
+            {
+              "source": "错误计数",
+              "locator": "hasError / errorType / 业务计数器",
+              "observation": "hasError trace 0/474，errorType 非空 span 0/948；order_create_total、payment_fail_total、stock_deduct_fail_total 均无变化，表现为纯延迟而非错误。",
+              "supports": "support"
+            },
+            {
+              "source": "数据库与 MQ 指标",
+              "locator": "db_query_seconds / MQ / HikariCP",
+              "observation": "所有 db_query_seconds 为 0，MQ notify/order 延迟为 0，HikariCP 活跃连接峰值为 0，排除慢 SQL、MQ 与连接池等待。",
+              "supports": "support"
+            }
+          ],
+          "ruled_out": [
+            {
+              "item": "product-service 自身处理慢",
+              "basis": "product-service span 均耗时 1.3ms、最大 15ms，自耗时占比仅 0.3%，且其 HTTP p95/p99 峰值仅 12.6ms。"
+            },
+            {
+              "item": "CPU 资源瓶颈",
+              "basis": "gateway-service 容器 CPU 最大 1.79%，JVM process_cpu_usage 最大 0.0082；其他服务 CPU 也均处于低位。"
+            },
+            {
+              "item": "内存瓶颈或 GC 压力",
+              "basis": "gateway-service JVM 堆 57.7MB→39.3MB，非堆稳定 88.0MB，容器内存稳定 257.0MB；未观测到内存增长或满刻度。"
+            },
+            {
+              "item": "慢 SQL / 数据库瓶颈",
+              "basis": "所有 db_query_seconds 指标全程为 0，HikariCP 活跃连接峰值为 0。"
+            },
+            {
+              "item": "MQ 延迟",
+              "basis": "notify-service 与 order-service 的 MQ 延迟 p50/p95/p99 均为 0。"
+            },
+            {
+              "item": "业务错误或下游失败",
+              "basis": "hasError trace 为 0/474，errorType 非空 span 为 0/948，order_create_total、payment_fail_total、stock_deduct_fail_total 均无变化。"
+            }
+          ],
+          "not_obtained": [
+            "gateway-service 到 product-service 的 HTTP 客户端连接池指标（连接数、等待时长、超时/重试）",
+            "gateway-service 线程池队列深度与线程状态",
+            "GC 次数与停顿时间",
+            "同一并发、同一链路、无故障的基线延迟及故障恢复后的对照窗口",
+            "gateway-service 侧网络层指标（TCP 重传、连接建立耗时、DNS 解析耗时）",
+            "gateway-service 内部路由/过滤器/代理转发各阶段耗时拆分"
+          ],
+          "explanation": "观测显示异常集中在 gateway-service：其 GET /api/product/1 span 均耗时约 408ms，自耗时占比 99.7%，而下游 product-service 仅约 1.3ms；最慢 trace 中 gateway 815ms、product 9ms，说明延迟发生在 gateway 自身或其对外/对下游的网络转发环节，而非下游业务处理。gateway 的 HTTP p95/p99 峰值达 822ms，与 trace 峰值一致。与此同时，gateway 容器 CPU 最大 1.79%、JVM CPU 最大 0.0082、内存稳定，无资源瓶颈；数据库、MQ、连接池指标均为 0，业务错误计数为 0，排除了慢 SQL、MQ、资源耗尽和业务异常。由于缺少 gateway 到 product 的 HTTP 客户端连接池、线程池、网络层指标及无故障基线，无法进一步区分是连接池等待、网络转发延迟还是 gateway 内部处理阻塞，因此 fault_type 归为 network 仅为基于“gateway 自耗时占绝对主导且下游正常”的较可能判断，置信度为 moderate。",
+          "next_steps": [
+            "检查 gateway-service 到 product-service 的 HTTP 客户端连接池配置与等待/超时指标，确认是否存在连接复用不足或连接等待。",
+            "采集 gateway-service 线程池队列深度、线程状态及路由/过滤器各阶段耗时，定位 400ms 延迟发生在转发前、转发中还是响应回写阶段。",
+            "补充 gateway-service 网络层指标（TCP 重传、连接建立耗时、DNS 解析耗时）并与无故障基线对比。",
+            "在确认瓶颈点后，优先调整 gateway 到 product 的连接池/超时/重试参数或排查网络链路，再复测端到端延迟。"
+          ],
+          "raw_fault_type": "network",
+          "cost_yuan": 0.009656,
+          "duration_ms": 9567
+        }
+      ]
+    }
+  },
+  {
+    "method": "llm",
+    "sampleId": "incident_20261224_214857",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_214857",
+    "category": "normal",
+    "relation": "cascade",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 0,
+      "lab_type_hits": 0,
+      "type_hits": 0,
+      "both_hits": 0,
+      "both_lab_hits": 0,
+      "abstains": 0,
+      "high_conf_trials": 0,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        6
+      ],
+      "cost_yuan_total": 0.008943,
+      "duration_ms_total": 4517,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "network",
+          "expected_fault_type_lab": "net_delay",
+          "should_conclude": true,
+          "alert_relation": "cascade",
+          "got_service": "product-service",
+          "got_fault_type": "slow_sql",
+          "got_raw_fault_type": "slow_sql",
+          "verdict": "likely",
+          "confidence": "moderate",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": false,
+          "lab_type_match": false,
+          "type_match": false,
+          "both_match": false,
+          "both_match_lab": false,
+          "correct": false,
+          "correct_lab": false,
+          "high_confidence": false,
+          "evidence_count": 6,
+          "cost_yuan": 0.008943,
+          "duration_ms": 4517
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "moderate",
+          "root_cause_service": "product-service",
+          "fault_type": "slow_sql",
+          "evidence": [
+            {
+              "source": "db_query_seconds",
+              "locator": "product-service / op=select_product",
+              "observation": "p50 0.0→1107.3 ms，p95/p99 峰值 1442.8 ms，窗口内出现明显慢查询；其余 DB 操作（deduct_stock、select_product_batch、slow_sql 等）全程为 0，无记录。",
+              "supports": "support"
+            },
+            {
+              "source": "http_server_requests_seconds",
+              "locator": "product-service GET /product/{id}",
+              "observation": "p95 0.0→402.7 ms，p99 0.0→1996.5 ms，与 select_product 慢查询量级一致；product-service 其他 endpoint 延迟为 0。",
+              "supports": "support"
+            },
+            {
+              "source": "traces.json",
+              "locator": "gateway-service GET /api/product/1 → product-service GET /product/1",
+              "observation": "928 条 trace 端到端均值 817.2 ms，p95 808 ms，最大 2667 ms；product-service span 均耗时 410.5 ms、最大 2266 ms，自耗时占比 50.2%，gateway 自耗时占比 49.8%，延迟主要落在 product-service 及其下游 DB 查询。",
+              "supports": "support"
+            },
+            {
+              "source": "docker_stats / process_cpu_usage",
+              "locator": "product-service 容器与 JVM",
+              "observation": "容器 cpu% 均值 0.34、峰值 1.03；JVM process_cpu_usage 均值 0.0079、峰值 0.0111，无 CPU 饱和；内存 275.9 MB 稳定，无内存压力。",
+              "supports": "support"
+            },
+            {
+              "source": "HikariCP / cache",
+              "locator": "product-service",
+              "observation": "活跃连接峰值 1、末点 0，无连接池耗尽；缓存命中率稳定 91.3%，非缓存失效导致。",
+              "supports": "support"
+            },
+            {
+              "source": "错误计数",
+              "locator": "hasError / errorType / 计数器",
+              "observation": "hasError trace 0/928，errorType span 0/1853；order_create_total、payment_fail_total、stock_deduct_fail_total 均无变化，属纯延迟型异常而非错误型。",
+              "supports": "support"
+            }
+          ],
+          "ruled_out": [
+            {
+              "item": "CPU 资源瓶颈",
+              "basis": "product-service 及所有服务 JVM process_cpu_usage 峰值 ≤0.0125，docker cpu% 峰值 ≤7.07%，远未饱和。"
+            },
+            {
+              "item": "内存瓶颈 / GC 压力",
+              "basis": "各服务容器内存全程恒定，JVM 堆峰值 66.9 MB 且无持续增长，非堆稳定。"
+            },
+            {
+              "item": "连接池耗尽",
+              "basis": "product-service HikariCP 活跃连接峰值仅 1，payment/user 为 0。"
+            },
+            {
+              "item": "缓存失效",
+              "basis": "product 缓存命中率全程稳定 91.3%。"
+            },
+            {
+              "item": "MQ 延迟",
+              "basis": "notify-service 与 order-service 的 MQ 延迟各分位全程 0 ms。"
+            },
+            {
+              "item": "下游 payment / notify / user 服务故障",
+              "basis": "payment、user 的 HTTP 与 DB 指标全程为 0，notify 资源与 MQ 指标正常，且慢链路集中在 product 查询路径。"
+            },
+            {
+              "item": "业务错误 / 异常",
+              "basis": "无 hasError trace、无 errorType span，失败计数器无变化。"
+            }
+          ],
+          "not_obtained": [
+            "GC 次数与停顿时间",
+            "线程池队列深度与 HTTP 客户端连接池指标",
+            "无故障基线延迟与恢复后对照窗口",
+            "select_product 慢查询的具体 SQL 文本与执行计划",
+            "metrics.csv 完整时序（仅瞬时快照）"
+          ],
+          "explanation": "窗口内无任何错误或失败计数，异常表现为纯延迟：trace 端到端均值约 817 ms、最大 2667 ms，延迟集中在 gateway→product 链路，product-service span 均耗时 410.5 ms 且自耗时占比 50.2%。与 product-service 对应的 DB 指标中，仅 select_product 出现显著慢查询（p50 1107 ms、p99 峰值 1442.8 ms），与 GET /product/{id} 的 p99 峰值 1996.5 ms 量级吻合；同时 CPU、内存、连接池、缓存、MQ 均无异常，payment/user 指标全程为 0。因此根因指向 product-service 的 select_product 慢 SQL 导致的延迟放大，gateway 侧延迟为下游传导结果。由于缺少 SQL 文本、执行计划与基线对照，置信度为 moderate。",
+          "next_steps": [
+            "抓取 product-service select_product 的实际 SQL 与执行计划，检查索引缺失、全表扫描或锁等待。",
+            "核对 product 表数据量与统计信息，必要时优化索引或改写查询。",
+            "补充采集 GC 停顿、线程池队列与连接池等待时长，确认无叠加因素。",
+            "在相同并发下建立无故障基线延迟，验证优化后 p95/p99 回落。"
+          ],
+          "raw_fault_type": "slow_sql",
+          "cost_yuan": 0.008943,
+          "duration_ms": 4517
+        }
+      ]
+    }
+  }
+]

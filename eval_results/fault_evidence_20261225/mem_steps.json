@@ -1,0 +1,123 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": [
+    {
+      "id": 9533,
+      "round": 1,
+      "title": "query_alerts: {\"service\": \"product-service\"}",
+      "tool": "query_alerts",
+      "summary": "{\"tool\": \"query_alerts\", \"source\": \"alert-history\", \"mock\": false, \"alertCount\": 1, \"alerts\": [{\"fingerprint\": \"alert-9260\", \"alertName\": \"ServiceMemoryHigh\", \"service\": \"product-service\", \"severity\": null, \"status\": \"firing\", \"startsAt\": \"2026-12-25T01:28:26\", \"endsAt\": null, \"metric\": null, \"value\": null, \"threshold\": null, \"scale\": null, \"summary\": \"{\\\"receiver\\\":\\\"ops-console-webhook\\\",\\\"status\\\":\\\"firing\\\",\\\"alerts\\\":[{\\\"status\\\":\\\"firing\\\",\\\"labels\\\":{\\\"alertname\\\":\\\"ServiceMemoryHigh\\\",\\\"metric\\\":\\\"container_shmem_mb\\\",\\\"rule\\\":\\\"container_memory\\\",\\\"scale\\\":\\\"0.0000009536743164\\\",\\\"service\\\":\\\"product-service\\\",\\\"severity\\\":\\\"high\\\",\\\"threshold\\\":\\\"32\\\"},\\\"annotations\\\":{\\\"summary\\\":\\\"pr\"}], \"provenance\": {\"adapterType\": \"alert-history\", \"query\": \"alert 表（service=product-service）（2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.208444300）\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.208444300\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.208444300\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.208444300\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 2, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:28:58.215961800\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9534,
+      "round": 1,
+      "title": "get_service_state: {\"service\": \"product-service\"}",
+      "tool": "get_service_state",
+      "summary": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"product-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 5.5, \"memoryMb\": 136.7, \"cpuWindowPeakPercent\": 17.3, \"cpuPeerMedianPeakPercent\": 5.43, \"cpuRelativeRatio\": 3.19, \"containerMemoryPeakMb\": 343.5, \"containerShmemPeakMb\": 60.0, \"containerMemoryLimitMb\": 380.0, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes/process_container_memory_used_bytes/process_container_memory_shmem_bytes）\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.275435100\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.275435100\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:29:58.275435100\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 1083, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:28:59.363327700\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9535,
+      "round": 2,
+      "title": "query_metrics: {\"end\": \"\", \"metric\": \"container_shmem_mb\", \"service\": \"product-service\", \"start\": \"\"}",
+      "tool": "query_metrics",
+      "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 0, \"omittedSeriesCount\": 0, \"series\": [], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"container_shmem_mb{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:00.515236400\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:00.515236400\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:00.515236400\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 40, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:00.562011500\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9536,
+      "round": 2,
+      "title": "query_metrics: {\"end\": \"\", \"metric\": \"process_container_memory_used_bytes\", \"service\": \"product-service\", \"start\": \"\"}",
+      "tool": "query_metrics",
+      "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 1, \"omittedSeriesCount\": 0, \"series\": [{\"metric\": \"process_container_memory_used_bytes\", \"labels\": {\"__name__\": \"process_container_memory_used_bytes\", \"application\": \"product-service\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 164, \"first\": 287457280.0, \"last\": 355782656.0, \"min\": 287457280.0, \"max\": 360153088.0, \"mean\": 342401048.97561, \"points\": [{\"timestampEpochSecond\": 1798133237, \"value\": 287457280.0}, {\"timestampEpochSecond\": 1798133238, \"value\": 287457280.0}, {\"timestampEpochSecond\": 1798133400, \"value\": 355782656.0}]}], \"provenance\": {\"adapterType\": \"prometheus\", \"connectorId\": 22, \"connectorName\": \"Prometheus 指标\", \"environment\": \"default\", \"query\": \"process_container_memory_used_bytes{service=\\\"product-service\\\"}\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:00.613611700\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:00.613611700\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:00.613611700\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 40, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:00.663687500\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9537,
+      "round": 2,
+      "title": "get_deploy_history: {\"service\": \"product-service\"}",
+      "tool": "get_deploy_history",
+      "summary": "{\"tool\": \"get_deploy_history\", \"source\": \"docker-deploy\", \"mock\": false, \"deploymentCount\": 2, \"deployments\": [{\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-25 01:08:26\", \"summary\": \"容器启动，镜像 cascade-fault-lab-product-service\"}, {\"service\": \"product-service\", \"version\": \"cascade-fault-lab-product-service\", \"changedAt\": \"2026-12-25 01:08:17\", \"summary\": \"容器创建，镜像 cascade-fault-lab-product-service，来源 docker inspect\"}], \"provenance\": {\"adapterType\": \"docker-deploy\", \"connectorId\": 103, \"connectorName\": \"部署历史\", \"environment\": \"default\", \"query\": \"docker inspect product-service（镜像/创建/启动/重启事实）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 823, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:01.561856100\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9538,
+      "round": 2,
+      "title": "query_logs: {\"end\": \"\", \"keywords\": \"OutOfMemory,shmem,tmpfs,memory,GC overhead\", \"service\": \"product-service\", \"start\": \"\"}",
+      "tool": "query_logs",
+      "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 0, \"truncated\": false, \"samples\": [], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(OutOfMemory|shmem|tmpfs|memory|GC overhead)\\\"\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:01.616332500\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:01.616332500\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:01.616332500\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 140, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:01.765447\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9539,
+      "round": 3,
+      "title": "get_trace: {\"end\": \"\", \"service\": \"product-service\", \"start\": \"\"}",
+      "tool": "get_trace",
+      "summary": "{\"tool\": \"get_trace\", \"source\": \"log-trace\", \"mock\": false, \"traceCount\": 50, \"traces\": [{\"traceId\": \"d3a275dc8ec27b9c\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 216, \"hasError\": false}, {\"traceId\": \"fa0cb7bddee68518\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 175, \"hasError\": false}, {\"traceId\": \"561f82ba57b47c2e\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 153, \"hasError\": false}, {\"traceId\": \"a8348a0191b47128\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 149, \"hasError\": false}, {\"traceId\": \"23f103ea4f89ca82\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 115, \"hasError\": false}, {\"traceId\": \"a564ec99e607f786\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 115, \"hasError\": false}, {\"traceId\": \"1eb620ea0de05ce6\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 114, \"hasError\": false}, {\"traceId\": \"d70c7c208d2c836d\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 112, \"hasError\": false}, {\"traceId\": \"933d54108a36efec\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 111, \"hasError\": false}, {\"traceId\": \"93bfb713443ab3c5\", \"service\": \"gateway-service\", \"spanCount\": 7, \"durationMs\": 110, \"hasError\": false}], \"provenance\": {\"adapterType\": \"log-trace\", \"connectorId\": 24, \"connectorName\": \"调用链重建\", \"environment\": \"default\", \"query\": \"{job=\\\"cascade-fault-lab\\\"}\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:02.642646600\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:02.642646600\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:02.642646600\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 578, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:03.227518200\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9540,
+      "round": 3,
+      "title": "get_topology: {\"service\": \"product-service\"}",
+      "tool": "get_topology",
+      "summary": "{\"tool\": \"get_topology\", \"source\": \"service-topology\", \"mock\": false, \"nodeCount\": 7, \"edgeCount\": 7, \"nodes\": [{\"service\": \"gateway-service\", \"kind\": \"business\"}, {\"service\": \"notify-service\", \"kind\": \"business\"}, {\"service\": \"ops-log-collector\", \"kind\": \"business\"}, {\"service\": \"order-service\", \"kind\": \"business\"}, {\"service\": \"payment-service\", \"kind\": \"business\"}, {\"service\": \"product-service\", \"kind\": \"business\"}, {\"service\": \"user-service\", \"kind\": \"business\"}], \"edges\": [{\"from\": \"gateway-service\", \"to\": \"order-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"gateway-service\", \"to\": \"user-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"notify-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"payment-service\", \"kind\": \"seed\"}, {\"from\": \"order-service\", \"to\": \"product-service\", \"kind\": \"seed\"}, {\"from\": \"payment-service\", \"to\": \"product-service\", \"kind\": \"seed\"}], \"provenance\": {\"adapterType\": \"service-topology\", \"query\": \"受管拓扑版本 v9（deploy_sync）\", \"timeRange\": \"默认窗口\", \"timeRangeDefaulted\": true, \"timeRangeSource\": \"default\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 8, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:03.342574200\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9541,
+      "round": 3,
+      "title": "query_metrics: {\"end\": \"\", \"metric\": \"jvm_memory_used_bytes\", \"service\": \"product-service\", \"start\": \"\"}",
+      "tool": "query_metrics",
+      "summary": "{\"tool\": \"query_metrics\", \"source\": \"prometheus\", \"mock\": false, \"seriesCount\": 8, \"omittedSeriesCount\": 3, \"series\": [{\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"Metaspace\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 167, \"first\": 66876968.0, \"last\": 66979448.0, \"min\": 66876968.0, \"max\": 66979448.0, \"mean\": 66944370.634731, \"points\": [{\"timestampEpochSecond\": 1798133237, \"value\": 66876968.0}, {\"timestampEpochSecond\": 1798133238, \"value\": 66876968.0}, {\"timestampEpochSecond\": 1798133403, \"value\": 66979448.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Eden Space\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 167, \"first\": 26490768.0, \"last\": 7846064.0, \"min\": 1423504.0, \"max\": 35245616.0, \"mean\": 15273894.706587, \"points\": [{\"timestampEpochSecond\": 1798133237, \"value\": 26490768.0}, {\"timestampEpochSecond\": 1798133238, \"value\": 26490768.0}, {\"timestampEpochSecond\": 1798133403, \"value\": 7846064.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"heap\", \"id\": \"Tenured Gen\", \"instance\": \"product-service:8082\", \"job\": \"product-service\", \"service\": \"product-service\"}, \"pointCount\": 167, \"first\": 30280032.0, \"last\": 30385120.0, \"min\": 30280032.0, \"max\": 30385120.0, \"mean\": 30348191.281437, \"points\": [{\"timestampEpochSecond\": 1798133237, \"value\": 30280032.0}, {\"timestampEpochSecond\": 1798133238, \"value\": 30280032.0}, {\"timestampEpochSecond\": 1798133403, \"value\": 30385120.0}]}, {\"metric\": \"jvm_memory_used_bytes\", \"labels\": {\"__name__\": \"jvm_memory_used_bytes\", \"application\": \"product-service\", \"area\": \"nonheap\", \"id\": \"CodeHeap 'profiled nmethods'\", \"instance\": \"product-servi",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9542,
+      "round": 4,
+      "title": "get_service_state: {\"service\": \"gateway-service\"}",
+      "tool": "get_service_state",
+      "summary": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"gateway-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 2.97, \"memoryMb\": 140.8, \"cpuWindowPeakPercent\": 8.8, \"cpuPeerMedianPeakPercent\": 5.43, \"cpuRelativeRatio\": 1.62, \"containerMemoryPeakMb\": 279.0, \"containerShmemPeakMb\": 0.0, \"containerMemoryLimitMb\": 380.0, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect gateway-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes/process_container_memory_used_bytes/process_container_memory_shmem_bytes）\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:04.713852700\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:04.713852700\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:04.713852700\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 1277, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:06.001116800\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9543,
+      "round": 4,
+      "title": "get_service_state: {\"service\": \"order-service\"}",
+      "tool": "get_service_state",
+      "summary": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"order-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 3.06, \"memoryMb\": 115.8, \"cpuWindowPeakPercent\": 5.3, \"cpuPeerMedianPeakPercent\": 8.8, \"cpuRelativeRatio\": 0.6, \"containerMemoryPeakMb\": 227.3, \"containerShmemPeakMb\": 0.0, \"containerMemoryLimitMb\": 380.0, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect order-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes/process_container_memory_used_bytes/process_container_memory_shmem_bytes）\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:06.076666100\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:06.076666100\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:06.076666100\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 1260, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:07.349486\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9544,
+      "round": 4,
+      "title": "get_service_state: {\"service\": \"payment-service\"}",
+      "tool": "get_service_state",
+      "summary": "{\"tool\": \"get_service_state\", \"source\": \"docker-state\", \"mock\": false, \"stateCount\": 1, \"serviceStates\": [{\"service\": \"payment-service\", \"status\": \"running\", \"restartCount\": 0, \"cpuPercent\": 2.15, \"memoryMb\": 120.9, \"cpuWindowPeakPercent\": 12.25, \"cpuPeerMedianPeakPercent\": 5.43, \"cpuRelativeRatio\": 2.26, \"containerMemoryPeakMb\": 234.3, \"containerShmemPeakMb\": 0.0, \"containerMemoryLimitMb\": 380.0, \"mock\": false}], \"provenance\": {\"adapterType\": \"docker-state\", \"connectorId\": 102, \"connectorName\": \"服务状态\", \"environment\": \"default\", \"query\": \"docker inspect payment-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes/process_container_memory_used_bytes/process_container_memory_shmem_bytes）\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:07.391599100\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:07.391599100\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:07.391599100\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 1160, \"partial\": false, \"fetchedAt\": \"2026-12-25T01:29:08.558986500\"}, \"notObtained\": false}",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    },
+    {
+      "id": 9545,
+      "round": 4,
+      "title": "query_logs: {\"end\": \"\", \"keywords\": \"ERROR,WARN,Exception\", \"service\": \"product-service\", \"start\": \"\"}",
+      "tool": "query_logs",
+      "summary": "{\"tool\": \"query_logs\", \"source\": \"loki\", \"mock\": false, \"matchCount\": 201, \"truncated\": true, \"samples\": [{\"service\": \"product-service\", \"timestamp\": \"2026-12-25T01:28:58.949\", \"lineNumber\": 1, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-25T01:28:58.949+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"e1ba3bfd1b33a2df\\\",\\\"spanId\\\":\\\"f9b1621842f41292\\\",\\\"parentSpanId\\\":\\\"b7c597553f6892d1\\\",\\\"spanName\\\":\\\"POST /product/batch\\\",\\\"durationMs\\\":\\\"26\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=26\\\",\\\"lo\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-25T01:28:59.008\", \"lineNumber\": 2, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-25T01:28:59.008+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"a445c43d7ec475df\\\",\\\"spanId\\\":\\\"46ec63b0b138f26f\\\",\\\"parentSpanId\\\":\\\"a9496c97c0b907c0\\\",\\\"spanName\\\":\\\"POST /product/stock/deduct\\\",\\\"durationMs\\\":\\\"7\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"span completed status=200 durationMs=7\"}, {\"service\": \"product-service\", \"timestamp\": \"2026-12-25T01:28:59.016\", \"lineNumber\": 3, \"message\": \"{\\\"timestamp\\\":\\\"2026-12-25T01:28:59.016+08:00\\\",\\\"level\\\":\\\"INFO\\\",\\\"service\\\":\\\"product-service\\\",\\\"traceId\\\":\\\"a445c43d7ec475df\\\",\\\"spanId\\\":\\\"8fdbd51dfa94e594\\\",\\\"parentSpanId\\\":\\\"d77c0f612aa4b951\\\",\\\"spanName\\\":\\\"POST /product/batch\\\",\\\"durationMs\\\":\\\"\\\",\\\"errorType\\\":\\\"\\\",\\\"message\\\":\\\"product batch orderId=ORD-1798133338993-3325 i\"}], \"provenance\": {\"adapterType\": \"loki\", \"connectorId\": 305, \"connectorName\": \"Loki 日志\", \"environment\": \"default\", \"query\": \"{service=\\\"product-service\\\"} |~ \\\"(?i)(ERROR|WARN|Exception)\\\"\", \"timeRange\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:08.602962800\", \"timeRangeDefaulted\": false, \"timeRangeSource\": \"incident\", \"requestedWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:08.602962800\", \"effectiveWindow\": \"2026-12-25T01:27:17 ~ 2026-12-25T01:30:08.602962800\", \"windowClamped\": false, \"notObtained\": false, \"latencyMs\": 37, \"partial\": false, \"fetchedAt\": \"202",
+      "origin": "agent",
+      "createdAt": "2026-12-25 01:29:16"
+    }
+  ]
+}

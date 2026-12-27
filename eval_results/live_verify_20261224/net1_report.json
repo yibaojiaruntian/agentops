@@ -1,0 +1,110 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 9215,
+    "incidentId": 9033,
+    "method": "agent",
+    "verdict": "likely",
+    "confidence": "moderate",
+    "rootCauseService": "gateway-service",
+    "faultType": "network",
+    "explanation": "告警显示 gateway-service 的 p95 与平均延迟同时超过 200ms 阈值，并在约 3 分钟后自行恢复。取证显示 gateway 入口业务路径的 span 稳定在约 403ms，而下游 product-service 的同一请求 span 仅 0~1ms，且下游 order-service、user-service 均无异常；同时 gateway 的 CPU、内存、线程状态、错误计数和部署历史均正常，排除了资源瓶颈、应用异常与近期变更。延迟只出现在 gateway 转发环节，且没有错误，符合网络层（连接建立、重传或链路抖动）导致转发耗时增加的特征。由于网络层指标与 span 父子耗时拆分未能获取，无法进一步区分具体网络子因，因此判定为 likely、置信度 moderate。",
+    "nextSteps": "[\"补充采集 gateway-service 的网络层指标（TCP 重传、连接建立耗时、DNS 解析耗时）与上游连接池状态，确认网络子因\",\"检查 gateway 到 product-service 等下游的 keep-alive 与连接池配置，评估是否存在连接复用失效导致每次新建连接\",\"在 gateway 侧增加上游调用耗时埋点（区分 DNS、连接、等待响应），以便下次快速定位\",\"若网络抖动来自宿主机或 CNI，检查同节点其他服务的网络指标与内核丢包计数\"]",
+    "model": "deepseek-flash",
+    "cost": 0.052567,
+    "durationMs": 22029,
+    "sourceNote": "实时诊断（deepseek-flash）",
+    "createdAt": "2026-12-24 21:48:45",
+    "evidence": [
+      {
+        "id": "E01",
+        "evidenceType": "",
+        "source": "alert-history",
+        "locator": "alert-9192/9193/9194/9195",
+        "observation": "gateway-service 的 p95_ms=402.65、avg_latency_ms=269.5~375.8，均超过 200ms 阈值；告警在 21:44:57 触发，21:48:07~21:48:14 恢复，与事故时间窗一致。",
+        "supports": "support"
+      },
+      {
+        "id": "E02",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=gateway-service,uri=UNKNOWN,quantile=0.95}",
+        "observation": "gateway 自身入口延迟的 p95 最大值为 0.822s、均值为 0.272s，p50 最大值为 0.403s；而 /actuator/prometheus 的 p95 仅为 0.004s，说明延迟集中在业务转发路径，不在进程整体。",
+        "supports": "support"
+      },
+      {
+        "id": "E03",
+        "evidenceType": "",
+        "source": "loki",
+        "locator": "gateway-service span GET /api/product/1",
+        "observation": "大量 gateway span 的 durationMs=403、status=200、errorType 为空，延迟稳定在约 403ms，且没有错误或异常日志。",
+        "supports": "support"
+      },
+      {
+        "id": "E04",
+        "evidenceType": "",
+        "source": "loki",
+        "locator": "product-service span GET /product/1",
+        "observation": "同一时段 product-service 的 span durationMs=0~1、status=200，说明下游处理极快，延迟发生在 gateway 到下游的转发或网络环节。",
+        "supports": "support"
+      },
+      {
+        "id": "E05",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "process_cpu_usage / jvm_memory_used_bytes / jvm_threads_states_threads",
+        "observation": "gateway 的 CPU 均值约 0.4%（最大 0.8%），堆内存稳定（Tenured 26MB 无增长），blocked 线程为 0，runnable 线程恒为 9，因此排除 CPU、内存和线程池瓶颈。",
+        "supports": "support"
+      },
+      {
+        "id": "E06",
+        "evidenceType": "",
+        "source": "docker-state / docker-deploy",
+        "locator": "gateway-service",
+        "observation": "容器状态为 running，restartCount=0，最近一次部署为 2026-12-22 08:43，早于事故 2 天，因此排除近期变更与重启。",
+        "supports": "support"
+      },
+      {
+        "id": "E07",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds_count{service=gateway-service}",
+        "observation": "请求计数在窗口内平稳增长（74343→75495），500 错误计数恒为 3，没有错误激增，说明这是纯延迟型故障。",
+        "supports": "support"
+      }
+    ],
+    "ruledOut": [
+      {
+        "id": "X1",
+        "item": "下游服务（product-service、order-service、user-service）性能瓶颈",
+        "basis": "下游 span 耗时 0~5ms，p95 指标均低于 20ms，日志无 error、timeout 或 exception。"
+      },
+      {
+        "id": "X2",
+        "item": "gateway-service CPU 或内存资源瓶颈",
+        "basis": "process_cpu_usage 均值 0.4%，堆内存平稳，blocked 线程为 0。"
+      },
+      {
+        "id": "X3",
+        "item": "近期部署或配置变更",
+        "basis": "最近部署时间为 2026-12-22，早于事故 2 天，restartCount=0。"
+      },
+      {
+        "id": "X4",
+        "item": "gateway 应用异常或错误激增",
+        "basis": "日志全为 INFO、status=200，500 计数恒为 3，无异常堆栈。"
+      },
+      {
+        "id": "X5",
+        "item": "慢 SQL",
+        "basis": "gateway 为转发层，下游服务响应在毫秒级，无数据库慢查询迹象。"
+      }
+    ],
+    "notObtained": [
+      "gateway-service 到下游的网络层指标（container_network_receive_bytes_total、process_network_bytes、http_client_requests_seconds 均无数据），无法直接量化网络重传、连接建立或 DNS 解析耗时",
+      "调用链中 gateway span 与下游 span 的父子耗时拆分明细（trace 仅返回 spanCount=2 的汇总，未给出各 span 起止时间）",
+      "gateway 侧连接池、keep-alive 或上游超时配置的实际取值"
+    ]
+  }
+}

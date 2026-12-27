@@ -1,0 +1,124 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 9214,
+    "incidentId": 9032,
+    "method": "agent",
+    "verdict": "abstain",
+    "confidence": "weak",
+    "rootCauseService": "product-service",
+    "explanation": "观测事实明确：product-service 在 21:39:07~21:41:45 出现 p95 约 569ms、avg 约 241ms 的延迟超标，且延迟确实体现在其自身 HTTP 处理路径（/product/batch、/product/stock/deduct 等 p95 达 0.5~0.77s），同时 order-service、payment-service、gateway-service 也出现同量级延迟抬升，而 user-service、notify-service 正常。但所有可得的排除性证据都指向“非资源、非变更、非错误”：CPU/内存/GC 均无压力，无重启与发布，无 ERROR/WARN 日志，HTTP 指标 error/exception 全为 none。由于缺少 span 级耗时分解、SQL/连接池指标、网络与磁盘指标以及请求量/线程池指标，无法确定延迟的具体机理（slow_sql、network、mq、线程排队或上游流量突增均未被证实也未被排除），因此不能给出 likely 判断，按契约取 abstain。",
+    "nextSteps": "[\"补充采集 product-service 的 span 级耗时分解（按 traceId 展开子 span），定位延迟落在 DB 访问、内部计算还是等待\",\"补充 product-service 的数据库查询耗时与连接池指标（如 db_query_duration_seconds、hikaricp_*），验证 slow_sql 假设\",\"补充 product-service 的 QPS、线程池活跃数与排队指标，判断是否为流量突增或线程池饱和\",\"补充 product-service 的网络与磁盘 IO 指标，排除 network/disk 因素\",\"对 order-service、payment-service、gateway-service 做同窗口日志与错误率对照，确认延迟是并发抬升还是由单一服务传导\",\"若确认延迟源于 product-service 内部处理，检查 /product/batch 与 /product/stock/deduct 的批处理逻辑与锁竞争情况\"]",
+    "model": "deepseek-flash",
+    "cost": 0.061892,
+    "durationMs": 19917,
+    "sourceNote": "实时诊断（deepseek-flash）",
+    "createdAt": "2026-12-24 21:44:15",
+    "evidence": [
+      {
+        "id": "E01",
+        "evidenceType": "",
+        "source": "alert-history",
+        "locator": "alert-9179/9182/9187/9189",
+        "observation": "product-service 的 p95_ms 峰值约 569ms、avg_latency_ms 约 241ms，均超过 200ms 阈值；告警在 21:39:07 触发，21:41:45 转为 resolved，与事故时间窗一致。",
+        "supports": "support"
+      },
+      {
+        "id": "E02",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=\"product-service\"}",
+        "observation": "product-service 各 URI（/product/batch、/product/stock/deduct、/product/{id}）的 p95/p99 在窗口内最高约 0.50~0.77s，均值约 0.26~0.42s，说明延迟升高确实发生在 product-service 自身处理路径上；所有 series 的 error=none、exception=none、status=200。",
+        "supports": "support"
+      },
+      {
+        "id": "E03",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "process_cpu_usage / system_cpu_usage / jvm_memory_used_bytes{service=\"product-service\"}",
+        "observation": "process_cpu_usage 均值 0.045、峰值 0.211；system_cpu_usage 均值 0.06、峰值 0.215；堆内存 Eden 峰值约 35MB、Tenured 稳定在约 34MB，没有内存压力或 GC 迹象（jvm_gc_pause_seconds 无数据）。",
+        "supports": "support"
+      },
+      {
+        "id": "E04",
+        "evidenceType": "",
+        "source": "docker-state",
+        "locator": "product-service",
+        "observation": "容器状态为 running，restartCount=0，cpuPercent=0.0，memoryMb=157.3，没有重启或资源异常。",
+        "supports": "support"
+      },
+      {
+        "id": "E05",
+        "evidenceType": "",
+        "source": "docker-deploy",
+        "locator": "product-service 部署历史",
+        "observation": "最近一次变更是 2026-12-22 08:43 的容器启动，事故窗口内没有发布或变更。",
+        "supports": "support"
+      },
+      {
+        "id": "E06",
+        "evidenceType": "",
+        "source": "loki",
+        "locator": "{service=\"product-service\"} |~ \"(?i)(error|exception|timeout|slow|WARN|ERROR|sql|db|pool|connection|lock)\"",
+        "observation": "匹配到的日志均为 INFO 级 span completed status=200，durationMs 在 117~377ms 之间，没有 ERROR/WARN、异常栈、超时或 SQL/连接池相关日志。",
+        "supports": "support"
+      },
+      {
+        "id": "E07",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=\"order-service|payment-service|gateway-service|user-service|notify-service\"}",
+        "observation": "order-service /order p95 峰值约 0.67s、payment-service /payment/pay p95 峰值约 0.44s、gateway-service p95 峰值约 0.67s，均出现与 product-service 同量级的延迟抬升；user-service 与 notify-service 仅 actuator 端点，延迟正常（<0.06s）。",
+        "supports": "support"
+      },
+      {
+        "id": "E08",
+        "evidenceType": "",
+        "source": "log-trace",
+        "locator": "trace 5ecc139b44fce2db 等 50 条 gateway-service 链路",
+        "observation": "链路整体 durationMs 约 860~1112ms，hasError=false，spanCount=7；但按 traceId 查询只返回顶层摘要，未获得各 span 的耗时分解。",
+        "supports": "support"
+      }
+    ],
+    "ruledOut": [
+      {
+        "id": "X1",
+        "item": "product-service CPU 资源瓶颈",
+        "basis": "process_cpu_usage 峰值 0.211、system_cpu_usage 峰值 0.215，远低于饱和水平；容器 cpuPercent=0.0。"
+      },
+      {
+        "id": "X2",
+        "item": "product-service 内存/GC 瓶颈",
+        "basis": "Tenured 稳定约 34MB、Eden 峰值约 35MB，无增长趋势；jvm_gc_pause_seconds 无数据，无 GC 压力证据。"
+      },
+      {
+        "id": "X3",
+        "item": "product-service 近期发布/重启导致",
+        "basis": "部署历史最近变更为 2026-12-22，事故窗口内无变更；restartCount=0。"
+      },
+      {
+        "id": "X4",
+        "item": "product-service 异常/错误导致的延迟",
+        "basis": "所有 HTTP 指标 error=none、exception=none、status=200；日志无 ERROR/WARN 或异常栈。"
+      },
+      {
+        "id": "X5",
+        "item": "product-service 下游 HTTP 调用阻塞",
+        "basis": "http_client_requests_seconds 无数据，未观测到 product-service 对外 HTTP 依赖耗时；拓扑中 product-service 为被调用方（gateway/order/payment 指向它），无出向依赖边。"
+      },
+      {
+        "id": "X6",
+        "item": "user-service / notify-service 侧故障",
+        "basis": "两者仅暴露 actuator/health 端点，p95 均低于 0.06s，无异常。"
+      }
+    ],
+    "notObtained": [
+      "product-service 内部各 span 的耗时分解（get_trace 按 traceId 仅返回顶层摘要，未拿到子 span 明细），无法定位延迟落在哪一段代码或哪次内部调用",
+      "product-service 的数据库/SQL 耗时指标（db_query_duration_seconds 无数据）与连接池指标，无法验证或排除 slow_sql",
+      "product-service 的网络/磁盘 IO 指标（无相关 series），无法验证或排除 network/disk 因素",
+      "order-service、payment-service、gateway-service 的日志与错误率明细，无法判断延迟是并发抬升还是由某一服务传导",
+      "product-service 的请求量/并发度指标（QPS、线程池活跃数），无法判断是否为流量突增导致排队"
+    ]
+  }
+}

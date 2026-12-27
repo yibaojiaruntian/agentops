@@ -1,0 +1,13 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 23,
+    "incidentId": 9061,
+    "method": "agent",
+    "status": "RUNNING",
+    "externalRef": "3f65ad4865d74a3e927b5251059d97ca",
+    "createdAt": "2026-12-25 01:28:57",
+    "updatedAt": "2026-12-25 01:28:57"
+  }
+}

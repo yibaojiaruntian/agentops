@@ -1,0 +1,106 @@
+{
+  "generatedAt": "2026-12-24T20:57:14",
+  "granularity": {
+    "schema": "contract-vocabulary: net_delay/net_loss/mem/mq_block normalized to network/memory/mq",
+    "labSubtype": "raw_fault_type must equal injected subtype for net_delay/net_loss; other types use schema equivalence",
+    "note": "当前输出契约 fault_type 枚举只含 network，不含 net_delay/net_loss；schema 命中表示命中到 network，lab 子类型命中要求模型原始输出携带 net_delay/net_loss。"
+  },
+  "methodsRequested": [
+    "rule"
+  ],
+  "sampleCount": 12,
+  "excluded": [],
+  "budget": {
+    "needsModel": false,
+    "estimateYuan": 0,
+    "limitYuan": null,
+    "allowed": true,
+    "spentYuan": 0.0
+  },
+  "skipped": [],
+  "methods": {
+    "rule": {
+      "method": "rule",
+      "n_samples": 12,
+      "n_trials": 12,
+      "root_cause_service_hit_rate": 0.8333,
+      "fault_type_hit_rate": 0.8333,
+      "both_hit_rate": 0.8333,
+      "root_cause_service_hits": 10,
+      "schema_type_hits": 10,
+      "schema_type_hit_rate": 0.8333,
+      "lab_type_hits": 7,
+      "lab_type_hit_rate": 0.5833,
+      "fault_type_hits": 10,
+      "both_hits": 10,
+      "both_lab_hits": 7,
+      "both_lab_hit_rate": 0.5833,
+      "sample_level_lab_type_hit_rate": 0.5833,
+      "sample_level_both_lab_hit_rate": 0.5833,
+      "by_relation": {
+        "control": {
+          "n_samples": 1,
+          "n_trials": 1,
+          "root_cause_service_hit_rate": 1.0,
+          "schema_type_hit_rate": 1.0,
+          "lab_type_hit_rate": 1.0,
+          "both_hit_rate": 1.0,
+          "both_lab_hit_rate": 1.0,
+          "abstain_rate": 1.0,
+          "misdiagnosis_rate": 0.0
+        },
+        "unknown": {
+          "n_samples": 11,
+          "n_trials": 11,
+          "root_cause_service_hit_rate": 0.8182,
+          "schema_type_hit_rate": 0.8182,
+          "lab_type_hit_rate": 0.5455,
+          "both_hit_rate": 0.8182,
+          "both_lab_hit_rate": 0.5455,
+          "abstain_rate": 0.1818,
+          "misdiagnosis_rate": 0.0
+        }
+      },
+      "sample_level_service_hit_rate": 0.8333,
+      "sample_level_type_hit_rate": 0.8333,
+      "sample_level_both_hit_rate": 0.8333,
+      "fully_consistent_sample_rate": 1.0,
+      "core_consistent_sample_rate": 1.0,
+      "abstain_rate": 0.25,
+      "high_confidence_trials": 7,
+      "high_confidence_error_rate": 0.0,
+      "high_confidence_accuracy": 1.0,
+      "confidence_breakdown": {
+        "strong": {
+          "n": 7,
+          "service_hit_rate": 1.0,
+          "type_hit_rate": 1.0,
+          "both_hit_rate": 1.0
+        },
+        "weak": {
+          "n": 3,
+          "service_hit_rate": 0.3333,
+          "type_hit_rate": 0.3333,
+          "both_hit_rate": 0.3333
+        },
+        "moderate": {
+          "n": 2,
+          "service_hit_rate": 1.0,
+          "type_hit_rate": 1.0,
+          "both_hit_rate": 1.0
+        }
+      },
+      "correct_conclusion_count": 9,
+      "wrong_conclusion_count": 0,
+      "over_abstain_count": 2,
+      "proper_abstain_count": 1,
+      "misdiagnosis_rate": 0.0,
+      "over_abstain_rate": 0.1667,
+      "evidence_count_avg": 1.0,
+      "cost_yuan_total": 0.0,
+      "cost_yuan_avg": 0.0,
+      "duration_ms_avg": 294.8,
+      "duration_ms_total": 3537
+    }
+  }
+}

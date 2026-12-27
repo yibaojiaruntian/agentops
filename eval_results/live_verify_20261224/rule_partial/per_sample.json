@@ -1,0 +1,156 @@
+[
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_211237",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_211237",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 453,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 453
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 进程级 CPU avg=0.20（其余服务中位数 0.02，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 453
+        }
+      ]
+    }
+  },
+  {
+    "method": "rule",
+    "sampleId": "incident_20261224_211957",
+    "samplePath": "D:\\graduation thesis\\server-data-live\\incident_20261224_211957",
+    "category": "normal",
+    "relation": "simple",
+    "labelCorrected": false,
+    "score": {
+      "n_trials": 1,
+      "service_hits": 1,
+      "schema_type_hits": 1,
+      "lab_type_hits": 1,
+      "type_hits": 1,
+      "both_hits": 1,
+      "both_lab_hits": 1,
+      "abstains": 0,
+      "high_conf_trials": 1,
+      "high_conf_errors": 0,
+      "fully_consistent": true,
+      "core_consistent": true,
+      "evidence_counts": [
+        1
+      ],
+      "cost_yuan_total": 0.0,
+      "duration_ms_total": 460,
+      "trials": [
+        {
+          "expected_service": "product-service",
+          "expected_fault_type": "cpu",
+          "expected_fault_type_lab": "cpu",
+          "should_conclude": true,
+          "alert_relation": "simple",
+          "got_service": "product-service",
+          "got_fault_type": "cpu",
+          "got_raw_fault_type": "cpu",
+          "verdict": "likely",
+          "confidence": "strong",
+          "gave_conclusion": true,
+          "abstained": false,
+          "service_match": true,
+          "schema_type_match": true,
+          "lab_type_match": true,
+          "type_match": true,
+          "both_match": true,
+          "both_match_lab": true,
+          "correct": true,
+          "correct_lab": true,
+          "high_confidence": true,
+          "evidence_count": 1,
+          "cost_yuan": 0.0,
+          "duration_ms": 460
+        }
+      ],
+      "conclusions": [
+        {
+          "verdict": "likely",
+          "confidence": "strong",
+          "root_cause_service": "product-service",
+          "fault_type": "cpu",
+          "evidence": [
+            {
+              "source": "rule_baseline",
+              "locator": "R2_cpu",
+              "observation": "规则命中"
+            }
+          ],
+          "explanation": "product-service 进程级 CPU avg=0.44（其余服务中位数 0.00，倍数阈值 2.5，均值下限 0.10）-> 判为 cpu",
+          "rules_fired": [
+            "R2_cpu"
+          ],
+          "raw_fault_type": "cpu",
+          "cost_yuan": 0.0,
+          "duration_ms": 460
+        }
+      ]
+    }
+  }
+]

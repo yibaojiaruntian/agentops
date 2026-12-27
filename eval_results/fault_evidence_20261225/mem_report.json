@@ -1,0 +1,119 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 9218,
+    "incidentId": 9061,
+    "method": "agent",
+    "verdict": "likely",
+    "confidence": "moderate",
+    "rootCauseService": "product-service",
+    "faultType": "memory",
+    "explanation": "告警明确指向 product-service 的 container_shmem_mb 达 60MB、超过 32MiB 阈值。get_service_state 交叉验证：containerShmemPeakMb=60.0 且为全拓扑唯一非零（gateway/order/payment 均为 0.0），containerMemoryPeakMb=343.5MB 已逼近 380MB 上限；process_container_memory_used_bytes 在窗口内由约 274MB 单调升至约 339MB。同时 jvm_memory_used_bytes 显示 Tenured Gen、Metaspace、CodeHeap 均平稳，Eden 正常波动，说明增长不在 JVM 堆内，而在堆外/tmpfs/shmem 侧。事故窗口内无部署变更（最近变更在 01:08），日志与调用链均无错误，说明故障处于内存逼近上限的早期阶段、尚未引发业务失败。综合判定为 product-service 自身的内存（tmpfs/shmem 堆外）异常增长，fault_type=memory。因缺少 shmem 时序曲线与 /dev/shm 文件级明细，无法定位具体写入源，置信度取 moderate。",
+    "nextSteps": "[\"进入 product-service 容器执行 df -h /dev/shm 与 ls -l /dev/shm，定位占用 tmpfs 的具体文件或目录\",\"检查应用是否使用内存映射文件、共享内存缓存或 /tmp 临时文件写入（如批量导入、导出、图片/文件缓存），确认是否存在未清理的临时文件\",\"补充采集 container_shmem_mb 与 container_memory_working_set_bytes 的连续时序，确认增长斜率与是否会在 380MB limit 处触发 cgroup OOM\",\"检查 JVM 堆外内存（-XX:MaxDirectMemorySize、NIO DirectByteBuffer）与线程栈占用，排除 DirectBuffer 泄漏\",\"临时缓解：清理 /dev/shm 残留文件或重启容器释放 tmpfs 占用，并评估将容器内存 limit 从 380MB 上调或为 /dev/shm 设置独立 size 限制\",\"为该服务补充 shmem 使用率与容器内存使用率的分级告警（如 70%/85% limit），提前于 OOM 触发\"]",
+    "model": "deepseek-flash",
+    "cost": 0.020447,
+    "durationMs": 18403,
+    "sourceNote": "实时诊断（deepseek-flash）",
+    "createdAt": "2026-12-25 01:29:16",
+    "evidence": [
+      {
+        "id": "E01",
+        "evidenceType": "",
+        "source": "query_alerts",
+        "locator": "alert-9260 / ServiceMemoryHigh",
+        "observation": "product-service 触发 ServiceMemoryHigh，metric=container_shmem_mb，value≈60MB，threshold=32MiB，startsAt=2026-12-25T01:28:26，status=firing，rule=container_memory",
+        "supports": "确认告警对象为 product-service 的容器 tmpfs/shmem 内存超阈值"
+      },
+      {
+        "id": "E02",
+        "evidenceType": "",
+        "source": "get_service_state",
+        "locator": "product-service",
+        "observation": "containerShmemPeakMb=60.0（阈值 32MiB），containerMemoryPeakMb=343.5，containerMemoryLimitMb=380.0，restartCount=0，status=running；cpuWindowPeakPercent=17.3，cpuPeerMedianPeakPercent=5.43，cpuRelativeRatio=3.19",
+        "supports": "容器内存已逼近 380MB 上限，shmem 峰值超阈值；CPU 相对基线偏高但绝对峰值仅 17.3%，非主因"
+      },
+      {
+        "id": "E03",
+        "evidenceType": "",
+        "source": "query_metrics",
+        "locator": "process_container_memory_used_bytes{service=product-service}",
+        "observation": "窗口内从 287457280B（约 274MB）升至 355782656B（约 339MB），max=360153088B（约 343.5MB），mean≈326MB，呈持续上升趋势",
+        "supports": "容器内存单调增长，与告警时间点吻合，指向内存泄漏/堆外增长"
+      },
+      {
+        "id": "E04",
+        "evidenceType": "",
+        "source": "query_metrics",
+        "locator": "jvm_memory_used_bytes{service=product-service}",
+        "observation": "Tenured Gen 稳定在 30.28~30.39MB，Eden 在 1.4~35.2MB 间正常波动，Metaspace 66.9MB 基本不变，CodeHeap 稳定",
+        "supports": "JVM 堆与元空间无增长，排除堆内泄漏，内存增长来自堆外/tmpfs/shmem"
+      },
+      {
+        "id": "E05",
+        "evidenceType": "",
+        "source": "get_service_state",
+        "locator": "gateway-service / order-service / payment-service",
+        "observation": "三者 containerShmemPeakMb 均为 0.0，containerMemoryPeakMb 分别为 279.0 / 227.3 / 234.3，均低于 product-service 的 343.5",
+        "supports": "shmem 异常为 product-service 独有，排除跨服务共性资源压力与上游传导"
+      },
+      {
+        "id": "E06",
+        "evidenceType": "",
+        "source": "get_deploy_history",
+        "locator": "product-service",
+        "observation": "仅 2 条记录：2026-12-25 01:08:17 容器创建、01:08:26 容器启动，镜像 cascade-fault-lab-product-service，事故前约 20 分钟无新变更",
+        "supports": "事故窗口内无部署变更，排除近期发布引入的回归"
+      },
+      {
+        "id": "E07",
+        "evidenceType": "",
+        "source": "query_logs",
+        "locator": "product-service ERROR/WARN/Exception",
+        "observation": "201 条命中但样本均为 INFO 级 span completed status=200（如 POST /product/batch 26ms、POST /product/stock/deduct 7ms），未见 OutOfMemory/GC overhead 等内存错误关键字（该关键字查询 matchCount=0）",
+        "supports": "尚未出现 OOM 或异常报错，故障处于内存逼近上限的早期阶段"
+      },
+      {
+        "id": "E08",
+        "evidenceType": "",
+        "source": "get_trace",
+        "locator": "gateway-service traces",
+        "observation": "50 条 trace 均 hasError=false，耗时 110~216ms，spanCount=7",
+        "supports": "调用链无错误，业务尚未受显著影响，与内存告警早期阶段一致"
+      }
+    ],
+    "ruledOut": [
+      {
+        "id": "X1",
+        "item": "JVM 堆内存泄漏",
+        "basis": "jvm_memory_used_bytes 中 Tenured Gen 稳定在 30.28~30.39MB、Metaspace 66.9MB 无增长，堆内无泄漏迹象"
+      },
+      {
+        "id": "X2",
+        "item": "CPU 瓶颈",
+        "basis": "cpuWindowPeakPercent=17.3%，虽相对基线比值 3.19 偏高，但绝对峰值远低于饱和水平，且内存指标已直接超阈值"
+      },
+      {
+        "id": "X3",
+        "item": "上游服务传导（gateway/order/payment）",
+        "basis": "三者 containerShmemPeakMb 均为 0.0，容器内存峰值 227~279MB 均低于 product-service，且调用链无错误"
+      },
+      {
+        "id": "X4",
+        "item": "近期部署变更",
+        "basis": "部署历史仅显示 01:08 容器创建/启动，事故窗口 01:27~01:30 内无新变更"
+      },
+      {
+        "id": "X5",
+        "item": "业务异常/错误激增",
+        "basis": "日志样本均为 INFO status=200，trace 全部 hasError=false，无 OOM/Exception 关键字命中"
+      }
+    ],
+    "notObtained": [
+      "container_shmem_mb 的 Prometheus 时序（query_metrics 返回 seriesCount=0，仅有 get_service_state 的窗口峰值 60.0MB，无法观察 shmem 增长曲线与起始时刻）",
+      "容器内 /dev/shm 或 tmpfs 挂载点的具体文件占用明细（无文件系统级观测）",
+      "product-service 堆外内存（DirectByteBuffer/NIO）与线程数指标",
+      "容器内存 limit 是否被 cgroup OOM 触发的内核事件记录"
+    ]
+  }
+}

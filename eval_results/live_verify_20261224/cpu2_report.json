@@ -1,0 +1,140 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 9212,
+    "incidentId": 9024,
+    "method": "agent",
+    "verdict": "abstain",
+    "confidence": "weak",
+    "rootCauseService": "product-service",
+    "explanation": "告警本身属实：product-service 的 p95 在 21:20:27~21:22:06 间达到 570ms，超过 200ms 阈值，且已自动恢复，属短时抖动。但取证无法定位到具体故障类型：CPU、内存、GC、部署变更、错误日志、上游传导均已排除；超阈值样本集中在 /actuator/prometheus 抓取路径（max 0.570s），而业务接口 /product/{id} 的 p95 最大值仅 0.1426s 未超阈值，同时该接口请求计数在窗口内从 19270 增至 36692，提示更可能是抓取路径叠加流量突增造成的瞬时排队，而非业务逻辑或资源故障。由于缺少下游依赖耗时、逐秒时序与调用链明细，无法在 cpu/memory/network/mq/slow_sql/disk/exception 中确定 fault_type，故按契约给出 abstain，不将推测写成 likely。",
+    "nextSteps": "[\"补充采集 product-service 下游依赖耗时（DB 慢查询日志、HTTP client 指标）以排除 slow_sql 与外部依赖拖慢\",\"拉取 21:19~21:23 的逐秒 p95 与 QPS 曲线，确认 570ms 尖峰与 /product/{id} 请求量翻倍的时序因果关系\",\"核对 /actuator/prometheus 抓取频率与超时配置，评估是否因抓取路径耗时拉高整体 p95 造成误报\",\"检查容器网络指标（延迟、丢包、连接数）以排除网络抖动\",\"若确认为抓取路径噪声，考虑将 actuator 端点从业务延迟 SLI 统计中剔除，并复核告警规则口径\"]",
+    "model": "deepseek-flash",
+    "cost": 0.047959,
+    "durationMs": 17855,
+    "sourceNote": "实时诊断（deepseek-flash）",
+    "createdAt": "2026-12-24 21:22:36",
+    "evidence": [
+      {
+        "id": "E01",
+        "evidenceType": "",
+        "source": "alert-history",
+        "locator": "alert-9158 / alert-9159",
+        "observation": "product-service 的 ServiceP95LatencyHigh 告警：p95_ms 峰值 570.16ms（阈值 200ms），21:20:27 触发，21:22:06 恢复，属短时抖动型延迟异常。",
+        "supports": "support"
+      },
+      {
+        "id": "E02",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=product-service,uri=/actuator/prometheus,quantile=0.95}",
+        "observation": "p95 最大值 0.570s，与告警值一致；但业务接口 /product/{id} 的 p95 最大值仅 0.1426s，未超阈值，说明超阈值样本集中在 /actuator/prometheus 抓取路径。",
+        "supports": "support"
+      },
+      {
+        "id": "E03",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds_max{service=product-service}",
+        "observation": "/actuator/prometheus 的 max 从 0.077s 升至 0.570s；/product/{id} max 0.23~0.34s；/actuator/health max 0.118s。",
+        "supports": "support"
+      },
+      {
+        "id": "E04",
+        "evidenceType": "",
+        "source": "docker-state",
+        "locator": "product-service",
+        "observation": "容器 running，restartCount=0，cpuPercent=0.42，memoryMb=154.4，无资源瓶颈迹象。",
+        "supports": "support"
+      },
+      {
+        "id": "E05",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "process_cpu_usage{service=product-service}",
+        "observation": "CPU 使用率均值 0.179，峰值 0.537，窗口末降至 0.004，无持续 CPU 饱和。",
+        "supports": "support"
+      },
+      {
+        "id": "E06",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "jvm_memory_used_bytes{service=product-service}",
+        "observation": "Tenured Gen 稳定在约 32MB，Eden 在 0.17~34.9MB 间波动，无内存泄漏或堆压力迹象。",
+        "supports": "support"
+      },
+      {
+        "id": "E07",
+        "evidenceType": "",
+        "source": "loki",
+        "locator": "{service=product-service} |~ (error|exception|timeout|slow)",
+        "observation": "日志均为 INFO 级，span completed status=200 durationMs=4/9，无 ERROR/WARN/5xx 记录。",
+        "supports": "support"
+      },
+      {
+        "id": "E08",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds_count{service=product-service,uri=/product/{id}}",
+        "observation": "业务接口计数从 19270 增至 36692，窗口内请求量明显上升，存在流量突增可能。",
+        "supports": "support"
+      },
+      {
+        "id": "E09",
+        "evidenceType": "",
+        "source": "docker-deploy",
+        "locator": "product-service",
+        "observation": "最近变更 2026-12-22 08:43 容器启动，事故窗口内无新部署。",
+        "supports": "support"
+      },
+      {
+        "id": "E10",
+        "evidenceType": "",
+        "source": "prometheus",
+        "locator": "http_server_requests_seconds{service=order-service} / {service=gateway-service}",
+        "observation": "order-service p95 最大 0.050s、gateway-service p95 最大 0.159s，均未超阈值，异常未向上游扩散。",
+        "supports": "support"
+      }
+    ],
+    "ruledOut": [
+      {
+        "id": "X1",
+        "item": "CPU 资源瓶颈",
+        "basis": "process_cpu_usage 峰值 0.537、均值 0.179，容器 cpuPercent=0.42，无饱和。"
+      },
+      {
+        "id": "X2",
+        "item": "内存/GC 瓶颈",
+        "basis": "Tenured Gen 稳定约 32MB，Eden 正常回收，无 OOM 或堆增长趋势。"
+      },
+      {
+        "id": "X3",
+        "item": "近期部署变更",
+        "basis": "最近部署为 2026-12-22 08:43，事故窗口内无变更，restartCount=0。"
+      },
+      {
+        "id": "X4",
+        "item": "异常/错误类故障",
+        "basis": "日志无 ERROR/WARN/5xx，所有 span status=200，error=none、exception=none。"
+      },
+      {
+        "id": "X5",
+        "item": "上游服务传导（order-service / gateway-service）",
+        "basis": "两者 p95 分别为 0.050s 与 0.159s，均低于 200ms 阈值，未出现同向劣化。"
+      },
+      {
+        "id": "X6",
+        "item": "下游依赖慢调用（HTTP client / DB 连接池）",
+        "basis": "http_client_requests_seconds 与 hikaricp_connections_acquire_seconds 均无数据，未观测到外部依赖耗时。"
+      }
+    ],
+    "notObtained": [
+      "product-service 下游依赖（数据库/外部 HTTP）的调用耗时指标，无法确认是否存在慢 SQL 或外部依赖拖慢",
+      "按时间点对齐的 p95 逐秒曲线（工具仅返回首/末/极值），无法确认 570ms 尖峰与请求量突增的精确时序关系",
+      "业务接口 /product/{id} 的 p95 分位序列（查询语法被 Prometheus 拒绝），无法确认业务路径是否也超阈值",
+      "调用链中 product-service 自身 span 的耗时明细（get_trace 仅返回 gateway-service 顶层 span，且 partial=true 达到行数上限）",
+      "容器/网络层指标（网络延迟、丢包、连接数），无法排除网络抖动"
+    ]
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 9217,
+    "incidentId": 9058,
+    "method": "agent",
+    "verdict": "likely",
+    "confidence": "moderate",
+    "rootCauseService": "product-service",
+    "faultType": "cpu",
+    "explanation": "事故窗内 product-service 同时出现 p95 延迟超阈值（峰值 419ms，阈值 200ms）与 CPU 使用率超阈值（峰值 0.446~0.543，阈值 0.35），两条告警同刻触发、同刻恢复，时间边界与事故窗 01:23:07~01:24:37 完全一致。get_service_state 显示其窗口 CPU 峰值 54.29%，为跨服务相对基线中位数 15.44% 的 3.52 倍，而拓扑邻居 order-service(1.04) 与 gateway-service(0.96) 均处基线，CPU 异常局限于 product-service 自身。延迟抬升期间所有 HTTP 序列 error=none、exception=none、status=200，日志无异常堆栈，调用链 hasError=false，容器无重启、事故窗内无部署变更，内存峰值 282.1/380MB 且 shmem 为 0，故排除异常型故障、上游传导、变更引入与内存瓶颈。综合判定为 product-service 自身 CPU 资源竞争导致的延迟升高（cpu）。因缺少 GC/线程池与下游耗时分解数据，无法进一步定位 CPU 尖峰的内部成因，置信度取 moderate。",
+    "nextSteps": "[\"核查 product-service 在 01:23~01:25 的 GC 停顿时间、线程池活跃线程数与队列深度，确认 CPU 尖峰是否由 GC 或线程争用引起\",\"检查该时段 /product/batch 与 /product/stock/deduct 的请求量/QPS 是否突增（是否存在批量调用放大），必要时对批量接口做限流或分批\",\"补充采集 product-service 下游依赖（DB/外部调用）耗时分解，确认延迟是否含等待成分\",\"为 product-service 增加 CPU 相对基线（cpuRelativeRatio）告警与容器 CPU limit 复核，避免 0.35 绝对阈值在低基线环境下漏报/误报\",\"若确认 CPU 尖峰源于业务计算，评估提升容器 CPU 配额或对 /product/batch 做异步化改造\"]",
+    "model": "deepseek-flash",
+    "cost": 0.019593,
+    "durationMs": 15543,
+    "sourceNote": "实时诊断（deepseek-flash）",
+    "createdAt": "2026-12-25 01:25:16",
+    "evidence": [
+      {
+        "id": "E01",
+        "evidenceType": "",
+        "source": "query_alerts",
+        "locator": "alert-history service=product-service (alert-9253/9255/9256/9259)",
+        "observation": "同一时刻(01:23:07)同时触发 ServiceP95LatencyHigh(p95_ms 208.7→419.2, 阈值200) 与 ServiceCpuHigh(cpu_usage 0.394→0.446, 阈值0.35)，两者均在 01:24:27~01:24:37 转为 resolved，与事故窗 01:23:07~01:24:37 完全吻合，说明延迟与 CPU 同源同时起落。",
+        "supports": "support"
+      },
+      {
+        "id": "E02",
+        "evidenceType": "",
+        "source": "get_service_state",
+        "locator": "docker-state product-service",
+        "observation": "cpuWindowPeakPercent=54.29，cpuPeerMedianPeakPercent=15.44，cpuRelativeRatio=3.52，为跨服务相对基线的 3.5 倍；status=running，restartCount=0。按资源判据，CPU 相对基线显著偏高，不能因绝对使用率未达 0.85 而排除。",
+        "supports": "support"
+      },
+      {
+        "id": "E03",
+        "evidenceType": "",
+        "source": "query_metrics",
+        "locator": "process_cpu_usage{service=product-service}",
+        "observation": "窗口内 max=0.5429、mean=0.1267，首点 0.1229，末点回落至 0.0038，呈尖峰后恢复形态，与告警 resolved 一致。",
+        "supports": "support"
+      },
+      {
+        "id": "E04",
+        "evidenceType": "",
+        "source": "query_metrics",
+        "locator": "http_server_requests_seconds{service=product-service}",
+        "observation": "各 URI 的 p95/p99 峰值达 0.419s(/actuator/prometheus)、0.284s(/product/batch)、0.209s(/product/stock/deduct)，末点均回落至 0.0~0.079s；所有序列 error=none、exception=none、outcome=SUCCESS、status=200，无错误型延迟。",
+        "supports": "support"
+      },
+      {
+        "id": "E05",
+        "evidenceType": "",
+        "source": "get_service_state",
+        "locator": "docker-state order-service / gateway-service",
+        "observation": "order-service cpuRelativeRatio=1.04(峰值16.02)、gateway-service cpuRelativeRatio=0.96(峰值15.44)，均处于基线水平，说明 CPU 异常仅局限于 product-service，非上游传导。",
+        "supports": "support"
+      },
+      {
+        "id": "E06",
+        "evidenceType": "",
+        "source": "get_trace",
+        "locator": "log-trace job=cascade-fault-lab (50 traces)",
+        "observation": "Top 调用链均为 gateway-service 7 span，耗时 393~557ms，hasError=false，无错误 span，延迟为纯耗时抬升而非异常失败。",
+        "supports": "support"
+      },
+      {
+        "id": "E07",
+        "evidenceType": "",
+        "source": "query_logs",
+        "locator": "loki {service=product-service} |~ ERROR|Exception|timeout|slow|GC",
+        "observation": "命中 201 条但样本均为 INFO 级 span 完成日志(status=200, durationMs=81)，errorType 为空，未见异常堆栈、超时或 GC 告警日志。",
+        "supports": "support"
+      },
+      {
+        "id": "E08",
+        "evidenceType": "",
+        "source": "get_deploy_history",
+        "locator": "docker-deploy product-service",
+        "observation": "仅 2 条记录：01:08:17 容器创建、01:08:26 容器启动，均早于事故窗约 15 分钟，事故窗内无部署/配置变更。",
+        "supports": "support"
+      }
+    ],
+    "ruledOut": [
+      {
+        "id": "X1",
+        "item": "memory 瓶颈",
+        "basis": "containerMemoryPeakMb=282.1 / containerMemoryLimitMb=380.0（约74%），containerShmemPeakMb=0.0，未触及上限且无 shmem/tmpfs 异常；同窗 order-service 229.4MB、gateway-service 287.1MB 属同级水平，内存非本次异常来源。"
+      },
+      {
+        "id": "X2",
+        "item": "上游服务传导（order-service / gateway-service）",
+        "basis": "两者 cpuRelativeRatio 分别为 1.04 与 0.96，均处跨服务基线；调用链 hasError=false，无上游错误扩散迹象。"
+      },
+      {
+        "id": "X3",
+        "item": "近期部署/配置变更",
+        "basis": "product-service 最近变更在 01:08:17/01:08:26，早于事故开始 01:23:07 约 15 分钟，事故窗内无变更。"
+      },
+      {
+        "id": "X4",
+        "item": "异常/错误型故障（exception）",
+        "basis": "http_server_requests_seconds 全部序列 error=none、exception=none、outcome=SUCCESS、status=200；日志样本无 ERROR/Exception 堆栈；调用链 hasError=false。"
+      },
+      {
+        "id": "X5",
+        "item": "容器重启/进程崩溃",
+        "basis": "status=running，restartCount=0。"
+      }
+    ],
+    "notObtained": [
+      "product-service 的 GC 停顿/线程池队列与连接池饱和度指标未获取（query_logs 关键字命中均为 INFO 日志，未返回 GC 相关指标序列），无法进一步区分 CPU 尖峰是业务计算密集还是 GC/线程争用所致",
+      "下游依赖（如数据库/外部调用）的独立耗时分解未获取，无法完全排除 product-service 内部等待被计入 CPU 尖峰的可能",
+      "query_metrics 返回 seriesCount=15 但 omittedSeriesCount=10，被省略的 10 条 http_server_requests_seconds 序列（含其他 URI/quantile）未获取"
+    ]
+  }
+}

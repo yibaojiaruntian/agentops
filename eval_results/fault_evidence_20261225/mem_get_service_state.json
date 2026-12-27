@@ -1,0 +1,52 @@
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "tool": "get_service_state",
+    "capability": "service.state",
+    "source": "docker-state",
+    "mock": false,
+    "series": [],
+    "logs": [],
+    "traces": [],
+    "serviceStates": [
+      {
+        "service": "product-service",
+        "status": "running",
+        "restartCount": 0,
+        "cpuPercent": 0.5,
+        "memoryMb": 160.1,
+        "mock": false,
+        "cpuWindowPeakPercent": 17.3,
+        "cpuPeerMedianPeakPercent": 5.43,
+        "cpuRelativeRatio": 3.19,
+        "containerMemoryPeakMb": 344.5,
+        "containerShmemPeakMb": 60.0,
+        "containerMemoryLimitMb": 380.0
+      }
+    ],
+    "deployments": [],
+    "matchCount": 1,
+    "truncated": false,
+    "alerts": [],
+    "provenance": {
+      "adapterType": "docker-state",
+      "connectorId": 102,
+      "connectorName": "服务状态",
+      "environment": "default",
+      "query": "docker inspect product-service + Prometheus 窗口指标（up/process_cpu_usage/jvm_memory_used_bytes/process_container_memory_used_bytes/process_container_memory_shmem_bytes）",
+      "timeRange": "2026-12-25T01:27:17 ~ 2026-12-25T01:30:16",
+      "timeRangeDefaulted": false,
+      "latencyMs": 1043,
+      "partial": false,
+      "fetchedAt": "2026-12-25T01:39:14.923902800",
+      "labelsApplied": {},
+      "timeRangeSource": "incident",
+      "requestedWindow": "2026-12-25T01:27:17 ~ 2026-12-25T01:30:16",
+      "effectiveWindow": "2026-12-25T01:27:17 ~ 2026-12-25T01:30:16",
+      "windowClamped": false,
+      "notObtained": false
+    },
+    "notObtained": false
+  }
+}

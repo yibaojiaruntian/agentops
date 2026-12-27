@@ -1,0 +1,13 @@
+﻿method,sample_id,category,n_trials,verdict,confidence,root_cause_service,fault_type,expected_service,expected_fault_type,service_hits,type_hits,both_hits,abstains,misdiagnosis_trials,evidence_count_avg,cost_yuan_total,duration_ms_total,relation,schema_type_hits,lab_type_hits,both_lab_hits
+rule,exp_20261214_230015_L3_cpu_product-service,normal,1,likely,strong,product-service,cpu,product-service,cpu,1,1,1,0,0,1.0,0.0,240,unknown,1,1,1
+rule,exp_20261214_230208_L3_cpu_order-service,normal,1,likely,strong,order-service,cpu,order-service,cpu,1,1,1,0,0,1.0,0.0,273,unknown,1,1,1
+rule,exp_20261214_230401_L3_cpu_payment-service,normal,1,likely,strong,payment-service,cpu,payment-service,cpu,1,1,1,0,0,1.0,0.0,248,unknown,1,1,1
+rule,exp_20261214_230554_L3_mem_order-service,normal,1,abstain,weak,,,order-service,memory,0,0,0,1,0,1.0,0.0,321,unknown,0,0,0
+rule,exp_20261214_230746_L3_mem_product-service,normal,1,likely,strong,product-service,memory,product-service,memory,1,1,1,0,0,1.0,0.0,546,unknown,1,1,1
+rule,exp_20261214_230934_L3_net_delay_order-service,normal,1,likely,moderate,order-service,network,order-service,network,1,1,1,0,0,1.0,0.0,153,unknown,1,0,0
+rule,exp_20261214_231121_L3_net_delay_payment-service,normal,1,likely,moderate,payment-service,network,payment-service,network,1,1,1,0,0,1.0,0.0,149,unknown,1,0,0
+rule,exp_20261214_231308_L3_net_loss_order-service,normal,1,abstain,weak,,,order-service,network,0,0,0,1,0,1.0,0.0,331,unknown,0,0,0
+rule,exp_20261214_231456_L3_net_loss_product-service,normal,1,likely,strong,product-service,network,product-service,network,1,1,1,0,0,1.0,0.0,183,unknown,1,0,0
+rule,exp_20261214_231643_L4_mq_block_rabbitmq,mq_middleware,1,likely,strong,rabbitmq,mq,rabbitmq,mq,1,1,1,0,0,1.0,0.0,242,unknown,1,1,1
+rule,exp_20261214_231848_L4_mq_block_rabbitmq,mq_middleware,1,likely,strong,rabbitmq,mq,rabbitmq,mq,1,1,1,0,0,1.0,0.0,238,unknown,1,1,1
+rule,exp_20261214_232053_L3_control_none,control,1,abstain,weak,,,,unknown,1,1,1,1,0,1.0,0.0,613,control,1,1,1
